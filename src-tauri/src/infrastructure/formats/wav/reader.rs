@@ -107,7 +107,11 @@ impl WavReader {
         (self.data_bytes as u64) / bytes_per_frame
     }
 
-    pub fn read_frames_f32_interleaved(&mut self, start_frame: u64, frames: usize) -> Result<Vec<f32>> {
+    pub fn read_frames_f32_interleaved(
+        &mut self,
+        start_frame: u64,
+        frames: usize,
+    ) -> Result<Vec<f32>> {
         let channels = self.spec.channels as usize;
         if channels == 0 {
             return Err(WavError::InvalidWav("channels must be > 0"));
@@ -215,7 +219,11 @@ fn decode_samples_f32_interleaved(raw: &[u8], spec: AudioSpec) -> Result<Vec<f32
             }
             for chunk in raw.chunks_exact(4) {
                 let v = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-                out.push(if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 });
+                out.push(if v.is_finite() {
+                    v.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                });
             }
         }
     }

@@ -2,8 +2,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::shared::error::AppResult;
-use crate::shared::logging::{now_ms, push_bounded, MAX_UI_LOG_ENTRIES};
 use crate::shared::logging::AppLogStore;
+use crate::shared::logging::{now_ms, push_bounded, MAX_UI_LOG_ENTRIES};
 
 use super::ports::RecordingPorts;
 use super::state::Inner;

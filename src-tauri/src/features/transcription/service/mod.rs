@@ -5,8 +5,11 @@ use crate::features::transcription::ports::TranscriptionPorts;
 use crate::features::transcription::state::Inner;
 use crate::features::transcription::types::{TranscriptionProgress, TranscriptionState};
 use crate::shared::error::{AppError, AppResult};
-use crate::shared::logging::{now_ms, push_bounded, AppLogStore, LogEntry, LogLevel, MAX_UI_LOG_ENTRIES};
+use crate::shared::logging::{
+    now_ms, push_bounded, AppLogStore, LogEntry, LogLevel, MAX_UI_LOG_ENTRIES,
+};
 
+mod job_runner;
 mod start;
 
 pub struct TranscriptionService {

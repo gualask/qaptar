@@ -5,10 +5,7 @@ use crate::features::transcription::domain::Segment;
 const TIME_PRECISION_S: f32 = 0.02;
 const MAX_TIMESTAMP_S: f32 = 30.0;
 
-pub fn parse_segments_from_tokens(
-    tokens: &[i64],
-    tokenizer: &Tokenizer,
-) -> Option<Vec<Segment>> {
+pub fn parse_segments_from_tokens(tokens: &[i64], tokenizer: &Tokenizer) -> Option<Vec<Segment>> {
     let ts0 = tokenizer.token_to_id("<|0.00|>")? as i64;
     let ts_max = ts0 + (MAX_TIMESTAMP_S / TIME_PRECISION_S) as i64;
 
@@ -55,4 +52,3 @@ fn decode_tokens(tokenizer: &Tokenizer, tokens: &[u32]) -> String {
         .decode(tokens, true)
         .unwrap_or_else(|_| String::new())
 }
-

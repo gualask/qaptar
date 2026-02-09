@@ -48,7 +48,10 @@ struct LoadedModel {
 }
 
 impl TranscriptionEnginePort for OrtWhisperEngine {
-    fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<TranscriptionEngineResponse> {
+    fn transcribe(
+        &self,
+        req: TranscriptionEngineRequest<'_>,
+    ) -> AppResult<TranscriptionEngineResponse> {
         let key = format!("{}@{}", req.model.repo_id, req.model.revision);
 
         // Load/cache model artifacts.
@@ -91,20 +94,19 @@ impl TranscriptionEnginePort for OrtWhisperEngine {
             .run(encoder_inputs)
             .map_err(|e| AppError::infrastructure("ort encoder run", e.to_string()))?;
 
-        let encoder_hidden = encoder_outputs
-            .get("last_hidden_state")
-            .ok_or_else(|| {
-                AppError::infrastructure("ort encoder output", "missing last_hidden_state".to_string())
-            })?;
+        let encoder_hidden = encoder_outputs.get("last_hidden_state").ok_or_else(|| {
+            AppError::infrastructure(
+                "ort encoder output",
+                "missing last_hidden_state".to_string(),
+            )
+        })?;
 
         // 3) decoder: greedy (no KV cache yet)
-        let init_tokens = model
-            .config
-            .init_tokens(
-                req.options.language.as_deref(),
-                WhisperTask::Transcribe,
-                req.options.return_timestamps,
-            )?;
+        let init_tokens = model.config.init_tokens(
+            req.options.language.as_deref(),
+            WhisperTask::Transcribe,
+            req.options.return_timestamps,
+        )?;
 
         let generated = greedy_decode(
             &mut model.decoder,
@@ -154,7 +156,9 @@ fn load_model(model: &ResolvedWhisperModel) -> AppResult<LoadedModel> {
     // Populate language tokens for multilingual models.
     // Prefer explicit mapping from tokenizer_config.json when available, otherwise fall back
     // to scanning tokenizer vocab (works for most HF Whisper tokenizers).
-    config.try_populate_lang_to_id_from_tokenizer_config(model.tokenizer_config_json_path.as_deref())?;
+    config.try_populate_lang_to_id_from_tokenizer_config(
+        model.tokenizer_config_json_path.as_deref(),
+    )?;
     config.try_populate_lang_to_id_from_tokenizer_vocab(&tokenizer);
 
     let num_mel_bins = usize::try_from(config.num_mel_bins)
@@ -191,7 +195,9 @@ fn create_sessions(model: &ResolvedWhisperModel) -> AppResult<(Session, Session)
                 eprintln!("DirectML EP init failed, falling back to CPU: {e}");
                 builder
                     .with_execution_providers([ep::CPU::default().build()])
-                    .map_err(|e| AppError::infrastructure("ort execution providers", e.to_string()))?
+                    .map_err(|e| {
+                        AppError::infrastructure("ort execution providers", e.to_string())
+                    })?
             }
         };
     }
@@ -230,10 +236,12 @@ fn greedy_decode(
             return Err(AppError::cancelled("transcription cancelled"));
         }
 
-        let input_ids =
-            Tensor::from_array(([1usize, decoder_input_ids.len()], decoder_input_ids.clone().into_boxed_slice()))
-                .map_err(|e| AppError::infrastructure("ort decoder input_ids", e.to_string()))?
-                .into_dyn();
+        let input_ids = Tensor::from_array((
+            [1usize, decoder_input_ids.len()],
+            decoder_input_ids.clone().into_boxed_slice(),
+        ))
+        .map_err(|e| AppError::infrastructure("ort decoder input_ids", e.to_string()))?
+        .into_dyn();
 
         let decoder_inputs: Vec<(std::borrow::Cow<'_, str>, SessionInputValue<'_>)> = vec![
             ("encoder_hidden_states".into(), encoder_hidden_states.into()),
@@ -255,7 +263,8 @@ fn greedy_decode(
         let logits_view = logits
             .try_extract_array::<f32>()
             .map_err(|e| AppError::infrastructure("ort extract logits", e.to_string()))?;
-        let next_logits = logits_view.index_axis(Axis(1), logits_view.len_of(Axis(1)).saturating_sub(1));
+        let next_logits =
+            logits_view.index_axis(Axis(1), logits_view.len_of(Axis(1)).saturating_sub(1));
         let next = next_logits
             .iter()
             .enumerate()
@@ -281,7 +290,9 @@ fn decode_tokens(tokenizer: &Tokenizer, tokens: &[i64]) -> String {
             ids.push(u);
         }
     }
-    tokenizer.decode(&ids, true).unwrap_or_else(|_| String::new())
+    tokenizer
+        .decode(&ids, true)
+        .unwrap_or_else(|_| String::new())
 }
 
 fn strip_whisper_control_tokens(s: &str) -> String {

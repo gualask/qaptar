@@ -1,15 +1,13 @@
 use serde::Deserialize;
 
 use crate::features::transcription::domain::{ModelRef, TranscriptionOptions};
-use crate::features::transcription::{
-    StartTranscriptionRequest, TranscriptionService,
-};
+use crate::features::transcription::{StartTranscriptionRequest, TranscriptionService};
 use crate::interface::ui::events::emit_transcription_state;
 use crate::shared::logging::LogLevel;
 
+use super::super::ui_log::append_and_emit_log;
 use super::callbacks::make_transcription_command_callbacks;
 use super::run_state_path;
-use super::super::ui_log::append_and_emit_log;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct TranscriptionStartArgs {

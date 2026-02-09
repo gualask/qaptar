@@ -27,11 +27,16 @@ pub struct WhisperConfig {
 
 impl WhisperConfig {
     pub fn load(path: &Path) -> AppResult<Self> {
-        let s = std::fs::read_to_string(path).map_err(|e| AppError::io_path("read config.json", path, e))?;
-        serde_json::from_str(&s).map_err(|e| AppError::invalid_input(format!("invalid config.json: {e}")))
+        let s = std::fs::read_to_string(path)
+            .map_err(|e| AppError::io_path("read config.json", path, e))?;
+        serde_json::from_str(&s)
+            .map_err(|e| AppError::invalid_input(format!("invalid config.json: {e}")))
     }
 
-    pub fn try_populate_lang_to_id_from_tokenizer_config(&mut self, path: Option<&Path>) -> AppResult<()> {
+    pub fn try_populate_lang_to_id_from_tokenizer_config(
+        &mut self,
+        path: Option<&Path>,
+    ) -> AppResult<()> {
         if !self.lang_to_id.is_empty() {
             return Ok(());
         }
@@ -41,8 +46,8 @@ impl WhisperConfig {
 
         let s = std::fs::read_to_string(path)
             .map_err(|e| AppError::io_path("read tokenizer_config.json", path, e))?;
-        let v: serde_json::Value =
-            serde_json::from_str(&s).map_err(|e| AppError::invalid_input(format!("invalid tokenizer_config.json: {e}")))?;
+        let v: serde_json::Value = serde_json::from_str(&s)
+            .map_err(|e| AppError::invalid_input(format!("invalid tokenizer_config.json: {e}")))?;
 
         let Some(added_tokens) = v.get("added_tokens").and_then(|x| x.as_array()) else {
             return Ok(());
@@ -55,7 +60,11 @@ impl WhisperConfig {
             let Some(id) = token.get("id").and_then(|x| x.as_i64()) else {
                 continue;
             };
-            if content.starts_with("<|") && content.ends_with("|>") && content.len() >= 4 && content.len() <= 6 {
+            if content.starts_with("<|")
+                && content.ends_with("|>")
+                && content.len() >= 4
+                && content.len() <= 6
+            {
                 self.lang_to_id.insert(content.to_string(), id);
             }
         }
@@ -76,8 +85,7 @@ impl WhisperConfig {
                 && token.len() >= 4
                 && token.len() <= 6
             {
-                self.lang_to_id
-                    .insert(token, i64::from(id));
+                self.lang_to_id.insert(token, i64::from(id));
             }
         }
     }

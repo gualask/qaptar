@@ -7,13 +7,22 @@ pub use run_state::{
     TranscriptionRunState, TranscriptionRunWavRef,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ModelRef {
     pub repo_id: String,
     pub revision: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ModelRefPatch {
+    pub repo_id: Option<String>,
+    pub revision: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct TranscriptionOptions {
     pub model: ModelRef,
     pub language: Option<String>,
@@ -24,6 +33,15 @@ pub struct TranscriptionOptions {
 
 fn default_max_new_tokens() -> usize {
     256
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptionOptionsPatch {
+    pub model: Option<ModelRefPatch>,
+    pub language: Option<Option<String>>,
+    pub return_timestamps: Option<bool>,
+    pub max_new_tokens: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

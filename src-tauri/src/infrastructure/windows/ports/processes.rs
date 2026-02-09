@@ -1,7 +1,7 @@
-use crate::shared::error::AppResult;
 use crate::features::recording::dto::ProcessInfo;
 use crate::features::recording::ports::processes::ProcessesPort;
 use crate::infrastructure::error;
+use crate::shared::error::AppResult;
 
 pub struct WindowsProcessesPort;
 

@@ -14,7 +14,10 @@ pub struct TranscriptionEngineResponse {
 }
 
 pub trait TranscriptionEnginePort: Send + Sync {
-    fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<TranscriptionEngineResponse>;
+    fn transcribe(
+        &self,
+        req: TranscriptionEngineRequest<'_>,
+    ) -> AppResult<TranscriptionEngineResponse>;
 
     fn clear_model_cache(&self) {}
 }

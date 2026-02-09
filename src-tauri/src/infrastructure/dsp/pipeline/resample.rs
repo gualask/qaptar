@@ -2,7 +2,9 @@ use rubato::Resampler;
 
 use super::output;
 use super::AudioPipeline;
-use crate::domain::dsp::interleaved_adapter::{InterleavedMutSliceAdapter, InterleavedSliceAdapter};
+use crate::domain::dsp::interleaved_adapter::{
+    InterleavedMutSliceAdapter, InterleavedSliceAdapter,
+};
 use crate::domain::dsp::resampler::{create_optional_f32_resampler, RESAMPLER_CHUNK_IN_FRAMES};
 
 pub(super) fn create_resampler(
@@ -21,7 +23,10 @@ pub(super) fn process_pending_resample(p: &mut AudioPipeline) -> Result<(), Stri
     loop {
         let (input_frames_next, output_frames_next) = {
             let resampler = p.resampler.as_mut().expect("checked above");
-            (resampler.input_frames_next(), resampler.output_frames_next())
+            (
+                resampler.input_frames_next(),
+                resampler.output_frames_next(),
+            )
         };
 
         let available_samples = p.pending.len().saturating_sub(p.pending_read);

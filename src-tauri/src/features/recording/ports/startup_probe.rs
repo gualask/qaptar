@@ -8,4 +8,3 @@ pub trait StartupProbePort: Send + Sync {
         render_device_id: Option<&str>,
     ) -> Vec<String>;
 }
-

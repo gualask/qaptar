@@ -23,7 +23,13 @@ pub(super) fn emit_log_entry(
                 &[("path", p)],
             );
         } else {
-            crate::shared::diagnostic::debug_log::event_at(entry.ts_ms, lvl, source, &entry.message, &[]);
+            crate::shared::diagnostic::debug_log::event_at(
+                entry.ts_ms,
+                lvl,
+                source,
+                &entry.message,
+                &[],
+            );
         }
     }
 }

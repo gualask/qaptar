@@ -23,7 +23,10 @@ impl WhisperFeatureExtractor {
         }
         let mel_filters = build_mel_filterbank(num_mel_bins, SAMPLE_RATE_HZ as f32, N_FFT)?;
         let window = hann_window(N_FFT);
-        Ok(Self { mel_filters, window })
+        Ok(Self {
+            mel_filters,
+            window,
+        })
     }
 
     pub fn extract(&self, audio_16khz_mono_f32: &[f32]) -> Array3<f32> {

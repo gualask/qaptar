@@ -1,8 +1,8 @@
 use anyhow::Context;
 
-use crate::shared::error::AppResult;
 use crate::features::recording::ports::wav_tools::WavToolsPort;
 use crate::infrastructure::error;
+use crate::shared::error::AppResult;
 
 pub struct FormatsWavToolsPort;
 

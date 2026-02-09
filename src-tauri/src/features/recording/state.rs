@@ -19,4 +19,3 @@ pub(super) struct Inner {
     pub(super) logs: Vec<LogEntry>,
     pub(super) next_job_id: u64,
 }
-

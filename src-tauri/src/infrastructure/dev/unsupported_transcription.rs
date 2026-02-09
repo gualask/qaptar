@@ -1,15 +1,20 @@
+use crate::features::transcription::domain::ModelRef;
 use crate::features::transcription::ports::{
     ModelDownloadProgress, ModelResolverPort, ResolvedWhisperModel, TranscriptionEnginePort,
     TranscriptionEngineRequest, TranscriptionEngineResponse,
 };
-use crate::features::transcription::domain::ModelRef;
 use crate::shared::error::{AppError, AppResult};
 
 pub struct UnsupportedTranscriptionEngine;
 
 impl TranscriptionEnginePort for UnsupportedTranscriptionEngine {
-    fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<TranscriptionEngineResponse> {
-        Err(AppError::unsupported_platform("transcription (engine not configured)"))
+    fn transcribe(
+        &self,
+        _req: TranscriptionEngineRequest<'_>,
+    ) -> AppResult<TranscriptionEngineResponse> {
+        Err(AppError::unsupported_platform(
+            "transcription (engine not configured)",
+        ))
     }
 }
 

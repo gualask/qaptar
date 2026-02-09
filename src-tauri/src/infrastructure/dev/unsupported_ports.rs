@@ -1,4 +1,4 @@
-use crate::shared::error::{AppError, AppResult};
+use crate::domain::{CaptureMode, MicMode};
 use crate::features::recording::dto::{ProcessInfo, RenderDeviceInfo};
 use crate::features::recording::ports::audio_sessions::AudioSessionsPort;
 use crate::features::recording::ports::process_loopback::ProcessLoopbackPort;
@@ -6,7 +6,7 @@ use crate::features::recording::ports::processes::ProcessesPort;
 use crate::features::recording::ports::recorder::{RecordToWavRequest, RecorderPort};
 use crate::features::recording::ports::render_devices::RenderDevicesPort;
 use crate::features::recording::ports::startup_probe::StartupProbePort;
-use crate::domain::{CaptureMode, MicMode};
+use crate::shared::error::{AppError, AppResult};
 
 pub struct UnsupportedRecorderPort;
 

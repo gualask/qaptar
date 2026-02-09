@@ -1,20 +1,20 @@
 use serde::Deserialize;
 
 use crate::features::transcription::{
-    RedoChunkTranscriptionRequest, TranscriptionService,
+    domain::TranscriptionOptionsPatch, RedoChunkTranscriptionRequest, TranscriptionService,
 };
 use crate::interface::ui::events::emit_transcription_state;
 use crate::shared::logging::LogLevel;
 
-use super::callbacks::make_transcription_command_callbacks;
 use super::super::ui_log::append_and_emit_log;
+use super::callbacks::make_transcription_command_callbacks;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct TranscriptionRedoChunkArgs {
     pub run_state_path: String,
     pub chunk_index: u32,
     #[serde(default)]
-    pub overrides: serde_json::Value,
+    pub overrides: TranscriptionOptionsPatch,
 }
 
 #[tauri::command]

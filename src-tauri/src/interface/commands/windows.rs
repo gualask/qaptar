@@ -1,5 +1,5 @@
-use crate::features::recording::SystemQueryService;
 use crate::features::recording::dto::{ProcessInfo, RenderDeviceInfo};
+use crate::features::recording::SystemQueryService;
 
 #[tauri::command]
 pub fn windows_list_processes(

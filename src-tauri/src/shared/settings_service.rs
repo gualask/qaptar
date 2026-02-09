@@ -164,11 +164,19 @@ impl SettingsService {
             model_repo_id: model_repo_id.trim().to_string(),
             model_revision: model_revision.and_then(|s| {
                 let t = s.trim().to_string();
-                if t.is_empty() { None } else { Some(t) }
+                if t.is_empty() {
+                    None
+                } else {
+                    Some(t)
+                }
             }),
             language: language.and_then(|s| {
                 let t = s.trim().to_string();
-                if t.is_empty() { None } else { Some(t) }
+                if t.is_empty() {
+                    None
+                } else {
+                    Some(t)
+                }
             }),
             return_timestamps,
         };

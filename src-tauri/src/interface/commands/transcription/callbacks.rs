@@ -1,5 +1,6 @@
 use tauri::Manager;
 
+use super::super::ui_log::append_and_emit_log;
 use crate::features::transcription::{
     OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionFinished, OnTranscriptionLog,
     OnTranscriptionProgress, OnTranscriptionStarted, TranscriptionService, TranscriptionState,
@@ -8,7 +9,6 @@ use crate::interface::ui::events::{
     emit_transcription_chunk, emit_transcription_model_download, emit_transcription_progress,
     emit_transcription_state, TranscriptionChunkEvent,
 };
-use super::super::ui_log::append_and_emit_log;
 
 pub struct TranscriptionCommandCallbacks {
     pub on_started: OnTranscriptionStarted,
@@ -19,7 +19,9 @@ pub struct TranscriptionCommandCallbacks {
     pub on_finished: OnTranscriptionFinished,
 }
 
-pub fn make_transcription_command_callbacks(app: tauri::AppHandle) -> TranscriptionCommandCallbacks {
+pub fn make_transcription_command_callbacks(
+    app: tauri::AppHandle,
+) -> TranscriptionCommandCallbacks {
     let app_for_started = app.clone();
     let on_started: OnTranscriptionStarted = std::sync::Arc::new(move |path| {
         if crate::shared::diagnostic::debug_log::is_enabled() {
@@ -54,23 +56,24 @@ pub fn make_transcription_command_callbacks(app: tauri::AppHandle) -> Transcript
     });
 
     let app_for_chunk = app.clone();
-    let on_chunk: OnTranscriptionChunk = std::sync::Arc::new(move |chunk_index, status, text, error| {
-        let status_s = match status {
-            crate::features::transcription::domain::ChunkStatus::Pending => "pending",
-            crate::features::transcription::domain::ChunkStatus::Done => "done",
-            crate::features::transcription::domain::ChunkStatus::Error => "error",
-        }
-        .to_string();
-        emit_transcription_chunk(
-            &app_for_chunk,
-            TranscriptionChunkEvent {
-                chunk_index,
-                status: status_s,
-                text,
-                error,
-            },
-        );
-    });
+    let on_chunk: OnTranscriptionChunk =
+        std::sync::Arc::new(move |chunk_index, status, text, error| {
+            let status_s = match status {
+                crate::features::transcription::domain::ChunkStatus::Pending => "pending",
+                crate::features::transcription::domain::ChunkStatus::Done => "done",
+                crate::features::transcription::domain::ChunkStatus::Error => "error",
+            }
+            .to_string();
+            emit_transcription_chunk(
+                &app_for_chunk,
+                TranscriptionChunkEvent {
+                    chunk_index,
+                    status: status_s,
+                    text,
+                    error,
+                },
+            );
+        });
 
     let app_for_finished = app.clone();
     let on_finished: OnTranscriptionFinished = std::sync::Arc::new(move |state, _path| {

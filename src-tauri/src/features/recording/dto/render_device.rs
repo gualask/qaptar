@@ -7,4 +7,3 @@ pub struct RenderDeviceInfo {
     pub is_default: bool,
     pub is_default_communications: bool,
 }
-

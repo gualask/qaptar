@@ -1,7 +1,7 @@
-use crate::shared::error::AppResult;
 use crate::features::recording::dto::RenderDeviceInfo;
 use crate::features::recording::ports::render_devices::RenderDevicesPort;
 use crate::infrastructure::error;
+use crate::shared::error::AppResult;
 
 pub struct WindowsRenderDevicesPort;
 

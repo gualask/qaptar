@@ -10,6 +10,18 @@ export type TranscriptionStartArgs = {
   return_timestamps: boolean;
 };
 
+export type ModelRefPatch = {
+  repo_id?: string;
+  revision?: string | null;
+};
+
+export type TranscriptionOptionsPatch = {
+  model?: ModelRefPatch;
+  language?: string | null;
+  return_timestamps?: boolean;
+  max_new_tokens?: number;
+};
+
 export function transcriptionGetState() {
   return invoke<TranscriptionState>("transcription_get_state");
 }
@@ -90,7 +102,7 @@ export function transcriptionCleanOldRuns(keep: number) {
 
 export function transcriptionResume(args: {
   run_state_path: string;
-  overrides: unknown;
+  overrides: TranscriptionOptionsPatch;
   start_from_chunk: number | null;
 }) {
   return invoke<void>("transcription_resume", { args });
@@ -99,7 +111,7 @@ export function transcriptionResume(args: {
 export function transcriptionRedoChunk(args: {
   run_state_path: string;
   chunk_index: number;
-  overrides: unknown;
+  overrides: TranscriptionOptionsPatch;
 }) {
   return invoke<void>("transcription_redo_chunk", { args });
 }

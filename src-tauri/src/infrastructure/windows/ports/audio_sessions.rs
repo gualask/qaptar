@@ -1,8 +1,8 @@
 use anyhow::Context;
 
-use crate::shared::error::AppResult;
 use crate::features::recording::ports::audio_sessions::AudioSessionsPort;
 use crate::infrastructure::error;
+use crate::shared::error::AppResult;
 
 pub struct WindowsAudioSessionsPort;
 

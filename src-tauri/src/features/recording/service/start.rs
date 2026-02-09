@@ -9,9 +9,9 @@ use super::super::naming::{
 use super::super::state::RecordingJob;
 use super::super::types::{RecordingState, StartRecordingRequest};
 use super::RecordingService;
-use crate::shared::error::{AppError, AppResult};
 use crate::domain::RecordingControls;
 use crate::features::recording::ports::RecordToWavRequest;
+use crate::shared::error::{AppError, AppResult};
 
 struct SessionConfig<'a> {
     job_id: u64,

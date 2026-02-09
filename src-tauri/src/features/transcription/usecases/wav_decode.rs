@@ -2,7 +2,9 @@ use std::path::Path;
 
 use rubato::Resampler;
 
-use crate::domain::dsp::interleaved_adapter::{InterleavedMutSliceAdapter, InterleavedSliceAdapter};
+use crate::domain::dsp::interleaved_adapter::{
+    InterleavedMutSliceAdapter, InterleavedSliceAdapter,
+};
 use crate::domain::dsp::resampler::create_optional_f32_resampler;
 use crate::domain::{AudioSpec, SampleFormat};
 use crate::shared::error::{AppError, AppResult};
@@ -63,8 +65,10 @@ fn resample_mono_f32(resampler: &mut rubato::Async<f32>, mono: &[f32]) -> Result
     let channels = 1usize;
 
     loop {
-        let (input_frames_next, output_frames_next) =
-            (resampler.input_frames_next(), resampler.output_frames_next());
+        let (input_frames_next, output_frames_next) = (
+            resampler.input_frames_next(),
+            resampler.output_frames_next(),
+        );
 
         let available_samples = pending.len().saturating_sub(pending_read);
         let available_frames = available_samples / channels;
@@ -117,8 +121,10 @@ fn flush_pending_resample(
     pending.extend(std::iter::repeat_n(0.0, missing_frames * channels));
 
     loop {
-        let (input_frames_next, output_frames_next) =
-            (resampler.input_frames_next(), resampler.output_frames_next());
+        let (input_frames_next, output_frames_next) = (
+            resampler.input_frames_next(),
+            resampler.output_frames_next(),
+        );
 
         let available_samples = pending.len().saturating_sub(*pending_read);
         let available_frames = available_samples / channels;

@@ -1,48 +1,67 @@
 use std::path::{Path, PathBuf};
 
 use crate::features::transcription::domain::{
-    ChunkRunState, ChunkStatus, TranscriptionRunChunking, TranscriptionRunState,
-    TranscriptionRunWavRef,
+    ChunkRunState, ChunkStatus, TranscriptionOptions, TranscriptionOptionsPatch,
+    TranscriptionRunChunking, TranscriptionRunState, TranscriptionRunWavRef,
 };
 use crate::shared::error::{AppError, AppResult};
 
 const SCHEMA_VERSION: u32 = 1;
 
-pub fn validate_override_patch(patch: &serde_json::Value) -> AppResult<()> {
-    if patch.is_null() {
-        return Ok(());
+pub fn validate_override_patch(patch: &TranscriptionOptionsPatch) -> AppResult<()> {
+    if let Some(model) = patch.model.as_ref() {
+        if let Some(repo_id) = model.repo_id.as_ref() {
+            if repo_id.trim().is_empty() {
+                return Err(AppError::invalid_input(
+                    "override patch model.repo_id must not be empty",
+                ));
+            }
+        }
     }
-    if !patch.is_object() {
+    if patch.max_new_tokens == Some(0) {
         return Err(AppError::invalid_input(
-            "override patch must be a JSON object (or null)",
+            "override patch max_new_tokens must be > 0",
         ));
     }
     Ok(())
 }
 
-pub fn merge_options_json(base: &serde_json::Value, patch: &serde_json::Value) -> serde_json::Value {
-    // RFC 7386-ish merge: object keys merge recursively, other types replace.
-    if patch.is_null() {
-        return base.clone();
-    }
-    match (base, patch) {
-        (serde_json::Value::Object(a), serde_json::Value::Object(b)) => {
-            let mut out = serde_json::Map::new();
-            for (k, v) in a {
-                out.insert(k.clone(), v.clone());
-            }
-            for (k, v_patch) in b {
-                if v_patch.is_null() {
-                    out.remove(k);
-                    continue;
-                }
-                let v_base = out.get(k).cloned().unwrap_or(serde_json::Value::Null);
-                out.insert(k.clone(), merge_options_json(&v_base, v_patch));
-            }
-            serde_json::Value::Object(out)
+pub fn apply_options_patch(
+    base: &TranscriptionOptions,
+    patch: &TranscriptionOptionsPatch,
+) -> AppResult<TranscriptionOptions> {
+    validate_override_patch(patch)?;
+
+    let mut out = base.clone();
+
+    if let Some(model_patch) = patch.model.as_ref() {
+        if let Some(repo_id) = model_patch.repo_id.as_ref() {
+            out.model.repo_id = repo_id.clone();
         }
-        (_, other) => other.clone(),
+        if let Some(revision_patch) = model_patch.revision.as_ref() {
+            out.model.revision = revision_patch.clone();
+        }
     }
+
+    if let Some(language_patch) = patch.language.as_ref() {
+        out.language = language_patch.clone();
+    }
+
+    if let Some(return_timestamps) = patch.return_timestamps {
+        out.return_timestamps = return_timestamps;
+    }
+
+    if let Some(max_new_tokens) = patch.max_new_tokens {
+        out.max_new_tokens = max_new_tokens;
+    }
+
+    if out.max_new_tokens == 0 {
+        return Err(AppError::invalid_input(
+            "effective options max_new_tokens must be > 0",
+        ));
+    }
+
+    Ok(out)
 }
 
 pub fn compute_chunk_plan(
@@ -54,8 +73,7 @@ pub fn compute_chunk_plan(
     if sample_rate_hz == 0 {
         return Err(AppError::invalid_input("sample_rate_hz must be > 0"));
     }
-    if !chunk_len_s.is_finite() || chunk_len_s <= 0.0 || !overlap_s.is_finite() || overlap_s < 0.0
-    {
+    if !chunk_len_s.is_finite() || chunk_len_s <= 0.0 || !overlap_s.is_finite() || overlap_s < 0.0 {
         return Err(AppError::invalid_input("invalid chunking parameters"));
     }
     if overlap_s >= chunk_len_s {
@@ -90,10 +108,9 @@ pub fn compute_chunk_plan(
 }
 
 pub fn new_run_state(
-    wav_path: &Path,
     wav_meta: TranscriptionRunWavRef,
     chunking: TranscriptionRunChunking,
-    base_options: serde_json::Value,
+    base_options: TranscriptionOptions,
     plan: Vec<(u64, u32)>,
 ) -> TranscriptionRunState {
     let created_unix_ms = now_unix_ms();
@@ -105,14 +122,13 @@ pub fn new_run_state(
             start_sample: start,
             len_samples: len,
             status: ChunkStatus::Pending,
-            options_override: serde_json::Value::Object(serde_json::Map::new()),
-            options_used: serde_json::Value::Object(serde_json::Map::new()),
+            options_override: TranscriptionOptionsPatch::default(),
+            options_used: base_options.clone(),
             result: None,
             error: None,
         })
         .collect();
 
-    let _ = wav_path; // keep signature intentional; wav info is already in wav_meta.
     TranscriptionRunState {
         schema_version: SCHEMA_VERSION,
         created_unix_ms,
@@ -124,9 +140,10 @@ pub fn new_run_state(
 }
 
 pub fn load_run_state(path: &Path) -> AppResult<TranscriptionRunState> {
-    let s = std::fs::read_to_string(path).map_err(|e| AppError::io_path("read run state", path, e))?;
-    let state: TranscriptionRunState =
-        serde_json::from_str(&s).map_err(|e| AppError::invalid_input(format!("invalid run state json: {e}")))?;
+    let s =
+        std::fs::read_to_string(path).map_err(|e| AppError::io_path("read run state", path, e))?;
+    let state: TranscriptionRunState = serde_json::from_str(&s)
+        .map_err(|e| AppError::invalid_input(format!("invalid run state json: {e}")))?;
     if state.schema_version != SCHEMA_VERSION {
         return Err(AppError::invalid_input(format!(
             "unsupported run state schema version: {}",
@@ -137,26 +154,14 @@ pub fn load_run_state(path: &Path) -> AppResult<TranscriptionRunState> {
 }
 
 pub fn save_run_state_atomic(path: &Path, state: &TranscriptionRunState) -> AppResult<()> {
-    let dir = path.parent().ok_or_else(|| AppError::invalid_input("invalid run_state_path"))?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| AppError::invalid_input("invalid run_state_path"))?;
     std::fs::create_dir_all(dir).map_err(|e| AppError::io_path("create run state dir", dir, e))?;
 
-    let tmp = tmp_sibling_path(path);
-    let bak = bak_sibling_path(path);
     let data = serde_json::to_vec_pretty(state)
         .map_err(|e| AppError::invalid_input(format!("serialize run state failed: {e}")))?;
-    std::fs::write(&tmp, data).map_err(|e| AppError::io_path("write run state tmp", &tmp, e))?;
-
-    if path.exists() {
-        let _ = std::fs::remove_file(&bak);
-        let _ = std::fs::rename(path, &bak);
-    }
-
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::rename(&bak, path);
-        return Err(AppError::io_path("rename run state", path, e));
-    }
-    let _ = std::fs::remove_file(&bak);
-    Ok(())
+    write_atomic(path, &data, "write run state tmp", "rename run state")
 }
 
 pub fn generate_final_txt_if_complete(
@@ -174,19 +179,12 @@ pub fn generate_final_txt_if_complete(
     let content = build_final_text(state)?;
     std::fs::create_dir_all(final_txt_path.parent().unwrap_or_else(|| Path::new(".")))
         .map_err(|e| AppError::io_path("create final dir", final_txt_path, e))?;
-    let tmp = tmp_sibling_path(final_txt_path);
-    let bak = bak_sibling_path(final_txt_path);
-    std::fs::write(&tmp, content).map_err(|e| AppError::io_path("write final txt tmp", &tmp, e))?;
-
-    if final_txt_path.exists() {
-        let _ = std::fs::remove_file(&bak);
-        let _ = std::fs::rename(final_txt_path, &bak);
-    }
-    if let Err(e) = std::fs::rename(&tmp, final_txt_path) {
-        let _ = std::fs::rename(&bak, final_txt_path);
-        return Err(AppError::io_path("rename final txt", final_txt_path, e));
-    }
-    let _ = std::fs::remove_file(&bak);
+    write_atomic(
+        final_txt_path,
+        content.as_bytes(),
+        "write final txt tmp",
+        "rename final txt",
+    )?;
 
     // Touch run state after final generation for easier debugging (optional).
     let _ = run_state_path;
@@ -195,11 +193,7 @@ pub fn generate_final_txt_if_complete(
 
 fn build_final_text(state: &TranscriptionRunState) -> AppResult<String> {
     // Determine if timestamps are enabled from base_options.
-    let return_timestamps = state
-        .base_options
-        .get("return_timestamps")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    let return_timestamps = state.base_options.return_timestamps;
 
     if return_timestamps {
         // Merge segments across chunks using the same overlap cutoff policy used at runtime.
@@ -260,104 +254,6 @@ fn build_final_text(state: &TranscriptionRunState) -> AppResult<String> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dedupe_suffix_prefix_does_not_panic_on_utf8() {
-        // Ensure we never slice strings on invalid UTF-8 boundaries.
-        let prev = "ciao a tutti, sovranità àèìòù";
-        let next = "àèìòù e grazie";
-        let out = dedupe_suffix_prefix(prev, next, 10);
-        assert!(!out.is_empty());
-    }
-
-    #[test]
-    fn validate_override_patch_accepts_null_or_object() {
-        assert!(validate_override_patch(&serde_json::Value::Null).is_ok());
-        assert!(validate_override_patch(&serde_json::json!({})).is_ok());
-        assert!(validate_override_patch(&serde_json::json!({"a": 1})).is_ok());
-
-        assert!(validate_override_patch(&serde_json::json!(true)).is_err());
-        assert!(validate_override_patch(&serde_json::json!(123)).is_err());
-        assert!(validate_override_patch(&serde_json::json!("x")).is_err());
-        assert!(validate_override_patch(&serde_json::json!([])).is_err());
-    }
-
-    #[test]
-    fn merge_options_json_is_rfc_7386_ish() {
-        let base = serde_json::json!({
-            "a": 1,
-            "b": { "x": 1, "y": 2 },
-            "c": [1, 2],
-        });
-        let patch = serde_json::json!({
-            "b": { "y": null, "z": 3 },
-            "c": [9],
-            "d": true,
-        });
-        let out = merge_options_json(&base, &patch);
-        assert_eq!(
-            out,
-            serde_json::json!({
-                "a": 1,
-                "b": { "x": 1, "z": 3 },
-                "c": [9],
-                "d": true,
-            })
-        );
-    }
-
-    #[test]
-    fn compute_chunk_plan_basic() {
-        // 16kHz, 30s chunks, 3s overlap => hop = 27s = 432k samples.
-        let total_samples = 16_000usize * 60; // 60s
-        let plan = compute_chunk_plan(total_samples, 16_000, 30.0, 3.0).unwrap();
-        assert!(plan.len() >= 2);
-        assert_eq!(plan[0].0, 0);
-        assert!(plan[0].1 > 0);
-        // Second chunk must start after 0.
-        assert!(plan[1].0 > 0);
-        // Last chunk must not start beyond total.
-        assert!(plan.last().unwrap().0 < total_samples as u64);
-    }
-
-    #[test]
-    fn save_and_load_run_state_roundtrip() {
-        let dir = std::env::temp_dir().join("qaptar-run-state-tests");
-        let _ = std::fs::create_dir_all(&dir);
-        let path = dir.join("roundtrip.json");
-
-        let wav = TranscriptionRunWavRef {
-            path: "C:\\test.wav".to_string(),
-            size_bytes: 123,
-            modified_unix_ms: 456,
-        };
-        let chunking = TranscriptionRunChunking {
-            sample_rate_hz: 16_000,
-            chunk_len_s: 30.0,
-            overlap_s: 3.0,
-        };
-        let state = new_run_state(
-            Path::new("C:\\test.wav"),
-            wav,
-            chunking,
-            serde_json::json!({"return_timestamps": false}),
-            vec![(0, 1600), (1000, 1600)],
-        );
-
-        save_run_state_atomic(&path, &state).unwrap();
-        let loaded = load_run_state(&path).unwrap();
-
-        assert_eq!(loaded.schema_version, state.schema_version);
-        assert_eq!(loaded.wav.size_bytes, 123);
-        assert_eq!(loaded.chunking.sample_rate_hz, 16_000);
-        assert_eq!(loaded.chunks.len(), 2);
-        assert_eq!(loaded.chunks[0].status, ChunkStatus::Pending);
-    }
-}
-
 fn dedupe_suffix_prefix(prev: &str, next: &str, max_window: usize) -> String {
     fn clamp_start_to_char_boundary(s: &str, mut idx: usize) -> usize {
         while idx < s.len() && !s.is_char_boundary(idx) {
@@ -397,6 +293,29 @@ fn dedupe_suffix_prefix(prev: &str, next: &str, max_window: usize) -> String {
     next[best..].to_string()
 }
 
+fn write_atomic(
+    path: &Path,
+    data: &[u8],
+    write_tmp_op: &'static str,
+    rename_op: &'static str,
+) -> AppResult<()> {
+    let tmp = tmp_sibling_path(path);
+    let bak = bak_sibling_path(path);
+    std::fs::write(&tmp, data).map_err(|e| AppError::io_path(write_tmp_op, &tmp, e))?;
+
+    if path.exists() {
+        let _ = std::fs::remove_file(&bak);
+        let _ = std::fs::rename(path, &bak);
+    }
+
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::rename(&bak, path);
+        return Err(AppError::io_path(rename_op, path, e));
+    }
+    let _ = std::fs::remove_file(&bak);
+    Ok(())
+}
+
 fn tmp_sibling_path(path: &Path) -> PathBuf {
     let mut tmp = path.to_path_buf();
     let name = path
@@ -423,4 +342,125 @@ fn now_unix_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::transcription::domain::{ModelRef, ModelRefPatch};
+
+    fn base_options() -> TranscriptionOptions {
+        TranscriptionOptions {
+            model: ModelRef {
+                repo_id: "onnx-community/whisper-tiny-ONNX".to_string(),
+                revision: Some("main".to_string()),
+            },
+            language: Some("it".to_string()),
+            return_timestamps: false,
+            max_new_tokens: 256,
+        }
+    }
+
+    #[test]
+    fn dedupe_suffix_prefix_does_not_panic_on_utf8() {
+        // Ensure we never slice strings on invalid UTF-8 boundaries.
+        let prev = "ciao a tutti, sovranità àèìòù";
+        let next = "àèìòù e grazie";
+        let out = dedupe_suffix_prefix(prev, next, 10);
+        assert!(!out.is_empty());
+    }
+
+    #[test]
+    fn validate_override_patch_accepts_empty_patch() {
+        assert!(validate_override_patch(&TranscriptionOptionsPatch::default()).is_ok());
+    }
+
+    #[test]
+    fn validate_override_patch_rejects_invalid_values() {
+        assert!(validate_override_patch(&TranscriptionOptionsPatch {
+            max_new_tokens: Some(0),
+            ..TranscriptionOptionsPatch::default()
+        })
+        .is_err());
+
+        assert!(validate_override_patch(&TranscriptionOptionsPatch {
+            model: Some(ModelRefPatch {
+                repo_id: Some("   ".to_string()),
+                revision: None,
+            }),
+            ..TranscriptionOptionsPatch::default()
+        })
+        .is_err());
+    }
+
+    #[test]
+    fn apply_options_patch_sets_and_clears_fields() {
+        let base = base_options();
+        let patched = apply_options_patch(
+            &base,
+            &TranscriptionOptionsPatch {
+                model: Some(ModelRefPatch {
+                    repo_id: None,
+                    revision: Some(None),
+                }),
+                language: Some(None),
+                return_timestamps: Some(true),
+                max_new_tokens: Some(128),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(patched.model.repo_id, base.model.repo_id);
+        assert_eq!(patched.model.revision, None);
+        assert_eq!(patched.language, None);
+        assert!(patched.return_timestamps);
+        assert_eq!(patched.max_new_tokens, 128);
+    }
+
+    #[test]
+    fn compute_chunk_plan_basic() {
+        // 16kHz, 30s chunks, 3s overlap => hop = 27s = 432k samples.
+        let total_samples = 16_000usize * 60; // 60s
+        let plan = compute_chunk_plan(total_samples, 16_000, 30.0, 3.0).unwrap();
+        assert!(plan.len() >= 2);
+        assert_eq!(plan[0].0, 0);
+        assert!(plan[0].1 > 0);
+        // Second chunk must start after 0.
+        assert!(plan[1].0 > 0);
+        // Last chunk must not start beyond total.
+        assert!(plan.last().unwrap().0 < total_samples as u64);
+    }
+
+    #[test]
+    fn save_and_load_run_state_roundtrip() {
+        let dir = std::env::temp_dir().join("qaptar-run-state-tests");
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("roundtrip.json");
+
+        let wav = TranscriptionRunWavRef {
+            path: "C:\\test.wav".to_string(),
+            size_bytes: 123,
+            modified_unix_ms: 456,
+        };
+        let chunking = TranscriptionRunChunking {
+            sample_rate_hz: 16_000,
+            chunk_len_s: 30.0,
+            overlap_s: 3.0,
+        };
+        let state = new_run_state(wav, chunking, base_options(), vec![(0, 1600), (1000, 1600)]);
+
+        save_run_state_atomic(&path, &state).unwrap();
+        let loaded = load_run_state(&path).unwrap();
+
+        assert_eq!(loaded.schema_version, state.schema_version);
+        assert_eq!(loaded.wav.size_bytes, 123);
+        assert_eq!(loaded.chunking.sample_rate_hz, 16_000);
+        assert_eq!(loaded.chunks.len(), 2);
+        assert_eq!(loaded.chunks[0].status, ChunkStatus::Pending);
+        assert_eq!(
+            loaded.base_options.model.repo_id,
+            "onnx-community/whisper-tiny-ONNX"
+        );
+        assert_eq!(loaded.chunks[0].options_used, loaded.base_options);
+    }
 }

@@ -1,19 +1,19 @@
 use serde::Deserialize;
 
 use crate::features::transcription::{
-    ResumeTranscriptionRequest, TranscriptionService,
+    domain::TranscriptionOptionsPatch, ResumeTranscriptionRequest, TranscriptionService,
 };
 use crate::interface::ui::events::emit_transcription_state;
 use crate::shared::logging::LogLevel;
 
-use super::callbacks::make_transcription_command_callbacks;
 use super::super::ui_log::append_and_emit_log;
+use super::callbacks::make_transcription_command_callbacks;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct TranscriptionResumeArgs {
     pub run_state_path: String,
     #[serde(default)]
-    pub overrides: serde_json::Value,
+    pub overrides: TranscriptionOptionsPatch,
     pub start_from_chunk: Option<u32>,
 }
 

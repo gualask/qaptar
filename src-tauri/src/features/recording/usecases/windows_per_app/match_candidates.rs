@@ -13,22 +13,20 @@ impl<'a> SelectionMatcher<'a> {
     pub(super) fn collect_candidate_pids(&self, processes: &[ProcessInfo]) -> Vec<u32> {
         let mut candidates: Vec<u32> = processes
             .iter()
-            .filter(|p| {
-                match self.selection {
-                    AppSelector::ByExePath { exe_path } => {
-                        let Some(want) = normalize_exe_path(exe_path) else {
-                            return false;
-                        };
-                        p.exe_path
-                            .as_deref()
-                            .and_then(normalize_exe_path)
-                            .map(|path| path.eq_ignore_ascii_case(want.as_str()))
-                            .unwrap_or(false)
-                    }
-                    AppSelector::ByName { name } => {
-                        let want = name.trim();
-                        !want.is_empty() && p.name.eq_ignore_ascii_case(want)
-                    }
+            .filter(|p| match self.selection {
+                AppSelector::ByExePath { exe_path } => {
+                    let Some(want) = normalize_exe_path(exe_path) else {
+                        return false;
+                    };
+                    p.exe_path
+                        .as_deref()
+                        .and_then(normalize_exe_path)
+                        .map(|path| path.eq_ignore_ascii_case(want.as_str()))
+                        .unwrap_or(false)
+                }
+                AppSelector::ByName { name } => {
+                    let want = name.trim();
+                    !want.is_empty() && p.name.eq_ignore_ascii_case(want)
                 }
             })
             .map(|p| p.pid)

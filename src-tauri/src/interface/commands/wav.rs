@@ -1,6 +1,6 @@
 use super::ui_log::append_and_emit_log;
-use crate::features::recording::{LogLevel, RecordingService};
 use crate::features::recording::WavToolsService;
+use crate::features::recording::{LogLevel, RecordingService};
 
 #[tauri::command]
 pub fn wav_repair_in_place(

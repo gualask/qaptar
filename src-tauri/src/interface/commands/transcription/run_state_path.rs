@@ -2,10 +2,7 @@ use std::path::{Path, PathBuf};
 
 use tauri::Manager;
 
-pub fn compute_run_state_path(
-    app: &tauri::AppHandle,
-    wav_path: &Path,
-) -> Result<PathBuf, String> {
+pub fn compute_run_state_path(app: &tauri::AppHandle, wav_path: &Path) -> Result<PathBuf, String> {
     let canonical_wav =
         std::fs::canonicalize(wav_path).map_err(|e| format!("canonicalize wav failed: {e}"))?;
     let path_id = normalized_path_id(&canonical_wav);

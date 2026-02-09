@@ -135,74 +135,67 @@ fn list_runs_in_dir(
         };
 
         if let Some(q) = query.as_ref() {
-            let wav_path = state.wav.path.to_lowercase();
-            let model_repo_id = state
-                .base_options
-                .get("model")
-                .and_then(|m| m.get("repo_id"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_lowercase();
-            if !wav_path.contains(q) && !model_repo_id.contains(q) {
+            if !matches_query(&state, q) {
                 continue;
             }
         }
 
-        let model_repo_id = state
-            .base_options
-            .get("model")
-            .and_then(|m| m.get("repo_id"))
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string());
-        let model_revision = state
-            .base_options
-            .get("model")
-            .and_then(|m| m.get("revision"))
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string());
-        let language = state
-            .base_options
-            .get("language")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string());
-        let return_timestamps = state
-            .base_options
-            .get("return_timestamps")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
-
-        let mut done: u32 = 0;
-        let mut pending: u32 = 0;
-        let mut error: u32 = 0;
-        for c in &state.chunks {
-            match c.status {
-                ChunkStatus::Done => done = done.saturating_add(1),
-                ChunkStatus::Pending => pending = pending.saturating_add(1),
-                ChunkStatus::Error => error = error.saturating_add(1),
-            }
-        }
-        let total = u32::try_from(state.chunks.len()).unwrap_or(u32::MAX);
-
-        out.push(TranscriptionRunListItem {
-            run_state_path: path.display().to_string(),
-            wav_path: state.wav.path,
-            created_unix_ms: state.created_unix_ms,
-            file_modified_unix_ms: modified_ms,
-            model_repo_id,
-            model_revision,
-            language,
-            return_timestamps,
-            total_chunks: total,
-            done_chunks: done,
-            pending_chunks: pending,
-            error_chunks: error,
-        });
+        out.push(map_run_list_item(&path, modified_ms, state));
     }
 
     Ok(TranscriptionRunListResponse {
         items: out,
         skipped_corrupted,
     })
+}
+
+fn matches_query(
+    state: &crate::features::transcription::domain::TranscriptionRunState,
+    query: &str,
+) -> bool {
+    let q = query.to_lowercase();
+    let wav_path = state.wav.path.to_lowercase();
+    let model_repo_id = state.base_options.model.repo_id.to_lowercase();
+    wav_path.contains(&q) || model_repo_id.contains(&q)
+}
+
+fn summarize_chunk_counts(
+    chunks: &[crate::features::transcription::domain::ChunkRunState],
+) -> (u32, u32, u32, u32) {
+    let mut done: u32 = 0;
+    let mut pending: u32 = 0;
+    let mut error: u32 = 0;
+    for c in chunks {
+        match c.status {
+            ChunkStatus::Done => done = done.saturating_add(1),
+            ChunkStatus::Pending => pending = pending.saturating_add(1),
+            ChunkStatus::Error => error = error.saturating_add(1),
+        }
+    }
+    let total = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
+    (total, done, pending, error)
+}
+
+fn map_run_list_item(
+    path: &std::path::Path,
+    modified_ms: u64,
+    state: crate::features::transcription::domain::TranscriptionRunState,
+) -> TranscriptionRunListItem {
+    let (total, done, pending, error) = summarize_chunk_counts(&state.chunks);
+    TranscriptionRunListItem {
+        run_state_path: path.display().to_string(),
+        wav_path: state.wav.path,
+        created_unix_ms: state.created_unix_ms,
+        file_modified_unix_ms: modified_ms,
+        model_repo_id: Some(state.base_options.model.repo_id),
+        model_revision: state.base_options.model.revision,
+        language: state.base_options.language,
+        return_timestamps: state.base_options.return_timestamps,
+        total_chunks: total,
+        done_chunks: done,
+        pending_chunks: pending,
+        error_chunks: error,
+    }
 }
 
 fn clean_old_runs_in_dir(runs_dir: &std::path::Path, keep: u32) -> AppResult<u32> {
@@ -279,5 +272,110 @@ fn canonicalize_existing_dir_or_self(path: &std::path::Path) -> Result<std::path
         std::fs::canonicalize(path).map_err(|e| format!("canonicalize failed: {e}"))
     } else {
         Ok(path.to_path_buf())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn build_state(
+        wav_path: &str,
+        repo_id: &str,
+        statuses: &[ChunkStatus],
+    ) -> crate::features::transcription::domain::TranscriptionRunState {
+        let base_options = crate::features::transcription::domain::TranscriptionOptions {
+            model: crate::features::transcription::domain::ModelRef {
+                repo_id: repo_id.to_string(),
+                revision: Some("main".to_string()),
+            },
+            language: Some("it".to_string()),
+            return_timestamps: true,
+            max_new_tokens: 256,
+        };
+        let chunks = statuses
+            .iter()
+            .enumerate()
+            .map(|(i, status)| crate::features::transcription::domain::ChunkRunState {
+                index: i as u32,
+                start_sample: 0,
+                len_samples: 1600,
+                status: *status,
+                options_override: crate::features::transcription::domain::TranscriptionOptionsPatch::default(),
+                options_used: base_options.clone(),
+                result: None,
+                error: None,
+            })
+            .collect();
+
+        crate::features::transcription::domain::TranscriptionRunState {
+            schema_version: 1,
+            created_unix_ms: 123,
+            wav: crate::features::transcription::domain::TranscriptionRunWavRef {
+                path: wav_path.to_string(),
+                size_bytes: 999,
+                modified_unix_ms: 888,
+            },
+            chunking: crate::features::transcription::domain::TranscriptionRunChunking {
+                sample_rate_hz: 16_000,
+                chunk_len_s: 30.0,
+                overlap_s: 3.0,
+            },
+            base_options,
+            chunks,
+        }
+    }
+
+    #[test]
+    fn matches_query_checks_wav_and_model() {
+        let state = build_state(
+            "C:\\audio\\meeting.wav",
+            "onnx-community/whisper-tiny-ONNX",
+            &[ChunkStatus::Pending],
+        );
+        assert!(matches_query(&state, "meeting"));
+        assert!(matches_query(&state, "whisper-tiny"));
+        assert!(!matches_query(&state, "not-found"));
+    }
+
+    #[test]
+    fn summarize_chunk_counts_returns_expected_totals() {
+        let state = build_state(
+            "C:\\audio\\meeting.wav",
+            "onnx-community/whisper-tiny-ONNX",
+            &[
+                ChunkStatus::Pending,
+                ChunkStatus::Done,
+                ChunkStatus::Error,
+                ChunkStatus::Done,
+            ],
+        );
+        let (total, done, pending, error) = summarize_chunk_counts(&state.chunks);
+        assert_eq!(total, 4);
+        assert_eq!(done, 2);
+        assert_eq!(pending, 1);
+        assert_eq!(error, 1);
+    }
+
+    #[test]
+    fn map_run_list_item_maps_typed_fields() {
+        let state = build_state(
+            "C:\\audio\\meeting.wav",
+            "onnx-community/whisper-tiny-ONNX",
+            &[ChunkStatus::Done, ChunkStatus::Pending],
+        );
+        let item = map_run_list_item(std::path::Path::new("C:\\runs\\state.json"), 456, state);
+        assert_eq!(item.run_state_path, "C:\\runs\\state.json");
+        assert_eq!(item.file_modified_unix_ms, 456);
+        assert_eq!(
+            item.model_repo_id.as_deref(),
+            Some("onnx-community/whisper-tiny-ONNX")
+        );
+        assert_eq!(item.language.as_deref(), Some("it"));
+        assert!(item.return_timestamps);
+        assert_eq!(item.total_chunks, 2);
+        assert_eq!(item.done_chunks, 1);
+        assert_eq!(item.pending_chunks, 1);
+        assert_eq!(item.error_chunks, 0);
     }
 }

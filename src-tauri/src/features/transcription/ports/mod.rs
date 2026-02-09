@@ -1,7 +1,9 @@
 mod engine;
 mod model_resolver;
 
-pub use engine::{TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse};
+pub use engine::{
+    TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
+};
 pub use model_resolver::{ModelDownloadProgress, ModelResolverPort, ResolvedWhisperModel};
 
 use std::sync::Arc;

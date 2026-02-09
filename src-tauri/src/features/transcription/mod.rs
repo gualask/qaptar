@@ -9,8 +9,8 @@ pub mod usecases;
 pub use ports::TranscriptionPorts;
 pub use service::TranscriptionService;
 pub use types::{
-    OnModelDownloadProgress, OnTranscriptionFinished, OnTranscriptionProgress,
-    OnTranscriptionChunk, OnTranscriptionLog, OnTranscriptionStarted, StartTranscriptionRequest,
-    ResumeTranscriptionRequest, RedoChunkTranscriptionRequest,
-    TranscriptionProgress, TranscriptionState,
+    OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionFinished, OnTranscriptionLog,
+    OnTranscriptionProgress, OnTranscriptionStarted, RedoChunkTranscriptionRequest,
+    ResumeTranscriptionRequest, StartTranscriptionRequest, TranscriptionProgress,
+    TranscriptionState,
 };

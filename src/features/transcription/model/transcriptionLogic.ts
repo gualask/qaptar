@@ -1,4 +1,5 @@
 import type { TranscriptionChunkEvent } from "@/types";
+import type { TranscriptionOptionsPatch } from "@/shared/api";
 
 import type { TranscriptionConfigDraft, RunStateSummary } from "./transcriptionTypes";
 
@@ -19,7 +20,9 @@ export function appendLiveChunk(
   return next;
 }
 
-export function parseOverridesJson(overridesJson: string): Success<unknown> | Failure {
+export function parseOverridesJson(
+  overridesJson: string,
+): Success<TranscriptionOptionsPatch> | Failure {
   const raw = overridesJson.trim();
   if (!raw) return { ok: true, value: {} };
 
@@ -38,7 +41,7 @@ export function parseOverridesJson(overridesJson: string): Success<unknown> | Fa
 export function prepareRunMutationInput(
   runStatePath: string,
   overridesJson: string,
-): Success<{ runPath: string; overrides: unknown }> | Failure {
+): Success<{ runPath: string; overrides: TranscriptionOptionsPatch }> | Failure {
   const runPath = runStatePath.trim();
   if (!runPath) {
     return { ok: false, error: "Run state path is required." };

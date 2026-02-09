@@ -1,9 +1,9 @@
 use tauri::{AppHandle, Emitter, Runtime};
 
-use crate::features::recording::RecordingState;
-use crate::features::transcription::{TranscriptionProgress, TranscriptionState};
-use crate::features::transcription::ports::ModelDownloadProgress;
 use crate::domain::LevelMeterSample;
+use crate::features::recording::RecordingState;
+use crate::features::transcription::ports::ModelDownloadProgress;
+use crate::features::transcription::{TranscriptionProgress, TranscriptionState};
 use crate::shared::logging::LogEntry;
 
 pub const EVENT_RECORDING_LOG: &str = "qaptar://recording-log";
@@ -45,7 +45,10 @@ pub fn emit_transcription_state<R: Runtime>(app: &AppHandle<R>, state: Transcrip
     let _ = app.emit(EVENT_TRANSCRIPTION_STATE, state);
 }
 
-pub fn emit_transcription_progress<R: Runtime>(app: &AppHandle<R>, progress: TranscriptionProgress) {
+pub fn emit_transcription_progress<R: Runtime>(
+    app: &AppHandle<R>,
+    progress: TranscriptionProgress,
+) {
     let _ = app.emit(EVENT_TRANSCRIPTION_PROGRESS, progress);
 }
 

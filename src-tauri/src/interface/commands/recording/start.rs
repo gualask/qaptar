@@ -5,8 +5,7 @@ use tauri::Manager;
 
 use crate::features::recording::{
     DiagnosticsService, LogLevel, OnRecordingFinished, OnRecordingStarted, RecordingService,
-    RecordingState,
-    StartRecordingRequest,
+    RecordingState, StartRecordingRequest,
 };
 use crate::interface::ui::events::emit_recording_state;
 

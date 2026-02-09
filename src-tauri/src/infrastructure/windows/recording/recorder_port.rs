@@ -1,9 +1,9 @@
 use anyhow::Context;
 
-use crate::shared::error::{AppError, AppResult};
 use crate::domain::CaptureMode;
 use crate::features::recording::ports::recorder::{RecordToWavRequest, RecorderPort};
 use crate::infrastructure::error;
+use crate::shared::error::{AppError, AppResult};
 
 pub struct WindowsRecorder;
 
@@ -35,9 +35,9 @@ impl RecorderPort for WindowsRecorder {
                 let _selection = selected_app.ok_or_else(|| {
                     AppError::invalid_input("app capture requires a selected app")
                 })?;
-                let pid = req
-                    .resolved_app_pid
-                    .ok_or_else(|| AppError::invalid_input("app capture requires a resolved pid"))?;
+                let pid = req.resolved_app_pid.ok_or_else(|| {
+                    AppError::invalid_input("app capture requires a resolved pid")
+                })?;
 
                 error::run("record process loopback", || {
                     error::str_result(

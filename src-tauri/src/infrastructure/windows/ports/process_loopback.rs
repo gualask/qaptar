@@ -1,5 +1,5 @@
-use crate::shared::error::AppResult;
 use crate::features::recording::ports::process_loopback::ProcessLoopbackPort;
+use crate::shared::error::AppResult;
 
 #[cfg(windows)]
 use anyhow::Context;

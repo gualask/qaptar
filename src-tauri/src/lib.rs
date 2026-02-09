@@ -8,7 +8,6 @@ mod interface;
 use tauri::Manager;
 
 use crate::features::recording::RecordingService;
-use crate::shared::settings_service::SettingsService;
 use crate::interface::commands::app::{app_get_platform, app_quit, app_resolve_output_dir};
 use crate::interface::commands::recording::{
     recording_clear_logs, recording_get_logs, recording_get_state, recording_reset,
@@ -16,25 +15,32 @@ use crate::interface::commands::recording::{
     recording_start, recording_stop,
 };
 use crate::interface::commands::settings::{
-    settings_get, settings_reset, settings_set_capture_mode, settings_set_gains_db, settings_set_mic_mode,
-    settings_set_output_dir, settings_set_profile, settings_set_render_device_id,
-    settings_set_transcription_defaults,
+    settings_get, settings_reset, settings_set_capture_mode, settings_set_gains_db,
+    settings_set_mic_mode, settings_set_output_dir, settings_set_profile,
+    settings_set_render_device_id, settings_set_transcription_defaults,
+};
+use crate::interface::commands::transcription::{
+    transcription_cancel, transcription_clean_old_runs, transcription_clear_logs,
+    transcription_compute_run_state_path, transcription_delete_run, transcription_get_logs,
+    transcription_get_run_state_summary, transcription_get_runs_dir, transcription_get_state,
+    transcription_list_runs, transcription_redo_chunk, transcription_release_resources,
+    transcription_resume, transcription_start,
 };
 use crate::interface::commands::wav::wav_repair_in_place;
 use crate::interface::commands::windows::{
     windows_list_active_audio_session_pids, windows_list_processes, windows_list_render_devices,
 };
-use crate::interface::commands::transcription::{
-    transcription_cancel, transcription_compute_run_state_path, transcription_get_run_state_summary,
-    transcription_clean_old_runs, transcription_delete_run, transcription_get_state,
-    transcription_list_runs, transcription_start, transcription_resume, transcription_redo_chunk,
-    transcription_get_logs, transcription_clear_logs, transcription_get_runs_dir, transcription_release_resources,
-};
+use crate::shared::settings_service::SettingsService;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let (recording_service, system_query_service, diagnostics_service, wav_tools_service, transcription_service) =
-        crate::interface::wiring::build_app_services();
+    let (
+        recording_service,
+        system_query_service,
+        diagnostics_service,
+        wav_tools_service,
+        transcription_service,
+    ) = crate::interface::wiring::build_app_services();
 
     tauri::Builder::default()
         .manage(recording_service)

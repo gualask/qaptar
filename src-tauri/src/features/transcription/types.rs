@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::features::transcription::domain::{Transcript, TranscriptionOptions};
+use crate::features::transcription::domain::{
+    Transcript, TranscriptionOptions, TranscriptionOptionsPatch,
+};
 use crate::features::transcription::ports::ModelDownloadProgress;
 use crate::shared::logging::LogLevel;
 
@@ -42,10 +44,13 @@ pub type OnTranscriptionProgress = Arc<dyn Fn(TranscriptionProgress) + Send + Sy
 pub type OnModelDownloadProgress = Arc<dyn Fn(ModelDownloadProgress) + Send + Sync + 'static>;
 pub type OnTranscriptionFinished =
     Arc<dyn Fn(TranscriptionState, Option<PathBuf>) + Send + Sync + 'static>;
-pub type OnTranscriptionLog =
-    Arc<dyn Fn(LogLevel, String, Option<String>) + Send + Sync + 'static>;
-pub type OnTranscriptionChunk =
-    Arc<dyn Fn(u32, crate::features::transcription::domain::ChunkStatus, String, Option<String>) + Send + Sync + 'static>;
+pub type OnTranscriptionLog = Arc<dyn Fn(LogLevel, String, Option<String>) + Send + Sync + 'static>;
+pub type OnTranscriptionChunk = Arc<
+    dyn Fn(u32, crate::features::transcription::domain::ChunkStatus, String, Option<String>)
+        + Send
+        + Sync
+        + 'static,
+>;
 
 pub struct StartTranscriptionRequest {
     pub wav_path: PathBuf,
@@ -61,7 +66,7 @@ pub struct StartTranscriptionRequest {
 
 pub struct ResumeTranscriptionRequest {
     pub run_state_path: PathBuf,
-    pub overrides: serde_json::Value,
+    pub overrides: TranscriptionOptionsPatch,
     pub start_from_chunk: Option<u32>,
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
@@ -74,7 +79,7 @@ pub struct ResumeTranscriptionRequest {
 pub struct RedoChunkTranscriptionRequest {
     pub run_state_path: PathBuf,
     pub chunk_index: u32,
-    pub overrides: serde_json::Value,
+    pub overrides: TranscriptionOptionsPatch,
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
     pub on_model_download: Option<OnModelDownloadProgress>,

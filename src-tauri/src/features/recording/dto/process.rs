@@ -6,4 +6,3 @@ pub struct ProcessInfo {
     pub name: String,
     pub exe_path: Option<String>,
 }
-

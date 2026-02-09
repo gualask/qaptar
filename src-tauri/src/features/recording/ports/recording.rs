@@ -8,4 +8,3 @@ pub struct RecordingPorts {
     pub audio_sessions: Arc<dyn AudioSessionsPort>,
     pub process_loopback: Arc<dyn ProcessLoopbackPort>,
 }
-

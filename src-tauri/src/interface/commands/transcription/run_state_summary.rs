@@ -76,4 +76,3 @@ fn load_summary(path: &std::path::Path) -> AppResult<TranscriptionRunStateSummar
         chunks,
     })
 }
-

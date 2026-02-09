@@ -9,4 +9,3 @@ pub fn panic_payload_to_string(panic: &(dyn Any + Send)) -> String {
     }
     "unknown panic payload".to_string()
 }
-

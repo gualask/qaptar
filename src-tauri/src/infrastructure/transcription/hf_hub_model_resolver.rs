@@ -31,10 +31,7 @@ impl ModelResolverPort for HfHubModelResolver {
         model: &ModelRef,
         on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
     ) -> AppResult<ResolvedWhisperModel> {
-        let revision = model
-            .revision
-            .clone()
-            .unwrap_or_else(|| "main".to_string());
+        let revision = model.revision.clone().unwrap_or_else(|| "main".to_string());
 
         let repo = Repo::with_revision(model.repo_id.clone(), RepoType::Model, revision.clone());
         let cache_repo = self.cache.repo(repo.clone());
