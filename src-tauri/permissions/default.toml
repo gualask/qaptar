@@ -21,6 +21,7 @@ allow = [
   "recording_start",
   "recording_stop",
   "settings_get",
+  "settings_reset",
   "settings_set_capture_mode",
   "settings_set_gains_db",
   "settings_set_mic_mode",

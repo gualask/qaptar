@@ -41,9 +41,10 @@ pub fn recording_start(
         let Some(sel) = selected_app else {
             return Err("select an app (app capture) or switch to system-mix".to_string());
         };
-        if sel.pid.is_none() && sel.exe_path.is_none() && sel.name.is_none() {
-            return Err("select an app (app capture) or switch to system-mix".to_string());
-        }
+        crate::features::recording::usecases::recording_start::validate_app_selector_for_capture(
+            sel,
+        )
+        .map_err(|e| e.to_string())?;
     }
 
     service.clear_logs();

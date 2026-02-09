@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
-import type { AudioProfileId, CaptureMode, MicModeId } from "@/types";
+import type { AppSettings, AudioProfileId, CaptureMode, MicModeId } from "@/types";
 import { isAudioProfileId, isMicModeId } from "@/types";
 import { useSettingsPersistence } from "./useSettingsPersistence";
 
@@ -9,6 +9,7 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
   const persistence = useSettingsPersistence(appendUiError);
   const {
     get,
+    reset: persistReset,
     setProfile: persistProfile,
     setMicMode: persistMicMode,
     setCaptureMode: persistCaptureMode,
@@ -32,10 +33,7 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
   const [transcriptionLanguage, setTranscriptionLanguage] = useState<string>("");
   const [transcriptionReturnTimestamps, setTranscriptionReturnTimestamps] = useState<boolean>(false);
 
-  const reloadSettings = useCallback(async () => {
-    const settings = await get();
-    if (!settings) return;
-
+  const applySettings = useCallback((settings: AppSettings) => {
     if (isAudioProfileId(settings.profile)) {
       setProfile(settings.profile);
     }
@@ -57,7 +55,13 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
     setTranscriptionModelRevision(typeof td?.model_revision === "string" ? td.model_revision : "");
     setTranscriptionLanguage(typeof td?.language === "string" ? td.language : "");
     setTranscriptionReturnTimestamps(!!td?.return_timestamps);
-  }, [get]);
+  }, []);
+
+  const reloadSettings = useCallback(async () => {
+    const settings = await get();
+    if (!settings) return;
+    applySettings(settings);
+  }, [applySettings, get]);
 
   useEffect(() => {
     void reloadSettings();
@@ -142,6 +146,13 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
     [persistTranscriptionDefaults],
   );
 
+  const resetPersistedSettings = useCallback(async () => {
+    const settings = await persistReset();
+    if (!settings) return false;
+    applySettings(settings);
+    return true;
+  }, [applySettings, persistReset]);
+
   return {
     profile,
     micMode,
@@ -164,5 +175,7 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
     setPersistedGainsDb,
     setPersistedRenderDeviceId,
     setPersistedTranscriptionDefaults,
+    resetPersistedSettings,
+    reloadSettings,
   };
 }

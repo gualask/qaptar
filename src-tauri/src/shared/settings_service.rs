@@ -176,6 +176,14 @@ impl SettingsService {
         self.save()
     }
 
+    pub fn reset_to_defaults(&self) -> AppResult<AppSettings> {
+        let mut inner = self.inner.lock().unwrap();
+        *inner = default_file();
+        drop(inner);
+        self.save()?;
+        Ok(self.get())
+    }
+
     fn save(&self) -> AppResult<()> {
         let mut inner = self.inner.lock().unwrap().clone();
         if let CaptureMode::App { selected_app } = &mut inner.capture_mode {

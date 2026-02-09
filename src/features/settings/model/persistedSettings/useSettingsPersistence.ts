@@ -4,6 +4,7 @@ import type { AudioProfileId, CaptureMode, MicModeId } from "@/types";
 import {
   recordingSetGainsDb,
   settingsGet,
+  settingsReset,
   settingsSetCaptureMode,
   settingsSetGainsDb,
   settingsSetMicMode,
@@ -19,6 +20,10 @@ export function useSettingsPersistence(appendUiError: (message: string) => void)
 
   const get = useCallback(() => {
     return safeInvoke("settings_get", settingsGet);
+  }, [safeInvoke]);
+
+  const reset = useCallback(() => {
+    return safeInvoke("settings_reset", settingsReset);
   }, [safeInvoke]);
 
   const setProfile = useCallback(
@@ -84,6 +89,7 @@ export function useSettingsPersistence(appendUiError: (message: string) => void)
 
   return {
     get,
+    reset,
     setProfile,
     setMicMode,
     setCaptureMode,

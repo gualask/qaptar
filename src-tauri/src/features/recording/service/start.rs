@@ -128,7 +128,7 @@ impl RecordingService {
                 process_loopback: process_loopback_in_thread.as_ref(),
             };
 
-            let resolved_mode =
+            let resolved_target =
                 match crate::features::recording::usecases::recording_start::resolve_target_for_recording(
                     mode_in_thread,
                     render_device_id_in_thread.as_deref(),
@@ -164,7 +164,8 @@ impl RecordingService {
             recorder_in_thread.record_to_wav(RecordToWavRequest {
                 path: path_in_thread.as_path(),
                 profile: profile_in_thread,
-                mode: resolved_mode,
+                mode: resolved_target.mode,
+                resolved_app_pid: resolved_target.resolved_app_pid,
                 mic_mode: mic_mode_in_thread,
                 render_device_id: render_device_id_in_thread.as_deref(),
                 controls: &controls,
@@ -259,14 +260,15 @@ fn write_session_config(config: SessionConfig<'_>) {
         crate::domain::CaptureMode::App { selected_app } => {
             fields.push(("target", "app".to_string()));
             if let Some(selection) = selected_app {
-                if let Some(pid) = selection.pid {
-                    fields.push(("pid", pid.to_string()));
-                }
-                if let Some(name) = selection.name.as_deref() {
-                    fields.push(("exe_name", name.to_string()));
-                }
-                if let Some(path) = selection.exe_path.as_deref() {
-                    fields.push(("exe_path", path.to_string()));
+                match selection {
+                    crate::domain::AppSelector::ByExePath { exe_path } => {
+                        fields.push(("selector_type", "exe_path".to_string()));
+                        fields.push(("selector_value", exe_path.to_string()));
+                    }
+                    crate::domain::AppSelector::ByName { name } => {
+                        fields.push(("selector_type", "name".to_string()));
+                        fields.push(("selector_value", name.to_string()));
+                    }
                 }
             }
         }

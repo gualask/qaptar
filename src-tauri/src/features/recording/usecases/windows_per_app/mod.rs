@@ -28,7 +28,7 @@ pub struct Deps<'a> {
 #[cfg(windows)]
 pub fn resolve_windows_per_app_pid(
     deps: &Deps<'_>,
-    selection: &crate::domain::AppSelection,
+    selection: &crate::domain::AppSelector,
 ) -> AppResult<u32> {
     let processes = deps.processes.list_processes()?;
     let active = deps
@@ -59,7 +59,7 @@ pub fn resolve_windows_per_app_pid(
 #[cfg(windows)]
 pub fn resolve_windows_per_app_pid_wait_for_audio(
     deps: &Deps<'_>,
-    selection: &crate::domain::AppSelection,
+    selection: &crate::domain::AppSelector,
     render_device_id: Option<&str>,
     stop: &std::sync::atomic::AtomicBool,
 ) -> AppResult<Option<u32>> {

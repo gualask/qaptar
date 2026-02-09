@@ -1,34 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import type { AppSelection, RecordingState } from "@/types";
+import type { AppSelector, RecordingState } from "@/types";
+import { isValidSelector, selectorLabel } from "./selectorUtils";
 
 type Phase = "select" | "waiting";
-
-function hasSelection(sel: AppSelection | null) {
-  if (!sel) return false;
-  return sel.pid != null || sel.exe_path != null || sel.name != null;
-}
-
-function selectionLabel(sel: AppSelection | null) {
-  if (!sel) return "None";
-  if (sel.name) return sel.name;
-  if (sel.exe_path) return sel.exe_path;
-  if (sel.pid != null) return `pid ${sel.pid}`;
-  return "Unknown";
-}
 
 export function useAppSelectModalModel(props: {
   open: boolean;
   recordingState: RecordingState | null;
-  initialSelection?: AppSelection | null;
+  initialSelection?: AppSelector | null;
   onClose: () => void;
-  onStart: (selection: AppSelection) => Promise<void>;
+  onStart: (selection: AppSelector) => Promise<void>;
   onCancel: () => void;
 }) {
   const { open, recordingState, initialSelection, onCancel, onClose, onStart } = props;
 
   const [phase, setPhase] = useState<Phase>("select");
-  const [selection, setSelection] = useState<AppSelection | null>(initialSelection ?? null);
+  const [selection, setSelection] = useState<AppSelector | null>(initialSelection ?? null);
 
   const stateType = recordingState?.type ?? null;
   const waiting = phase === "waiting";
@@ -48,8 +36,8 @@ export function useAppSelectModalModel(props: {
     }
   }, [open, stateType]);
 
-  const canStart = useMemo(() => hasSelection(selection), [selection]);
-  const label = useMemo(() => selectionLabel(selection), [selection]);
+  const canStart = useMemo(() => isValidSelector(selection), [selection]);
+  const label = useMemo(() => selectorLabel(selection), [selection]);
 
   const onBackOrCancel = useCallback(() => {
     if (waiting) {

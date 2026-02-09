@@ -1,4 +1,4 @@
-import type { AppSelection } from "@/types";
+import type { AppSelector } from "@/types";
 import { useAppSelectListModel } from "@/features/appSelection/model/useAppSelectListModel";
 
 import { Search } from "lucide-react";
@@ -7,8 +7,8 @@ import { cx } from "@/shared/cx";
 import { AppSelectRow } from "./AppSelectRow";
 
 export function AppSelectList(props: {
-  selectedApp: AppSelection | null;
-  onChangeSelectedApp: (next: AppSelection | null) => void;
+  selectedApp: AppSelector | null;
+  onChangeSelectedApp: (next: AppSelector | null) => void;
 }) {
   const model = useAppSelectListModel(props);
 
@@ -85,8 +85,7 @@ export function AppSelectList(props: {
 
         <div className="space-y-1">
           {model.appListItems.map((a) => {
-            const id = a.exe_path ?? a.name;
-            const selected = model.selectedAppKey === id;
+            const selected = model.selectedAppKey === a.key;
             const activeCount = a.pids.filter((pid) => model.activeSet.has(pid)).length;
             const active = activeCount > 0;
 

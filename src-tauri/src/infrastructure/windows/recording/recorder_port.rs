@@ -32,12 +32,12 @@ impl RecorderPort for WindowsRecorder {
                 })
             }),
             CaptureMode::App { selected_app } => {
-                let selection = selected_app.ok_or_else(|| {
+                let _selection = selected_app.ok_or_else(|| {
                     AppError::invalid_input("app capture requires a selected app")
                 })?;
-                let pid = selection
-                    .pid
-                    .ok_or_else(|| AppError::invalid_input("app capture requires a pid"))?;
+                let pid = req
+                    .resolved_app_pid
+                    .ok_or_else(|| AppError::invalid_input("app capture requires a resolved pid"))?;
 
                 error::run("record process loopback", || {
                     error::str_result(

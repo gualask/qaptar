@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicBool;
 
+use crate::domain::AppSelector;
 use crate::shared::error::{AppError, AppResult};
-use crate::domain::AppSelection;
 
 use super::match_candidates::SelectionMatcher;
 use super::Deps;
@@ -10,21 +10,16 @@ const COMPONENT: &str = "per_app";
 
 pub(super) fn resolve_windows_per_app_pid_wait_for_audio(
     deps: &Deps<'_>,
-    selection: &AppSelection,
+    selection: &AppSelector,
     render_device_id: Option<&str>,
     stop: &AtomicBool,
 ) -> AppResult<Option<u32>> {
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
 
-    if selection.pid.is_none() && selection.exe_path.is_none() && selection.name.is_none() {
-        return Err(AppError::invalid_input(
-            "select an app (app capture) or switch to system-mix",
-        ));
-    }
-    if let Some(pid) = selection.pid {
-        return Ok(Some(pid));
-    }
+    crate::features::recording::usecases::recording_start::validate_app_selector_for_capture(
+        selection,
+    )?;
 
     let matcher = SelectionMatcher::from_selection(selection);
 

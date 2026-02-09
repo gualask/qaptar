@@ -27,11 +27,11 @@ pub(crate) fn target_label(mode: &CaptureMode) -> String {
         CaptureMode::SystemMix => "system".to_string(),
         CaptureMode::App { selected_app } => selected_app
             .as_ref()
-            .and_then(|s| {
-                s.exe_path
-                    .as_deref()
-                    .and_then(exe_basename)
-                    .or(s.name.as_deref())
+            .map(|s| match s {
+                crate::domain::AppSelector::ByExePath { exe_path } => {
+                    exe_basename(exe_path).unwrap_or(exe_path)
+                }
+                crate::domain::AppSelector::ByName { name } => name.as_str(),
             })
             .map(strip_exe_suffix)
             .map(sanitize_label)

@@ -5,17 +5,12 @@ pub(super) fn format_mode(mode: &crate::domain::CaptureMode) -> String {
             let Some(selection) = selected_app else {
                 return "app: <none>".to_string();
             };
-            let pid = selection
-                .pid
-                .map(|p| p.to_string())
-                .unwrap_or_else(|| "?".to_string());
-            let name = selection
-                .name
-                .as_deref()
-                .filter(|s| !s.trim().is_empty())
-                .or(selection.exe_path.as_deref())
-                .unwrap_or("unknown");
-            format!("app: {name} (pid {pid})")
+            match selection {
+                crate::domain::AppSelector::ByExePath { exe_path } => {
+                    format!("app: {}", exe_path.trim())
+                }
+                crate::domain::AppSelector::ByName { name } => format!("app: {}", name.trim()),
+            }
         }
     }
 }

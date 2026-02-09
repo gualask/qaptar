@@ -56,20 +56,7 @@ pub fn probe_startup_formats(
         }
     }
 
-    if let crate::domain::CaptureMode::App { selected_app } = mode {
-        if let Some(pid) = selected_app.as_ref().and_then(|s| s.pid) {
-            match crate::infrastructure::windows::recording::activation::activate_process_loopback_audio_client_with_timeout(
-                pid,
-                std::time::Duration::from_secs(1),
-            ) {
-                Ok(client) => lines.extend(probe_client_mix_format(
-                    "process_loopback_mix_format",
-                    &client,
-                )),
-                Err(e) => lines.push(format!("process_loopback_mix_format: error: {e}")),
-            }
-        }
-    }
+    let _ = mode;
 
     lines
 }

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Mic, FileText, Power } from "lucide-react";
+import { Mic, FileText, Power, RotateCcw } from "lucide-react";
 
 import { cx } from "@/shared/cx";
 import { Button } from "@/shared/ui/Button";
@@ -19,6 +19,7 @@ export function AppLayout(props: {
   onChangeMode: (next: AppMode) => void;
   sidebarContent: ReactNode;
   mainContent: ReactNode;
+  onResetSettings: () => void;
   onQuit: () => void;
 }) {
   return (
@@ -64,6 +65,16 @@ export function AppLayout(props: {
         <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-5">{props.sidebarContent}</div>
 
         <div className="pt-4 border-t border-slate-800">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={props.onResetSettings}
+            className="w-full mb-2"
+          >
+            <RotateCcw className="h-4 w-4" />
+            Reset settings
+          </Button>
           <Button type="button" size="sm" variant="ghost" onClick={props.onQuit} className="w-full">
             <Power className="h-4 w-4" />
             Quit
@@ -75,4 +86,3 @@ export function AppLayout(props: {
     </div>
   );
 }
-

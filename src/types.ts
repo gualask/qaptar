@@ -22,15 +22,13 @@ export function isMicModeId(value: unknown): value is MicModeId {
   );
 }
 
-export type AppSelection = {
-  pid: number | null;
-  name: string | null;
-  exe_path: string | null;
-};
+export type AppSelector =
+  | { type: "ByExePath"; exe_path: string }
+  | { type: "ByName"; name: string };
 
 export type CaptureMode =
   | { type: "SystemMix" }
-  | { type: "App"; selected_app: AppSelection | null };
+  | { type: "App"; selected_app: AppSelector | null };
 
 export type AppSettings = {
   output_dir: string | null;

@@ -1,25 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 
-import type { AppSelection, CaptureMode, LogEntry } from "@/types";
-import type {
-  RecorderScreenActions,
-  RecorderScreenData,
-  RecorderScreenSettings,
-} from "@/features/recorder/ui/RecorderScreen";
-import { appQuit, recordingSetDebugLogEnabled, APP_EVENTS } from "@/shared/api";
+import type { AppSelector, CaptureMode } from "@/types";
 import { emptyToNull } from "@/shared/strings";
-import { useAudioWarnings } from "@/features/recorder/model/recording/useAudioWarnings";
 import { useLevelMeters } from "@/features/recorder/model/recording/levelMeters/useLevelMeters";
 import { useOutputDir } from "@/features/recorder/model/useOutputDir";
 import { usePlatform } from "@/shared/hooks/usePlatform";
-import { useTauriEvent } from "@/shared/hooks/useTauriEvent";
 import { useRecording } from "@/features/recorder/model/useRecording";
 import { useSettings } from "@/features/settings/model/useSettings";
 import { useToasts } from "@/shared/hooks/useToasts";
 import { useUiLogs } from "@/shared/hooks/useUiLogs";
 import { useWindowsRenderDevices } from "@/features/recorder/model/windows/useWindowsRenderDevices";
 import { useTranscription } from "@/features/transcription/model/useTranscription";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useQuitFlow } from "@/app/model/useQuitFlow";
+import { useResetSettingsFlow } from "@/app/model/useResetSettingsFlow";
+import { useRecorderScreenModel } from "@/app/model/useRecorderScreenModel";
 
 export function useAppModel() {
   const { uiLogs, appendUiWarn, appendUiError, clearUiLogs } = useUiLogs();
@@ -39,30 +33,12 @@ export function useAppModel() {
   });
 
   const [appSelectModalOpen, setAppSelectModalOpen] = useState(false);
-  const [debugLogEnabled, setDebugLogEnabled] = useState(false);
   const [mode, setMode] = useState<"record" | "transcribe">("record");
-  const [quitOpen, setQuitOpen] = useState(false);
-  const [quitPending, setQuitPending] = useState(false);
 
   const recordingBusy =
     recording.recordingState?.type === "Starting" || recording.recordingState?.type === "Recording";
   const transcriptionBusy = transcription.state?.type === "Running";
   const appBusy = recordingBusy || transcriptionBusy;
-
-  useTauriEvent(APP_EVENTS.quitRequested, () => {
-    // Tray "Quit" should never force-close if we're busy; bring up the same confirm flow.
-    if (!appBusy) {
-      void appQuit().catch((e) => appendUiError(`quit failed: ${String(e)}`));
-      return;
-    }
-    setQuitOpen(true);
-  });
-
-  useEffect(() => {
-    if (!quitPending) return;
-    if (appBusy) return;
-    void appQuit().catch((e) => appendUiError(`quit failed: ${String(e)}`));
-  }, [appendUiError, appBusy, quitPending]);
 
   const startRecordingWithMode = useCallback(
     async (mode: CaptureMode) => {
@@ -77,113 +53,49 @@ export function useAppModel() {
     [recording, settings.micMode, settings.outputDir, settings.profile, settings.renderDeviceId],
   );
 
-  const mergedLogs: LogEntry[] = useMemo(() => {
-    return [...recording.backendLogs, ...uiLogs].sort((a, b) => a.ts_ms - b.ts_ms);
-  }, [recording.backendLogs, uiLogs]);
-
-  const audioWarnings = useAudioWarnings({
-    recordingState: recording.recordingState,
-    micMode: settings.micMode,
-    outputSample: levelMeters.outputSample,
-    micSample: levelMeters.micSample,
-    emit: toasts.pushToast,
-    appendWarnLog: appendUiWarn,
+  const recorderScreen = useRecorderScreenModel({
+    isWindows,
+    settings,
+    outputDir,
+    recording,
+    levelMeters,
+    renderDevices,
+    uiLogs,
+    clearUiLogs,
+    appendUiWarn,
+    appendUiError,
+    pushToast: toasts.pushToast,
+    startRecordingWithMode,
+    onRequestAppSelection: () => setAppSelectModalOpen(true),
   });
 
-  const recorderScreenSettings: RecorderScreenSettings = {
-    isWindows,
-    profile: settings.profile,
-    micMode: settings.micMode,
-    renderGainDb: settings.renderGainDb,
-    micGainDb: settings.micGainDb,
-    renderDeviceId: settings.renderDeviceId,
-    captureMode: settings.captureMode,
-    outputDir: settings.outputDir,
-    effectiveOutputDir: outputDir.effectiveOutputDir,
-    outputDirResolveError: outputDir.resolveError,
-    debugLogEnabled,
-  };
+  const quitFlow = useQuitFlow({
+    appBusy,
+    recordingBusy,
+    transcriptionBusy,
+    appendUiError,
+    stopRecording: recording.stopRecording,
+    cancelTranscription: transcription.actions.cancel,
+  });
 
-  const recorderScreenData: RecorderScreenData = {
-    recordingState: recording.recordingState,
-    outputMeterSample: levelMeters.outputSample,
-    micMeterSample: levelMeters.micSample,
-    meterHistoryRef: levelMeters.historyRef,
-    meterHistoryVersion: levelMeters.historyVersion,
-    logs: mergedLogs,
-    micLow: audioWarnings.warnings.micLow,
-    renderDevices: renderDevices.devices,
-  };
-
-  const recorderScreenActions: RecorderScreenActions = {
-    onClearLogs: () => {
-      clearUiLogs();
-      void recording.clearLogs();
-    },
-    onChangeProfile: (next) => void settings.setPersistedProfile(next),
-    onChangeMicMode: (next) => void settings.setPersistedMicMode(next),
-    onChangeCaptureMode: (next) => void settings.setPersistedCaptureMode(next),
-    onChangeGainsDb: (next) => void settings.setPersistedGainsDb(next),
-    onChangeRenderDeviceId: (next) => void settings.setPersistedRenderDeviceId(next),
-    onChooseOutputDir: () => void settings.chooseOutputDir(),
-    onClearOutputDir: () => void settings.clearOutputDir(),
-    onOpenOutputDir: () => void outputDir.openResolvedDir(),
-    onToggleDebugLog: (enabled) => {
-      setDebugLogEnabled(enabled);
-      void recordingSetDebugLogEnabled(enabled).catch((e) =>
-        appendUiError(`recording_set_debug_log_enabled failed: ${String(e)}`),
-      );
-    },
-    onStart: () => {
-      if (settings.captureMode.type === "App" && settings.captureMode.selected_app == null) {
-        setAppSelectModalOpen(true);
-        return;
-      }
-      void startRecordingWithMode(settings.captureMode);
-    },
-    onStop: () => void recording.stopRecording(),
-    onRepairWav: () => void recording.repairWav(),
-    onResetRecording: () => void recording.resetRecording(),
-  };
-
-  const requestQuit = useCallback(() => {
-    if (appBusy) {
-      setQuitOpen(true);
-      return;
-    }
-    void appQuit().catch((e) => appendUiError(`quit failed: ${String(e)}`));
-  }, [appBusy, appendUiError]);
-
-  const cancelAndQuit = useCallback(() => {
-    setQuitPending(true);
-    setQuitOpen(true);
-    if (recordingBusy) void recording.stopRecording();
-    if (transcriptionBusy) void transcription.actions.cancel();
-  }, [recordingBusy, recording, transcriptionBusy, transcription.actions]);
-
-  const keepRunning = useCallback(() => {
-    setQuitOpen(false);
-    setQuitPending(false);
-    const win = getCurrentWindow();
-    void win.hide().catch(() => {});
-  }, []);
+  const resetSettingsFlow = useResetSettingsFlow({
+    appBusy,
+    resetPersistedSettings: settings.resetPersistedSettings,
+    pushToast: toasts.pushToast,
+  });
 
   return {
     mode: {
       value: mode,
       set: setMode,
     },
-    recorderScreen: {
-      settings: recorderScreenSettings,
-      data: recorderScreenData,
-      actions: recorderScreenActions,
-    },
+    recorderScreen,
     transcription,
     appSelectModal: {
       open: appSelectModalOpen,
       recordingState: recording.recordingState,
       onClose: () => setAppSelectModalOpen(false),
-      onStart: async (selection: AppSelection) => {
+      onStart: async (selection: AppSelector) => {
         await startRecordingWithMode({ type: "App", selected_app: selection });
       },
       onCancel: () => void recording.stopRecording(),
@@ -192,21 +104,11 @@ export function useAppModel() {
       toasts: toasts.toasts,
       onDismiss: toasts.dismissToast,
     },
-    quitDialog: {
-      open: quitOpen,
-      quitting: quitPending,
-      busy: {
-        recording: recordingBusy,
-        transcription: transcriptionBusy,
-      },
-      actions: {
-        cancelAndQuit,
-        keepRunning,
-        close: () => setQuitOpen(false),
-      },
-    },
+    quitDialog: quitFlow.quitDialog,
+    resetSettingsDialog: resetSettingsFlow.resetSettingsDialog,
     globalActions: {
-      onQuit: requestQuit,
+      onQuit: quitFlow.requestQuit,
+      onResetSettings: resetSettingsFlow.requestResetSettings,
     },
     errorBoundary: {
       title: "Qaptar UI crashed",

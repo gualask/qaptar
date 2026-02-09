@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import type { AppSelection } from "@/types";
+import type { AppSelector } from "@/types";
 import type { AppEntry } from "@/features/appSelection/appEntries";
-import { basename, buildAppEntries } from "@/features/appSelection/appEntries";
+import { buildAppEntries } from "@/features/appSelection/appEntries";
 import { useAppCandidates } from "./useAppCandidates";
+import { selectorKeyFromSelector } from "./selectorKey";
+import { selectorDisplay, selectorFromAppEntry, selectorLabel } from "./selectorUtils";
 
 export function useAppSelectListModel(props: {
-  selectedApp: AppSelection | null;
-  onChangeSelectedApp: (next: AppSelection | null) => void;
+  selectedApp: AppSelector | null;
+  onChangeSelectedApp: (next: AppSelector | null) => void;
 }) {
   const { selectedApp, onChangeSelectedApp } = props;
 
@@ -46,20 +48,21 @@ export function useAppSelectListModel(props: {
     });
   }, [activeSet, appEntries, normalizedQuery, onlyActiveAudio]);
 
-  const selectedAppKey = selectedApp?.exe_path ?? selectedApp?.name ?? null;
+  const selectedAppKey = selectorKeyFromSelector(selectedApp);
 
   const selectedInFiltered =
     selectedAppKey != null &&
-    appsForList.some((a) => (a.exe_path ?? a.name) === selectedAppKey);
+    appsForList.some((a) => a.key === selectedAppKey);
 
   const selectedFallback: AppEntry[] =
     selectedAppKey != null && !selectedInFiltered
       ? [
           {
-            key: `selected:${selectedAppKey}`,
-            display: basename(selectedAppKey),
-            exe_path: selectedApp?.exe_path ?? null,
-            name: selectedApp?.name ?? "selected",
+            key: selectedAppKey,
+            display: selectedApp ? selectorDisplay(selectedApp) : "selected",
+            exe_path:
+              selectedApp?.type === "ByExePath" ? selectedApp.exe_path : null,
+            name: selectedApp ? selectorLabel(selectedApp) : "selected",
             pids: [],
           },
         ]
@@ -73,11 +76,7 @@ export function useAppSelectListModel(props: {
 
   const selectApp = useCallback(
     (a: AppEntry) => {
-      onChangeSelectedApp({
-        pid: null,
-        name: a.name,
-        exe_path: a.exe_path,
-      });
+      onChangeSelectedApp(selectorFromAppEntry(a));
     },
     [onChangeSelectedApp],
   );

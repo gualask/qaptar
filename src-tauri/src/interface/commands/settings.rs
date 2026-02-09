@@ -8,6 +8,16 @@ pub fn settings_get(service: tauri::State<'_, SettingsService>) -> AppSettings {
 }
 
 #[tauri::command]
+pub fn settings_reset(
+    service: tauri::State<'_, SettingsService>,
+    recording: tauri::State<'_, crate::features::recording::RecordingService>,
+) -> std::result::Result<AppSettings, String> {
+    let settings = service.reset_to_defaults().map_err(|e| e.to_string())?;
+    recording.set_gains_db(settings.render_gain_db, settings.mic_gain_db);
+    Ok(settings)
+}
+
+#[tauri::command]
 pub fn settings_set_profile(
     service: tauri::State<'_, SettingsService>,
     profile: &str,

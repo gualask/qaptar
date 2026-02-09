@@ -3,16 +3,16 @@ import { Loader2, X } from "lucide-react";
 import type { RecordingState } from "@/types";
 import { cx } from "@/shared/cx";
 
-import type { AppSelection } from "@/types";
+import type { AppSelector } from "@/types";
 import { useAppSelectModalModel } from "@/features/appSelection/model/useAppSelectModalModel";
 import { AppSelectList } from "./AppSelectList";
 
 export function AppSelectModal(props: {
   open: boolean;
   recordingState: RecordingState | null;
-  initialSelection?: AppSelection | null;
+  initialSelection?: AppSelector | null;
   onClose: () => void;
-  onStart: (selection: AppSelection) => Promise<void>;
+  onStart: (selection: AppSelector) => Promise<void>;
   onCancel: () => void;
 }) {
   const model = useAppSelectModalModel(props);

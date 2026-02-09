@@ -16,7 +16,7 @@ use crate::interface::commands::recording::{
     recording_start, recording_stop,
 };
 use crate::interface::commands::settings::{
-    settings_get, settings_set_capture_mode, settings_set_gains_db, settings_set_mic_mode,
+    settings_get, settings_reset, settings_set_capture_mode, settings_set_gains_db, settings_set_mic_mode,
     settings_set_output_dir, settings_set_profile, settings_set_render_device_id,
     settings_set_transcription_defaults,
 };
@@ -49,6 +49,7 @@ pub fn run() {
             app_quit,
             app_resolve_output_dir,
             settings_get,
+            settings_reset,
             settings_set_profile,
             settings_set_gains_db,
             settings_set_render_device_id,

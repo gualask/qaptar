@@ -6,6 +6,10 @@ export function settingsGet() {
   return invoke<AppSettings>("settings_get");
 }
 
+export function settingsReset() {
+  return invoke<AppSettings>("settings_reset");
+}
+
 export function settingsSetProfile(profile: AudioProfileId) {
   return invoke("settings_set_profile", { profile });
 }

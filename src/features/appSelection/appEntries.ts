@@ -1,4 +1,5 @@
 import type { ProcessInfo } from "@/types";
+import { selectorKeyFromProcess } from "@/features/appSelection/model/selectorKey";
 
 export type AppEntry = {
   key: string;
@@ -11,7 +12,7 @@ export type AppEntry = {
 export function buildAppEntries(list: ProcessInfo[]): AppEntry[] {
   const map = new Map<string, AppEntry>();
   for (const p of list) {
-    const key = p.exe_path ? `exe:${p.exe_path}` : `name:${p.name}`;
+    const key = selectorKeyFromProcess(p);
     const exePath = p.exe_path ?? null;
     const name = p.name;
     const display = exePath ? basename(exePath) : name;

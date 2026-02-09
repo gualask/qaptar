@@ -8,6 +8,7 @@ import { useAppModel } from "./useAppModel";
 import { TranscriptionSidebarContent } from "@/features/transcription/ui/TranscriptionSidebarContent";
 import { TranscriptionMain } from "@/features/transcription/ui/TranscriptionMain";
 import { QuitConfirmModal } from "@/app/ui/QuitConfirmModal";
+import { ResetSettingsConfirmModal } from "@/app/ui/ResetSettingsConfirmModal";
 
 function App() {
   const model = useAppModel();
@@ -18,6 +19,7 @@ function App() {
         <AppLayout
           mode={model.mode.value}
           onChangeMode={model.mode.set}
+          onResetSettings={model.globalActions.onResetSettings}
           onQuit={model.globalActions.onQuit}
           sidebarContent={
             model.mode.value === "record" ? (
@@ -114,6 +116,12 @@ function App() {
           busy={model.quitDialog.busy}
           onCancelAndQuit={model.quitDialog.actions.cancelAndQuit}
           onKeepRunning={model.quitDialog.actions.keepRunning}
+        />
+        <ResetSettingsConfirmModal
+          open={model.resetSettingsDialog.open}
+          resetting={model.resetSettingsDialog.resetting}
+          onCancel={model.resetSettingsDialog.actions.close}
+          onConfirm={model.resetSettingsDialog.actions.confirm}
         />
         <ToastStack toasts={model.toastStack.toasts} onDismiss={model.toastStack.onDismiss} />
       </div>

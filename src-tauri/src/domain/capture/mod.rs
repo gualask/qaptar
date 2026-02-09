@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct AppSelection {
-    pub pid: Option<u32>,
-    pub name: Option<String>,
-    pub exe_path: Option<String>,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum AppSelector {
+    ByExePath { exe_path: String },
+    ByName { name: String },
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -14,6 +14,6 @@ pub enum CaptureMode {
     SystemMix,
     App {
         #[serde(default)]
-        selected_app: Option<AppSelection>,
+        selected_app: Option<AppSelector>,
     },
 }

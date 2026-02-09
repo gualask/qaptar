@@ -7,6 +7,7 @@ pub struct RecordToWavRequest<'a> {
     pub path: &'a Path,
     pub profile: AudioProfile,
     pub mode: CaptureMode,
+    pub resolved_app_pid: Option<u32>,
     pub mic_mode: MicMode,
     pub render_device_id: Option<&'a str>,
     pub controls: &'a RecordingControls,
