@@ -1,0 +1,99 @@
+import { Loader2, X } from "lucide-react";
+
+import type { RecordingState } from "@/types";
+import { cx } from "@/shared/cx";
+
+import type { AppSelection } from "@/types";
+import { useAppSelectModalModel } from "@/features/appSelection/model/useAppSelectModalModel";
+import { AppSelectList } from "./AppSelectList";
+
+export function AppSelectModal(props: {
+  open: boolean;
+  recordingState: RecordingState | null;
+  initialSelection?: AppSelection | null;
+  onClose: () => void;
+  onStart: (selection: AppSelection) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const model = useAppSelectModalModel(props);
+  const { selection, setSelection, waiting, stateType, canStart, label } = model;
+
+  if (!props.open) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" />
+
+      <div className="relative z-10 w-full max-w-2xl bg-slate-950/60 backdrop-blur-2xl border border-white/10 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="p-6 pb-2">
+          <div className="flex items-center justify-between mb-4 gap-4">
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight text-white">
+                Select app to record
+              </h2>
+              <p className="text-sm text-slate-400">
+                Qaptar will wait until it detects audio from the selected app, then start recording.
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={props.onClose}
+              disabled={waiting}
+              className={cx(
+                "text-slate-400 hover:text-white transition-colors rounded-lg p-2",
+                "disabled:opacity-50 disabled:cursor-not-allowed",
+              )}
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        {waiting ? (
+          <div className="px-6 pb-6">
+            <div className="rounded-xl border border-white/10 bg-black/30 p-5">
+            <div className="flex items-center gap-3 text-slate-200">
+              <Loader2 className="h-5 w-5 animate-spin text-emerald-300" />
+              <div className="flex-1">
+                <div className="font-semibold">Waiting for app audio…</div>
+                <div className="text-xs text-slate-500 truncate">{label}</div>
+              </div>
+            </div>
+
+            {stateType === "Error" ? (
+              <div className="mt-4 text-sm text-rose-300">
+                {props.recordingState?.type === "Error" ? props.recordingState.message : null}
+              </div>
+            ) : null}
+            </div>
+          </div>
+        ) : (
+          <AppSelectList selectedApp={selection} onChangeSelectedApp={setSelection} />
+        )}
+
+        <div className="p-6 border-t border-slate-800/60 bg-black/20 flex justify-end items-center gap-4">
+          <button
+            type="button"
+            onClick={model.onBackOrCancel}
+            className="px-6 py-2.5 text-sm font-semibold text-slate-400 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={!canStart || waiting}
+            onClick={model.onStartClick}
+            className={cx(
+              "bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-8 py-2.5 rounded-lg text-sm font-bold transition-all",
+              "shadow-[0_0_20px_rgba(16,185,129,0.25)] active:scale-95",
+              "disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-emerald-500",
+            )}
+          >
+            Select app
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

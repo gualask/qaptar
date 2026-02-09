@@ -1,0 +1,35 @@
+{
+  "name": "qaptar",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "tauri:build:win": "CARGO_TARGET_DIR=target/xwin-msvc tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc",
+    "tauri:build:win:exe": "CARGO_TARGET_DIR=target/xwin-msvc tauri build --no-bundle --runner cargo-xwin --target x86_64-pc-windows-msvc",
+    "tauri:build:win:exe:debug": "CARGO_TARGET_DIR=target/xwin-msvc tauri build --debug --no-bundle --runner cargo-xwin --target x86_64-pc-windows-msvc",
+    "rust:clean": "cargo clean --manifest-path src-tauri/Cargo.toml",
+    "rust:clean:xwin": "cd src-tauri && CARGO_TARGET_DIR=target/xwin-msvc cargo clean"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.9.1",
+    "@tauri-apps/plugin-dialog": "^2.6.0",
+    "@tauri-apps/plugin-opener": "^2.5.3",
+    "lucide-react": "^0.562.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.18",
+    "@tauri-apps/cli": "^2.9.6",
+    "@types/react": "^19.2.9",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^5.1.2",
+    "tailwindcss": "^4.1.18",
+    "typescript": "~5.9.3",
+    "vite": "^7.0.4"
+  }
+}

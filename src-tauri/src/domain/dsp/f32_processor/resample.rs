@@ -1,0 +1,70 @@
+use rubato::Resampler;
+
+use super::F32Processor;
+use crate::domain::dsp::interleaved_adapter::{InterleavedMutSliceAdapter, InterleavedSliceAdapter};
+use crate::domain::dsp::resampler::{create_optional_f32_resampler, RESAMPLER_CHUNK_IN_FRAMES};
+
+pub(super) fn create_resampler(
+    in_spec: crate::domain::AudioSpec,
+    out_spec: crate::domain::AudioSpec,
+) -> Result<Option<rubato::Async<f32>>, String> {
+    create_optional_f32_resampler(in_spec, out_spec)
+}
+
+pub(super) fn process_pending(p: &mut F32Processor, out: &mut Vec<f32>) -> Result<(), String> {
+    let Some(_) = p.resampler else {
+        return Ok(());
+    };
+    let out_channels = p.out_spec.channels as usize;
+
+    loop {
+        let (input_frames_next, output_frames_next) = {
+            let resampler = p.resampler.as_mut().expect("checked above");
+            (resampler.input_frames_next(), resampler.output_frames_next())
+        };
+
+        let available_samples = p.pending.len().saturating_sub(p.pending_read);
+        let available_frames = available_samples / out_channels;
+        if available_frames < input_frames_next {
+            break;
+        }
+
+        let start = p.pending_read;
+        let end = start + input_frames_next * out_channels;
+        let chunk = &p.pending[start..end];
+
+        p.tmp_interleaved.clear();
+        p.tmp_interleaved
+            .resize(output_frames_next.saturating_mul(out_channels), 0.0);
+
+        let (consumed_frames, produced_frames) = {
+            let resampler = p.resampler.as_mut().expect("checked above");
+            let in_adapter = InterleavedSliceAdapter::new(chunk, out_channels, input_frames_next);
+            let mut out_adapter = InterleavedMutSliceAdapter::new(
+                p.tmp_interleaved.as_mut_slice(),
+                out_channels,
+                output_frames_next,
+            );
+            resampler
+                .process_into_buffer(&in_adapter, &mut out_adapter, None)
+                .map_err(|e| format!("resampler process failed: {e:?}"))?
+        };
+
+        let produced_samples = produced_frames.saturating_mul(out_channels);
+        out.extend_from_slice(&p.tmp_interleaved[..produced_samples]);
+
+        p.pending_read = start + consumed_frames * out_channels;
+        compact_pending_if_needed(p);
+    }
+
+    Ok(())
+}
+
+fn compact_pending_if_needed(p: &mut F32Processor) {
+    const COMPACT_THRESHOLD: usize = RESAMPLER_CHUNK_IN_FRAMES * 32;
+    if p.pending_read < COMPACT_THRESHOLD {
+        return;
+    }
+    p.pending.drain(0..p.pending_read);
+    p.pending_read = 0;
+}

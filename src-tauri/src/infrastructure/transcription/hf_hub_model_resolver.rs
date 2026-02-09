@@ -1,0 +1,152 @@
+use std::path::PathBuf;
+
+use hf_hub::api::sync::ApiBuilder;
+use hf_hub::api::Progress as HfProgress;
+use hf_hub::{Cache, Repo, RepoType};
+
+use crate::features::transcription::domain::ModelRef;
+use crate::features::transcription::ports::{
+    ModelDownloadProgress, ModelResolverPort, ResolvedWhisperModel,
+};
+use crate::shared::error::{AppError, AppResult};
+
+pub struct HfHubModelResolver {
+    api: hf_hub::api::sync::Api,
+    cache: Cache,
+}
+
+impl HfHubModelResolver {
+    pub fn from_env() -> AppResult<Self> {
+        let api = ApiBuilder::from_env()
+            .build()
+            .map_err(|e| AppError::infrastructure("hf-hub api", e.to_string()))?;
+        let cache = Cache::from_env();
+        Ok(Self { api, cache })
+    }
+}
+
+impl ModelResolverPort for HfHubModelResolver {
+    fn resolve_whisper_model(
+        &self,
+        model: &ModelRef,
+        on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
+    ) -> AppResult<ResolvedWhisperModel> {
+        let revision = model
+            .revision
+            .clone()
+            .unwrap_or_else(|| "main".to_string());
+
+        let repo = Repo::with_revision(model.repo_id.clone(), RepoType::Model, revision.clone());
+        let cache_repo = self.cache.repo(repo.clone());
+        let api_repo = self.api.repo(repo);
+
+        let encoder_model_path = get_or_download(
+            &cache_repo,
+            &api_repo,
+            "onnx/encoder_model.onnx",
+            on_progress,
+        )?;
+        let decoder_model_path = get_or_download(
+            &cache_repo,
+            &api_repo,
+            "onnx/decoder_model.onnx",
+            on_progress,
+        )?;
+        let config_json_path = get_or_download(&cache_repo, &api_repo, "config.json", on_progress)?;
+        let tokenizer_json_path =
+            get_or_download(&cache_repo, &api_repo, "tokenizer.json", on_progress)?;
+        let tokenizer_config_json_path = match cache_repo.get("tokenizer_config.json") {
+            Some(p) => Some(p),
+            None => api_repo.download("tokenizer_config.json").ok(),
+        };
+
+        Ok(ResolvedWhisperModel {
+            repo_id: model.repo_id.clone(),
+            revision,
+            encoder_model_path,
+            decoder_model_path,
+            config_json_path,
+            tokenizer_json_path,
+            tokenizer_config_json_path,
+        })
+    }
+}
+
+fn get_or_download(
+    cache_repo: &hf_hub::CacheRepo,
+    api_repo: &hf_hub::api::sync::ApiRepo,
+    filename: &str,
+    on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
+) -> AppResult<PathBuf> {
+    if let Some(path) = cache_repo.get(filename) {
+        return Ok(path);
+    }
+
+    let Some(cb) = on_progress else {
+        return api_repo
+            .download(filename)
+            .map_err(|e| AppError::infrastructure("hf-hub download", e.to_string()));
+    };
+
+    let progress = CallbackProgress::new(filename.to_string(), cb);
+    api_repo
+        .download_with_progress(filename, progress)
+        .map_err(|e| AppError::infrastructure("hf-hub download", e.to_string()))
+}
+
+struct CallbackProgress<'a> {
+    filename: String,
+    cb: &'a (dyn Fn(ModelDownloadProgress) + Send + Sync),
+    current: u64,
+    total: u64,
+    initialized: bool,
+}
+
+impl<'a> CallbackProgress<'a> {
+    fn new(filename: String, cb: &'a (dyn Fn(ModelDownloadProgress) + Send + Sync)) -> Self {
+        Self {
+            filename,
+            cb,
+            current: 0,
+            total: 0,
+            initialized: false,
+        }
+    }
+
+    fn emit(&self, done: bool) {
+        let total = self.total.max(1);
+        let percent = ((self.current as f64 / total as f64) * 100.0)
+            .round()
+            .clamp(0.0, 100.0) as u8;
+        (self.cb)(ModelDownloadProgress {
+            filename: self.filename.clone(),
+            current_size: self.current,
+            total_size: self.total,
+            percent,
+            done,
+        });
+    }
+}
+
+impl HfProgress for CallbackProgress<'_> {
+    fn init(&mut self, size: usize, _filename: &str) {
+        self.total = size as u64;
+        self.current = 0;
+        self.initialized = true;
+        self.emit(false);
+    }
+
+    fn update(&mut self, size: usize) {
+        if !self.initialized {
+            self.total = 0;
+            self.current = 0;
+            self.initialized = true;
+        }
+        self.current = self.current.saturating_add(size as u64);
+        self.emit(false);
+    }
+
+    fn finish(&mut self) {
+        self.emit(true);
+    }
+}

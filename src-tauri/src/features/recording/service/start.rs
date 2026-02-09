@@ -1,0 +1,277 @@
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::thread;
+
+use super::super::naming::{
+    is_valid_filestamp, next_available_recording_path, target_label, timestamp_yyyymmdd_hhmmss,
+};
+use super::super::state::RecordingJob;
+use super::super::types::{RecordingState, StartRecordingRequest};
+use super::RecordingService;
+use crate::shared::error::{AppError, AppResult};
+use crate::domain::RecordingControls;
+use crate::features::recording::ports::RecordToWavRequest;
+
+struct SessionConfig<'a> {
+    job_id: u64,
+    out_dir: &'a Path,
+    label: &'a str,
+    filestamp: &'a str,
+    profile: &'a str,
+    mic_mode: &'a str,
+    wait_for_audio: bool,
+    render_device_id: Option<&'a str>,
+    mode: &'a crate::domain::CaptureMode,
+}
+
+impl RecordingService {
+    pub fn start(
+        &self,
+        out_dir: impl AsRef<Path>,
+        req: StartRecordingRequest,
+    ) -> AppResult<String> {
+        let StartRecordingRequest {
+            profile,
+            mode,
+            mic_mode,
+            filestamp,
+            render_device_id,
+            wait_for_audio,
+            on_started,
+            on_finished,
+            on_level_meter,
+        } = req;
+
+        let mut inner = self.inner.lock().unwrap();
+        if inner.job.is_some() {
+            return Err(AppError::busy("already recording"));
+        }
+
+        let out_dir = out_dir.as_ref();
+        std::fs::create_dir_all(out_dir)
+            .map_err(|e| AppError::io_path("create out_dir", out_dir, e))?;
+
+        let job_id = inner.next_job_id;
+        inner.next_job_id = inner.next_job_id.wrapping_add(1);
+
+        let label = target_label(&mode);
+        let ts = match filestamp {
+            Some(value) if is_valid_filestamp(&value) => value,
+            _ => timestamp_yyyymmdd_hhmmss(),
+        };
+        let path = next_available_recording_path(out_dir, &label, &ts);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_requested_by_user = Arc::new(AtomicBool::new(false));
+
+        let path_string = path.display().to_string();
+        crate::shared::diagnostic::debug_log::start_session_for_wav(&path);
+        write_session_config(SessionConfig {
+            job_id,
+            out_dir,
+            label: &label,
+            filestamp: &ts,
+            profile: profile.as_str(),
+            mic_mode: mic_mode.as_str(),
+            wait_for_audio,
+            render_device_id: render_device_id.as_deref(),
+            mode: &mode,
+        });
+        inner.state = RecordingState::Starting {
+            path: path_string.clone(),
+        };
+        inner.job = Some(RecordingJob {
+            id: job_id,
+            stop: stop.clone(),
+            stop_requested_by_user: stop_requested_by_user.clone(),
+            joiner: None,
+        });
+
+        let stop_in_thread = stop.clone();
+        let meter_enabled_in_thread = Arc::clone(&self.meter_enabled);
+        let render_gain_amp_bits_in_thread = Arc::clone(&self.render_gain_amp_bits);
+        let mic_gain_amp_bits_in_thread = Arc::clone(&self.mic_gain_amp_bits);
+        let path_in_thread = path.clone();
+        let path_string_in_thread = path_string.clone();
+        let profile_in_thread = profile;
+        let mode_in_thread = mode;
+        let mic_mode_in_thread = mic_mode;
+        let render_device_id_in_thread = render_device_id.clone();
+        let wait_for_audio_in_thread = wait_for_audio;
+        let on_started_in_thread = on_started.clone();
+        let inner_for_state = Arc::clone(&self.inner);
+        let recorder_in_thread = Arc::clone(&self.ports.recorder);
+
+        #[cfg(windows)]
+        let processes_in_thread = Arc::clone(&self.ports.processes);
+        #[cfg(windows)]
+        let audio_sessions_in_thread = Arc::clone(&self.ports.audio_sessions);
+        #[cfg(windows)]
+        let process_loopback_in_thread = Arc::clone(&self.ports.process_loopback);
+        let controls = RecordingControls {
+            stop: stop_in_thread,
+            meter_enabled: meter_enabled_in_thread,
+            render_gain_amp_bits: render_gain_amp_bits_in_thread,
+            mic_gain_amp_bits: mic_gain_amp_bits_in_thread,
+            on_level_meter,
+        };
+        let recording_thread = thread::spawn(move || {
+            #[cfg(not(windows))]
+            let per_app_deps = crate::features::recording::usecases::windows_per_app::Deps {
+                _phantom: std::marker::PhantomData,
+            };
+
+            #[cfg(windows)]
+            let per_app_deps = crate::features::recording::usecases::windows_per_app::Deps {
+                processes: processes_in_thread.as_ref(),
+                audio_sessions: audio_sessions_in_thread.as_ref(),
+                process_loopback: process_loopback_in_thread.as_ref(),
+            };
+
+            let resolved_mode =
+                match crate::features::recording::usecases::recording_start::resolve_target_for_recording(
+                    mode_in_thread,
+                    render_device_id_in_thread.as_deref(),
+                    wait_for_audio_in_thread,
+                    &controls.stop,
+                    &per_app_deps,
+                )? {
+                    Some(t) => t,
+                    None => return Ok(()),
+                };
+
+            if controls.stop.load(std::sync::atomic::Ordering::Relaxed) {
+                return Ok(());
+            }
+
+            {
+                let mut inner = inner_for_state.lock().unwrap();
+                let Some(job) = inner.job.as_ref() else {
+                    return Ok(());
+                };
+                if job.id != job_id {
+                    return Ok(());
+                }
+                inner.state = RecordingState::Recording {
+                    path: path_string_in_thread.clone(),
+                };
+            }
+
+            if let Some(cb) = on_started_in_thread {
+                cb(path_string_in_thread.clone());
+            }
+
+            recorder_in_thread.record_to_wav(RecordToWavRequest {
+                path: path_in_thread.as_path(),
+                profile: profile_in_thread,
+                mode: resolved_mode,
+                mic_mode: mic_mode_in_thread,
+                render_device_id: render_device_id_in_thread.as_deref(),
+                controls: &controls,
+            })
+        });
+
+        let inner_for_joiner = Arc::clone(&self.inner);
+        let path_for_joiner = path.clone();
+        let on_finished_for_joiner = on_finished;
+        let stop_requested_for_joiner = stop_requested_by_user.clone();
+
+        let joiner = thread::spawn(move || {
+            let result: AppResult<()> = match recording_thread.join() {
+                Ok(r) => r,
+                Err(panic) => {
+                    let msg = crate::shared::panic::panic_payload_to_string(&*panic);
+                    if crate::shared::diagnostic::debug_log::is_enabled() {
+                        crate::shared::diagnostic::debug_log::event(
+                            "error",
+                            "panic",
+                            "recording thread",
+                            &[("message", msg.as_str())],
+                        );
+                    }
+                    Err(AppError::infrastructure(
+                        "recording thread",
+                        format!("panicked: {msg}"),
+                    ))
+                }
+            };
+
+            let (state_to_emit, stop_was_user) = {
+                let mut inner = inner_for_joiner.lock().unwrap();
+                let Some(job) = inner.job.as_ref() else {
+                    return;
+                };
+                if job.id != job_id {
+                    return;
+                }
+
+                inner.job = None;
+                inner.state = match result {
+                    Ok(()) => RecordingState::Idle,
+                    Err(e) => RecordingState::Error {
+                        message: e.to_string(),
+                    },
+                };
+                (
+                    inner.state.clone(),
+                    stop_requested_for_joiner.load(std::sync::atomic::Ordering::Relaxed),
+                )
+            };
+
+            if let Some(cb) = on_finished_for_joiner {
+                cb(
+                    state_to_emit,
+                    stop_was_user,
+                    path_for_joiner.display().to_string(),
+                );
+            }
+
+            if crate::shared::diagnostic::debug_log::is_enabled() {
+                crate::shared::diagnostic::debug_log::event("info", "session", "finished", &[]);
+                crate::shared::diagnostic::debug_log::stop_session();
+            }
+        });
+
+        inner.job.as_mut().expect("set above").joiner = Some(joiner);
+
+        Ok(path.display().to_string())
+    }
+}
+
+fn write_session_config(config: SessionConfig<'_>) {
+    let mut fields: Vec<(&'static str, String)> = Vec::with_capacity(16);
+    fields.push(("job_id", config.job_id.to_string()));
+    fields.push(("out_dir", config.out_dir.display().to_string()));
+    fields.push(("label", config.label.to_string()));
+    fields.push(("filestamp", config.filestamp.to_string()));
+    fields.push(("profile", config.profile.to_string()));
+    fields.push(("mic_mode", config.mic_mode.to_string()));
+    fields.push(("wait_for_audio", config.wait_for_audio.to_string()));
+    fields.push((
+        "render_device_id",
+        config.render_device_id.unwrap_or("<default>").to_string(),
+    ));
+
+    match config.mode {
+        crate::domain::CaptureMode::SystemMix => {
+            fields.push(("target", "system_mix".to_string()));
+        }
+        crate::domain::CaptureMode::App { selected_app } => {
+            fields.push(("target", "app".to_string()));
+            if let Some(selection) = selected_app {
+                if let Some(pid) = selection.pid {
+                    fields.push(("pid", pid.to_string()));
+                }
+                if let Some(name) = selection.name.as_deref() {
+                    fields.push(("exe_name", name.to_string()));
+                }
+                if let Some(path) = selection.exe_path.as_deref() {
+                    fields.push(("exe_path", path.to_string()));
+                }
+            }
+        }
+    }
+
+    let fields_ref: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    crate::shared::diagnostic::debug_log::event("info", "session", "config", &fields_ref);
+}

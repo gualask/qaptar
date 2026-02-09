@@ -1,0 +1,77 @@
+# Logging & Debug (UI vs file)
+
+Questo documento descrive come qaptar gestisce i messaggi verso la GUI e come (opzionalmente) scrive un log di debug su file, utile per diagnosi su Windows (WASAPI/per-app).
+
+## Obiettivi
+
+- **UI pulita**: mostrare solo messaggi importanti (start/stop/waiting/error), non dettagli tecnici (HRESULT, PID, retry, formati).
+- **Debug riproducibile**: quando serve, ottenere breadcrumbs dettagliati in un file accanto al WAV, per capire *esattamente* dove/come fallisce una sessione.
+- **SRP/layering**: la diagnostica Windows deve funzionare anche senza dipendere dalla UI (Tauri).
+
+## Due canali separati
+
+### 1) UI log (user-facing)
+
+- Scopo: feedback chiaro per l’utente.
+- Dove appare: “console” della GUI.
+- Dove vive nel codice:
+  - append + emit verso la UI: `src-tauri/src/interface/commands/ui_log.rs`
+  - storage in memoria: `src-tauri/src/application/services/recording_service` (lista `LogEntry`)
+- Nota: questi messaggi sono volutamente pochi e ad alto livello.
+
+### 2) DebugLog su file (opt-in)
+
+- Scopo: diagnosi tecnica (WASAPI, activation, per-app PID resolve, ecc.).
+- Dove viene scritto: **stesso path del WAV**, con estensione `.log` (es: `.../qaptar-xyz.wav` → `.../qaptar-xyz.log`).
+- Toggle: runtime-only (non persistito in config), attivabile dalla sidebar in GUI (“Debug log: On/Off”).
+- Dove vive nel codice:
+  - writer del file: `src-tauri/src/shared/diagnostic/debug_log.rs`
+
+## Formato del DebugLog
+
+Il DebugLog usa una riga per evento, in formato **key=value** con valori sempre quotati/escaped quando necessario.
+
+Esempio:
+
+`ts_ms=1769164034352 level=info component="ui" msg="Recording started" path="C:\\Users\\...\\file.wav"`
+
+Campi tipici:
+
+- `ts_ms`: timestamp Unix in millisecondi.
+- `level`: `debug|info|warn|error`.
+- `component`: area logica (es. `session`, `per_app`, `activation`, `wasapi`, `ui`).
+- `msg`: evento/messaggio.
+- Fields addizionali (variabili): `pid`, `timeout_ms`, `render_device_id`, `error`, ecc.
+
+### Header e “session config”
+
+All’inizio di una sessione (quando viene determinato il path del WAV) vengono scritti:
+
+- `component=session msg="start"` con `wav_path` e `app_version`
+- `component=session msg="config"` con dettagli utili (target, profile, mic_mode, wait_for_audio, render_device_id, out_dir, filestamp, job_id)
+
+## Mirror UI → DebugLog (quando abilitato)
+
+Quando il DebugLog è attivo, ogni entry “importante” inviata alla UI viene anche riportata nel file con:
+
+- `component=ui`
+- `ts_ms` uguale a quello della UI (per correlazione precisa)
+- eventuale `path=...` se presente
+
+Questo mantiene la GUI pulita, ma consente di ricostruire una timeline completa nel `.log`.
+
+## Crash log (panic hook)
+
+Separatamente dal DebugLog, qaptar installa un panic hook per scrivere un **crash report** (solo in caso di panic Rust).
+
+- Dove vive: `src-tauri/src/shared/diagnostic/crash_log.rs`
+- Output: file `qaptar-crash-<ts_ms>.log`
+- Destinazione: nella config dir di Tauri e (se disponibile) anche nella output dir selezionata dall’utente.
+
+Nota: questo non è un “Windows minidump”. È un report testuale con backtrace Rust (utile per panic, non per crash nativi/heap corruption).
+
+## Performance / I/O policy
+
+- DebugLog è **disabilitato di default**.
+- Quando è abilitato, fa `flush()` ad ogni riga per minimizzare perdita di informazioni in caso di crash.
+- Impatto: trascurabile rispetto al valore diagnostico, e non esiste quando il toggle è Off.
