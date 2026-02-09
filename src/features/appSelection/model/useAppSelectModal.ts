@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { AppSelector, RecordingState } from "@/types";
-import { isValidSelector, selectorLabel } from "./selectorUtils";
+import { isValidSelector, selectorLabel } from "./selector";
 
 type Phase = "select" | "waiting";
 
-export function useAppSelectModalModel(props: {
+export function useAppSelectModal(props: {
   open: boolean;
   recordingState: RecordingState | null;
   initialSelection?: AppSelector | null;

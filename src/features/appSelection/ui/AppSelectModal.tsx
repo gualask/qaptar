@@ -4,7 +4,7 @@ import type { RecordingState } from "@/types";
 import { cx } from "@/shared/cx";
 
 import type { AppSelector } from "@/types";
-import { useAppSelectModalModel } from "@/features/appSelection/model/useAppSelectModalModel";
+import { useAppSelectModal } from "@/features/appSelection/model/useAppSelectModal";
 import { AppSelectList } from "./AppSelectList";
 
 export function AppSelectModal(props: {
@@ -15,7 +15,7 @@ export function AppSelectModal(props: {
   onStart: (selection: AppSelector) => Promise<void>;
   onCancel: () => void;
 }) {
-  const model = useAppSelectModalModel(props);
+  const model = useAppSelectModal(props);
   const { selection, setSelection, waiting, stateType, canStart, label } = model;
 
   if (!props.open) return null;

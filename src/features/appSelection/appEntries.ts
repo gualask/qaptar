@@ -1,5 +1,5 @@
 import type { ProcessInfo } from "@/types";
-import { selectorKeyFromProcess } from "@/features/appSelection/model/selectorKey";
+import { selectorKeyFromProcess } from "@/features/appSelection/model/selector";
 
 export type AppEntry = {
   key: string;

@@ -1,5 +1,5 @@
 import type { AppSelector } from "@/types";
-import { useAppSelectListModel } from "@/features/appSelection/model/useAppSelectListModel";
+import { useAppSelectList } from "@/features/appSelection/model/useAppSelectList";
 
 import { Search } from "lucide-react";
 
@@ -10,7 +10,7 @@ export function AppSelectList(props: {
   selectedApp: AppSelector | null;
   onChangeSelectedApp: (next: AppSelector | null) => void;
 }) {
-  const model = useAppSelectListModel(props);
+  const model = useAppSelectList(props);
 
   const searchPlaceholder = "Search by name or path…";
   const sel = props.selectedApp;

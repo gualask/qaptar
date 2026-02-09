@@ -1,6 +1,17 @@
-import type { AppSelector } from "@/types";
+import type { AppSelector, ProcessInfo } from "@/types";
 import type { AppEntry } from "@/features/appSelection/appEntries";
 import { basename } from "@/features/appSelection/appEntries";
+
+export function selectorKeyFromSelector(sel: AppSelector | null): string | null {
+  if (!sel) return null;
+  if (sel.type === "ByExePath") return `exe:${sel.exe_path}`;
+  return `name:${sel.name}`;
+}
+
+export function selectorKeyFromProcess(process: ProcessInfo): string {
+  if (process.exe_path) return `exe:${process.exe_path}`;
+  return `name:${process.name}`;
+}
 
 export function isValidSelector(sel: AppSelector | null): boolean {
   if (!sel) return false;

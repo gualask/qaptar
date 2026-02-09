@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-import type { AppSelector, CaptureMode } from "@/types";
+import type { CaptureMode } from "@/types";
 import { emptyToNull } from "@/shared/strings";
 import { useLevelMeters } from "@/features/recorder/model/recording/levelMeters/useLevelMeters";
 import { useOutputDir } from "@/features/recorder/model/useOutputDir";
@@ -13,7 +13,8 @@ import { useWindowsRenderDevices } from "@/features/recorder/model/windows/useWi
 import { useTranscription } from "@/features/transcription/model/useTranscription";
 import { useQuitFlow } from "@/app/model/useQuitFlow";
 import { useResetSettingsFlow } from "@/app/model/useResetSettingsFlow";
-import { useRecorderScreenModel } from "@/app/model/useRecorderScreenModel";
+import { useRecorderScreen } from "@/app/model/useRecorderScreen";
+import { useAppSelectFlow } from "@/app/model/useAppSelectFlow";
 
 export function useAppModel() {
   const { uiLogs, appendUiWarn, appendUiError, clearUiLogs } = useUiLogs();
@@ -32,7 +33,6 @@ export function useAppModel() {
     persistDefaults: settings.setPersistedTranscriptionDefaults,
   });
 
-  const [appSelectModalOpen, setAppSelectModalOpen] = useState(false);
   const [mode, setMode] = useState<"record" | "transcribe">("record");
 
   const recordingBusy =
@@ -53,7 +53,13 @@ export function useAppModel() {
     [recording, settings.micMode, settings.outputDir, settings.profile, settings.renderDeviceId],
   );
 
-  const recorderScreen = useRecorderScreenModel({
+  const appSelectFlow = useAppSelectFlow({
+    recordingState: recording.recordingState,
+    startRecordingWithMode,
+    stopRecording: recording.stopRecording,
+  });
+
+  const recorderScreen = useRecorderScreen({
     isWindows,
     settings,
     outputDir,
@@ -66,7 +72,7 @@ export function useAppModel() {
     appendUiError,
     pushToast: toasts.pushToast,
     startRecordingWithMode,
-    onRequestAppSelection: () => setAppSelectModalOpen(true),
+    onRequestAppSelection: appSelectFlow.openModal,
   });
 
   const quitFlow = useQuitFlow({
@@ -91,15 +97,7 @@ export function useAppModel() {
     },
     recorderScreen,
     transcription,
-    appSelectModal: {
-      open: appSelectModalOpen,
-      recordingState: recording.recordingState,
-      onClose: () => setAppSelectModalOpen(false),
-      onStart: async (selection: AppSelector) => {
-        await startRecordingWithMode({ type: "App", selected_app: selection });
-      },
-      onCancel: () => void recording.stopRecording(),
-    },
+    appSelectModal: appSelectFlow.appSelectModal,
     toastStack: {
       toasts: toasts.toasts,
       onDismiss: toasts.dismissToast,

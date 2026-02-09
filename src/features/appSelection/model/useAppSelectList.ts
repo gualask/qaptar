@@ -4,10 +4,9 @@ import type { AppSelector } from "@/types";
 import type { AppEntry } from "@/features/appSelection/appEntries";
 import { buildAppEntries } from "@/features/appSelection/appEntries";
 import { useAppCandidates } from "./useAppCandidates";
-import { selectorKeyFromSelector } from "./selectorKey";
-import { selectorDisplay, selectorFromAppEntry, selectorLabel } from "./selectorUtils";
+import { selectorDisplay, selectorFromAppEntry, selectorKeyFromSelector, selectorLabel } from "./selector";
 
-export function useAppSelectListModel(props: {
+export function useAppSelectList(props: {
   selectedApp: AppSelector | null;
   onChangeSelectedApp: (next: AppSelector | null) => void;
 }) {
