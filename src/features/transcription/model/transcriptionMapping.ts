@@ -1,0 +1,34 @@
+import type { TranscriptionRunListItem, TranscriptionRunStateSummary } from "@/shared/api";
+
+import type { RunListItem, RunStateSummary } from "./transcriptionTypes";
+
+export function mapRunSummary(summary: TranscriptionRunStateSummary): RunStateSummary {
+  return {
+    wavPath: summary.wav_path,
+    totalChunks: summary.total_chunks,
+    doneChunks: summary.done_chunks,
+    errorChunks: summary.error_chunks,
+    pendingChunks: summary.pending_chunks,
+    chunks: summary.chunks.map((chunk) => ({
+      index: chunk.index,
+      status: chunk.status,
+      error: chunk.error,
+    })),
+  };
+}
+
+export function mapRunListItem(item: TranscriptionRunListItem): RunListItem {
+  return {
+    runStatePath: item.run_state_path,
+    wavPath: item.wav_path,
+    fileModifiedUnixMs: item.file_modified_unix_ms,
+    modelRepoId: item.model_repo_id,
+    modelRevision: item.model_revision,
+    language: item.language,
+    returnTimestamps: item.return_timestamps,
+    totalChunks: item.total_chunks,
+    doneChunks: item.done_chunks,
+    pendingChunks: item.pending_chunks,
+    errorChunks: item.error_chunks,
+  };
+}

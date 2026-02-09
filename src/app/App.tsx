@@ -30,22 +30,8 @@ function App() {
               />
             ) : (
               <TranscriptionSidebarContent
-                data={{
-                  wavPath: model.transcription.draft.wavPath,
-                  modelRepoId: model.transcription.draft.modelRepoId,
-                  modelRevision: model.transcription.draft.modelRevision,
-                  language: model.transcription.draft.language,
-                  returnTimestamps: model.transcription.draft.returnTimestamps,
-                  modelDownload: model.transcription.modelDownload,
-                }}
-                actions={{
-                  onChooseWav: model.transcription.actions.chooseWav,
-                  onClearWav: () => model.transcription.actions.setWavPath(null),
-                  onChangeModelRepoId: model.transcription.actions.setModelRepoId,
-                  onChangeModelRevision: model.transcription.actions.setModelRevision,
-                  onChangeLanguage: model.transcription.actions.setLanguage,
-                  onChangeReturnTimestamps: model.transcription.actions.setReturnTimestamps,
-                }}
+                data={model.transcriptionSidebar.data}
+                actions={model.transcriptionSidebar.actions}
               />
             )
           }
@@ -58,47 +44,8 @@ function App() {
               />
             ) : (
               <TranscriptionMain
-                data={{
-                  state: model.transcription.state,
-                  progress: model.transcription.progress,
-                  runStatePath: model.transcription.runStatePath,
-                  finalTxtPath: model.transcription.finalTxtPath,
-                  recordingState: model.recorderScreen.data.recordingState,
-                  logs: model.transcription.logs,
-                  canStart: model.transcription.canStart,
-                  hasExistingRun: model.transcription.hasExistingRun,
-                  selectedWavPath: model.transcription.draft.wavPath,
-                  liveChunks: model.transcription.liveChunks,
-                  runSummary: model.transcription.runSummary,
-                  runsQuery: model.transcription.runsQuery,
-                  runs: model.transcription.runs,
-                  resumeRedo: model.transcription.resumeRedo,
-                  resumeRedoError: model.transcription.resumeRedoError,
-                }}
-                actions={{
-                  onStart: model.transcription.actions.start,
-                  onCancel: model.transcription.actions.cancel,
-                  onStopRecording: model.recorderScreen.actions.onStop,
-                  onCopyRunStatePath: () => {
-                    const p = model.transcription.runStatePath;
-                    if (!p) return;
-                    void navigator.clipboard.writeText(p);
-                  },
-                  onOpenRunState: model.transcription.actions.openRunState,
-                  onOpenFinalTxt: model.transcription.actions.openFinalTxt,
-                  onOpenRunsDir: model.transcription.actions.openRunsDir,
-                  onReleaseResources: model.transcription.actions.releaseResources,
-                  onChooseRunState: model.transcription.actions.chooseRunState,
-                  onClearLogs: model.transcription.actions.clearLogs,
-                  onChangeResumeRedo: model.transcription.actions.setResumeRedo,
-                  onResume: model.transcription.actions.resume,
-                  onRedoChunk: model.transcription.actions.redoChunk,
-                  onChangeRunsQuery: model.transcription.actions.setRunsQuery,
-                  onRefreshRuns: model.transcription.actions.refreshRuns,
-                  onSelectRun: model.transcription.actions.selectRun,
-                  onDeleteRun: model.transcription.actions.deleteRun,
-                  onCleanOldRuns: model.transcription.actions.cleanOldRuns,
-                }}
+                data={model.transcriptionMain.data}
+                actions={model.transcriptionMain.actions}
               />
             )
           }
