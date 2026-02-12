@@ -1,18 +1,18 @@
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::domain::dsp::mixer::Gains;
-use crate::domain::dsp::{Meter, SampleQueue};
+use crate::domain::dsp::Meter;
 use crate::domain::{AudioSpec, MicMode, RecordingControls, SampleFormat};
 use crate::infrastructure::dsp::pipeline::AudioPipeline;
 
 use super::super::super::capture_reader::TimestampedCapturePacket;
 use super::super::super::format::CaptureFormat;
 use super::super::event_handle::AutoResetEvent;
+use super::super::RecordingRequest;
 use super::diagnostics::MixDiagnostics;
 use super::gate_runtime::MicGateRuntime;
 use super::mic_chain::{self, MicInputChain};
-use super::sync_controller::SyncController;
+use super::sync_controller::{MicQueueTimeline, SyncController};
 
 mod mic_path;
 mod render_path;
@@ -22,6 +22,9 @@ const WAIT_TIMEOUT_MS: u32 = 50;
 const QPC_100NS_PER_SECOND: i128 = 10_000_000;
 const DIAG_LOG_INTERVAL: Duration = Duration::from_secs(2);
 
+/// Stateful mic+render recorder loop.
+///
+/// Owns all runtime buffers, sync state and gain/gate state for a recording session.
 pub(super) struct Recorder<'a> {
     controls: &'a RecordingControls,
     mic_mode: MicMode,
@@ -40,9 +43,7 @@ pub(super) struct Recorder<'a> {
     mic_gate_runtime: MicGateRuntime,
     mic_only_chunk_samples: usize,
     last_render_packet_at: Instant,
-    mic_queue: SampleQueue,
-    mic_queue_start_sample: Option<i64>,
-    mic_queue_scratch: Vec<f32>,
+    mic_timeline: MicQueueTimeline,
     last_render_sample_index: Option<i64>,
     render_packets: Vec<TimestampedCapturePacket>,
     mic_packets: Vec<TimestampedCapturePacket>,
@@ -58,13 +59,10 @@ pub(super) struct Recorder<'a> {
 }
 
 impl<'a> Recorder<'a> {
+    /// Builds recorder state from an initialized render loopback client.
     pub(super) fn new(
         client: &windows::Win32::Media::Audio::IAudioClient,
-        path: &Path,
-        out_spec: AudioSpec,
-        mic_mode: MicMode,
-        mic_gate_pids: Option<&'a [u32]>,
-        controls: &'a RecordingControls,
+        request: RecordingRequest<'a>,
         render_fmt: CaptureFormat,
     ) -> Result<Self, String> {
         let master_spec = AudioSpec {
@@ -72,9 +70,9 @@ impl<'a> Recorder<'a> {
             channels: render_fmt.channels,
             sample_format: SampleFormat::Float32,
         };
-        log_with_mic_init(&master_spec, mic_mode);
+        log_with_mic_init(&master_spec, request.mic_mode);
 
-        let pipeline = AudioPipeline::create(path, master_spec, out_spec)?;
+        let pipeline = AudioPipeline::create(request.path, master_spec, request.out_spec)?;
         let render_capture = unsafe { client.GetService() }
             .map_err(|e| format!("IAudioClient.GetService(IAudioCaptureClient) failed: {e:?}"))?;
 
@@ -82,25 +80,26 @@ impl<'a> Recorder<'a> {
         unsafe { client.SetEventHandle(render_event.raw()) }
             .map_err(|e| format!("render IAudioClient.SetEventHandle failed: {e:?}"))?;
 
-        let mic_enabled = matches!(mic_mode, MicMode::On | MicMode::Auto);
+        let mic_enabled = matches!(request.mic_mode, MicMode::On | MicMode::Auto);
         let mic_chain = if mic_enabled {
             Some(mic_chain::create(&master_spec)?)
         } else {
             None
         };
 
+        // Mic queue is capped to prevent unbounded growth when render packets are sparse.
         let out_channels = master_spec.channels as usize;
         let max_mic_samples = 5usize * master_spec.sample_rate_hz as usize * out_channels;
-        let mic_queue = SampleQueue::new(max_mic_samples);
+        let mic_timeline = MicQueueTimeline::new(max_mic_samples);
         let mic_only_chunk_samples =
             ((master_spec.sample_rate_hz as usize * out_channels * 10) / 1000).max(out_channels);
         let mic_gate_step_per_frame =
             1.0f32 / ((master_spec.sample_rate_hz as f32 * 8.0f32) / 1000.0).max(1.0);
 
         Ok(Self {
-            controls,
-            mic_mode,
-            mic_gate_pids,
+            controls: request.controls,
+            mic_mode: request.mic_mode,
+            mic_gate_pids: request.mic_gate_pids,
             mic_enabled,
             master_spec,
             out_channels,
@@ -118,9 +117,7 @@ impl<'a> Recorder<'a> {
             mic_gate_runtime: MicGateRuntime::new(mic_enabled, Duration::from_millis(250)),
             mic_only_chunk_samples,
             last_render_packet_at: Instant::now(),
-            mic_queue,
-            mic_queue_start_sample: None,
-            mic_queue_scratch: Vec::new(),
+            mic_timeline,
             last_render_sample_index: None,
             render_packets: Vec::new(),
             mic_packets: Vec::new(),
@@ -140,6 +137,7 @@ impl<'a> Recorder<'a> {
         })
     }
 
+    /// Runs the recording loop until stop is requested.
     pub(super) fn record(
         mut self,
         client: &windows::Win32::Media::Audio::IAudioClient,
@@ -156,8 +154,7 @@ impl<'a> Recorder<'a> {
             let mic_allowed = self.mic_gate_runtime.update(
                 self.mic_mode,
                 self.mic_gate_pids,
-                &mut self.mic_queue,
-                &mut self.mic_queue_start_sample,
+                &mut self.mic_timeline,
                 self.mic_gate_mix_gain,
             );
             let mic_mix_active = self.mic_enabled && mic_allowed;
@@ -175,8 +172,7 @@ impl<'a> Recorder<'a> {
 
             self.diagnostics.maybe_emit(
                 &mut self.sync_controller,
-                &self.mic_queue,
-                &mut self.mic_queue_start_sample,
+                &mut self.mic_timeline,
                 self.mic_gate_mix_gain,
             );
         }
@@ -186,6 +182,7 @@ impl<'a> Recorder<'a> {
         Ok(())
     }
 
+    /// Starts render client and optional mic client.
     fn start_clients(
         &self,
         client: &windows::Win32::Media::Audio::IAudioClient,
@@ -211,6 +208,7 @@ impl<'a> Recorder<'a> {
         Ok(())
     }
 
+    /// Stops render client and optional mic client.
     fn stop_clients(&self, client: &windows::Win32::Media::Audio::IAudioClient) {
         let _ = unsafe { client.Stop() };
         if let Some(mic_chain) = &self.mic_chain {
@@ -218,6 +216,7 @@ impl<'a> Recorder<'a> {
         }
     }
 
+    /// Reads latest render/mic gain controls.
     fn refresh_gains(&mut self) {
         self.gains.render = f32::from_bits(
             self.controls
@@ -231,6 +230,7 @@ impl<'a> Recorder<'a> {
         );
     }
 
+    /// Checks whether mic capture has pending data.
     fn is_mic_ready(&self) -> Result<bool, String> {
         if !self.mic_enabled {
             return Ok(false);
@@ -242,6 +242,7 @@ impl<'a> Recorder<'a> {
     }
 }
 
+/// Converts QPC position (100ns units) into interleaved sample index.
 fn qpc_to_sample_index(qpc_100ns: u64, sample_rate_hz: u32, channels: usize) -> i64 {
     let frames = ((qpc_100ns as i128 * sample_rate_hz as i128) + (QPC_100NS_PER_SECOND / 2))
         / QPC_100NS_PER_SECOND;
@@ -249,6 +250,7 @@ fn qpc_to_sample_index(qpc_100ns: u64, sample_rate_hz: u32, channels: usize) -> 
     samples.clamp(i64::MIN as i128, i64::MAX as i128) as i64
 }
 
+/// Logs initial render master format and mic mode for the session.
 fn log_with_mic_init(master_spec: &AudioSpec, mic_mode: MicMode) {
     let channels_s = master_spec.channels.to_string();
     let sample_rate_s = master_spec.sample_rate_hz.to_string();
@@ -267,6 +269,7 @@ fn log_with_mic_init(master_spec: &AudioSpec, mic_mode: MicMode) {
     );
 }
 
+/// Logs the first established mic/render sync offset.
 fn log_mic_sync_offset_established(offset_samples: i64) {
     let offset_s = offset_samples.to_string();
     crate::shared::diagnostic::debug_log::event(

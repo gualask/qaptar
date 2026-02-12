@@ -1,16 +1,15 @@
-use std::path::Path;
-
 use crate::domain::{
     AudioSpec, LevelMeterSample, LevelMeterSource, RecordingControls, SampleFormat,
 };
 
 use super::super::capture_reader::drain_capture_into_f32;
-use super::super::format::CaptureFormat;
 use super::event_handle::AutoResetEvent;
+use super::RecordingRequest;
 
 const COMPONENT: &str = "wasapi";
 const WAIT_TIMEOUT_MS: u32 = 50;
 
+/// Emits output meter updates when enabled.
 fn emit_output_meter(
     controls: &RecordingControls,
     meter: &mut crate::domain::dsp::Meter,
@@ -39,12 +38,11 @@ fn emit_output_meter(
     });
 }
 
+/// Records render loopback only (no microphone path).
 pub(super) fn record_render_only_to_wav(
     client: &windows::Win32::Media::Audio::IAudioClient,
-    path: &Path,
-    out_spec: AudioSpec,
-    render_fmt: CaptureFormat,
-    controls: &RecordingControls,
+    request: RecordingRequest<'_>,
+    render_fmt: super::super::format::CaptureFormat,
 ) -> Result<(), String> {
     use std::time::Duration;
 
@@ -78,7 +76,7 @@ pub(super) fn record_render_only_to_wav(
     unsafe { client.SetEventHandle(render_event.raw()) }
         .map_err(|e| format!("render IAudioClient.SetEventHandle failed: {e:?}"))?;
 
-    let mut pipeline = AudioPipeline::create(path, master_spec, out_spec)?;
+    let mut pipeline = AudioPipeline::create(request.path, master_spec, request.out_spec)?;
 
     crate::shared::diagnostic::debug_log::event("debug", COMPONENT, "render_client_starting", &[]);
     unsafe { client.Start() }.map_err(|e| format!("IAudioClient.Start failed: {e:?}"))?;
@@ -86,20 +84,30 @@ pub(super) fn record_render_only_to_wav(
 
     let mut tmp: Vec<f32> = Vec::new();
     let mut render_meter = Meter::new(Duration::from_millis(100));
-    while !controls.stop.load(std::sync::atomic::Ordering::Relaxed) {
+    while !request
+        .controls
+        .stop
+        .load(std::sync::atomic::Ordering::Relaxed)
+    {
+        // Event-driven wakeup from WASAPI callback mode.
         let render_ready = render_event.wait(WAIT_TIMEOUT_MS, "render_event")?;
         if !render_ready {
             continue;
         }
 
         let render_gain = f32::from_bits(
-            controls
+            request
+                .controls
                 .render_gain_amp_bits
                 .load(std::sync::atomic::Ordering::Relaxed),
         );
         tmp.clear();
         if let Err(e) = drain_capture_into_f32(&capture_client, render_fmt, &mut tmp) {
-            if controls.stop.load(std::sync::atomic::Ordering::Relaxed) {
+            if request
+                .controls
+                .stop
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
                 break;
             }
             return Err(e);
@@ -111,11 +119,12 @@ pub(super) fn record_render_only_to_wav(
             }
         }
 
-        emit_output_meter(controls, &mut render_meter, &tmp);
+        emit_output_meter(request.controls, &mut render_meter, &tmp);
 
         if tmp.is_empty() {
             continue;
         }
+        // Push into the output pipeline (resample/downmix/encode path).
         pipeline.push_interleaved_f32(&tmp)?;
     }
 

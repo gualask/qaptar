@@ -3,6 +3,7 @@ use std::path::Path;
 use crate::domain::{AudioSpec, MicMode, RecordingControls};
 
 #[cfg(not(windows))]
+/// Stub for non-Windows builds.
 pub fn record_process_loopback_to_wav(
     _pid: u32,
     _path: &Path,
@@ -17,6 +18,7 @@ pub fn record_process_loopback_to_wav(
 const COMPONENT: &str = "per_app";
 
 #[cfg(windows)]
+/// Candidate PID set used by mic auto-gate when capturing a process tree.
 struct MicGateCandidates {
     pids: Vec<u32>,
     root_pid: u32,
@@ -24,10 +26,12 @@ struct MicGateCandidates {
 }
 
 #[cfg(windows)]
+/// RAII handle closer for process liveness watcher.
 struct HandleGuard(windows::Win32::Foundation::HANDLE);
 
 #[cfg(windows)]
 impl Drop for HandleGuard {
+    /// Ensures process HANDLE is always closed when guard leaves scope.
     fn drop(&mut self) {
         unsafe {
             let _ = windows::Win32::Foundation::CloseHandle(self.0);
@@ -36,6 +40,7 @@ impl Drop for HandleGuard {
 }
 
 #[cfg(windows)]
+/// Records loopback audio for a specific process and optionally mixes mic input.
 pub fn record_process_loopback_to_wav(
     pid: u32,
     path: &Path,
@@ -48,6 +53,7 @@ pub fn record_process_loopback_to_wav(
 }
 
 #[cfg(windows)]
+/// Windows implementation entry point for per-process loopback recording.
 fn record_process_loopback_to_wav_impl(
     pid: u32,
     path: &Path,
@@ -75,76 +81,26 @@ fn record_process_loopback_to_wav_impl(
         &[],
     );
 
-    // The process-loopback IAudioClient may not implement GetMixFormat (E_NOTIMPL).
-    // Use the selected render device's mix format instead, and initialize the process-loopback
-    // client with it.
-    let render_fmt = {
-        use windows::Win32::Media::Audio::{IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator};
-        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
-
-        let enumerator: IMMDeviceEnumerator =
-            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-                .map_err(|e| format!("CoCreateInstance(MMDeviceEnumerator) failed: {e:?}"))?;
-
-        let device = crate::infrastructure::windows::render_devices::resolve_render_device(
-            &enumerator,
-            render_device_id,
-        )?;
-
-        let render_client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
-            .map_err(|e| format!("render Activate(IAudioClient) failed: {e:?}"))?;
-
-        crate::shared::diagnostic::debug_log::event(
-            "debug",
-            COMPONENT,
-            "query_render_device_mix_format",
-            &[("render_device_id", render_device_id.unwrap_or("<default>"))],
-        );
-        let mix = wasapi::get_mix_format_ptr(&render_client)?;
-        let fmt = unsafe { wasapi::parse_waveformatex_to_capture_format(mix.ptr)? };
-        crate::shared::diagnostic::debug_log::event(
-            "debug",
-            COMPONENT,
-            "initialize_process_client_with_render_mix_format",
-            &[],
-        );
-        let use_event_callback = true;
-        wasapi::initialize_shared_client(&client, mix.ptr, true, use_event_callback)?;
-        fmt
-    };
+    let render_fmt = resolve_render_format_and_init_process_client(&client, render_device_id)?;
 
     let mic_gate_candidates = collect_and_log_mic_gate_candidates(pid, mic_mode, pid_s.as_str());
-
-    // Best-effort liveness check: if the target process terminates, stop recording cleanly.
-    // This prevents long "silent" recordings when capturing a per-process loopback stream.
-    let (process_handle, liveness_thread) =
-        spawn_process_liveness_watcher(pid, controls.stop.clone());
-
-    let result = wasapi::record_initialized_shared_client_to_wav(
-        &client,
-        path,
-        out_spec,
-        mic_mode,
-        mic_gate_candidates.as_ref().map(|c| c.pids.as_slice()),
-        controls,
-        render_fmt,
-    );
-
-    // Ensure the liveness thread exits and the handle is released.
-    if let Some(t) = liveness_thread {
-        // If recording ended for any reason, request stop so the watcher can exit.
-        // (It may still be waiting with a timeout.)
-        controls
-            .stop
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        let _ = t.join();
-    }
-    drop(process_handle);
-
-    result
+    run_with_process_liveness_watcher(pid, controls, || {
+        wasapi::record_initialized_shared_client_to_wav(
+            &client,
+            wasapi::RecordingRequest {
+                path,
+                out_spec,
+                mic_mode,
+                mic_gate_pids: mic_gate_candidates.as_ref().map(|c| c.pids.as_slice()),
+                controls,
+            },
+            render_fmt,
+        )
+    })
 }
 
 #[cfg(windows)]
+/// Builds and logs PID candidates for mic auto-gate mode.
 fn collect_and_log_mic_gate_candidates(
     selected_pid: u32,
     mic_mode: MicMode,
@@ -179,6 +135,82 @@ fn collect_and_log_mic_gate_candidates(
 }
 
 #[cfg(windows)]
+/// Resolves render mix format from selected endpoint and initializes process loopback client.
+fn resolve_render_format_and_init_process_client(
+    client: &windows::Win32::Media::Audio::IAudioClient,
+    render_device_id: Option<&str>,
+) -> Result<crate::infrastructure::windows::recording::wasapi::CaptureFormat, String> {
+    use crate::infrastructure::windows::recording::wasapi;
+    use windows::Win32::Media::Audio::{IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator};
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+
+    // The process-loopback IAudioClient may not implement GetMixFormat (E_NOTIMPL).
+    // Use the selected render device's mix format instead, and initialize the process-loopback
+    // client with it.
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+            .map_err(|e| format!("CoCreateInstance(MMDeviceEnumerator) failed: {e:?}"))?;
+
+    let device = crate::infrastructure::windows::render_devices::resolve_render_device(
+        &enumerator,
+        render_device_id,
+    )?;
+
+    let render_client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
+        .map_err(|e| format!("render Activate(IAudioClient) failed: {e:?}"))?;
+
+    crate::shared::diagnostic::debug_log::event(
+        "debug",
+        COMPONENT,
+        "query_render_device_mix_format",
+        &[("render_device_id", render_device_id.unwrap_or("<default>"))],
+    );
+    let mix = wasapi::get_mix_format_ptr(&render_client)?;
+    let fmt = unsafe { wasapi::parse_waveformatex_to_capture_format(mix.ptr)? };
+    crate::shared::diagnostic::debug_log::event(
+        "debug",
+        COMPONENT,
+        "initialize_process_client_with_render_mix_format",
+        &[],
+    );
+    let use_event_callback = true;
+    wasapi::initialize_shared_client(client, mix.ptr, true, use_event_callback)?;
+    Ok(fmt)
+}
+
+#[cfg(windows)]
+/// Runs recording with a best-effort watcher that stops when target PID exits.
+fn run_with_process_liveness_watcher<F>(
+    pid: u32,
+    controls: &RecordingControls,
+    run: F,
+) -> Result<(), String>
+where
+    F: FnOnce() -> Result<(), String>,
+{
+    // Best-effort liveness check: if the target process terminates, stop recording cleanly.
+    // This prevents long "silent" recordings when capturing a per-process loopback stream.
+    let (process_handle, liveness_thread) =
+        spawn_process_liveness_watcher(pid, controls.stop.clone());
+
+    let result = run();
+
+    // Ensure the liveness thread exits and the handle is released.
+    if let Some(t) = liveness_thread {
+        // If recording ended for any reason, request stop so the watcher can exit.
+        // (It may still be waiting with a timeout.)
+        controls
+            .stop
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = t.join();
+    }
+    drop(process_handle);
+
+    result
+}
+
+#[cfg(windows)]
+/// Starts a best-effort watcher that sets stop=true when target PID exits.
 fn spawn_process_liveness_watcher(
     pid: u32,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -223,6 +255,7 @@ fn spawn_process_liveness_watcher(
 }
 
 #[cfg(windows)]
+/// Collects same-identity processes rooted in the selected process tree.
 fn collect_mic_gate_candidate_pids(selected_pid: u32) -> MicGateCandidates {
     use std::collections::{HashMap, HashSet};
 

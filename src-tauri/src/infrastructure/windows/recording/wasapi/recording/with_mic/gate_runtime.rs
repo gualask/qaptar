@@ -1,12 +1,13 @@
 use std::time::{Duration, Instant};
 
-use crate::domain::dsp::SampleQueue;
 use crate::domain::MicMode;
 
 use super::mic_input;
+use super::sync_controller::MicQueueTimeline;
 
 const COMPONENT: &str = "wasapi";
 
+/// Runtime state for microphone gate transitions.
 pub(super) struct MicGateRuntime {
     interval: Duration,
     gate_state: bool,
@@ -16,6 +17,7 @@ pub(super) struct MicGateRuntime {
 }
 
 impl MicGateRuntime {
+    /// Creates gate runtime state.
     pub(super) fn new(mic_enabled: bool, interval: Duration) -> Self {
         Self {
             interval,
@@ -28,12 +30,12 @@ impl MicGateRuntime {
         }
     }
 
+    /// Refreshes gate state and clears mic timeline when gate closes.
     pub(super) fn update(
         &mut self,
         mic_mode: MicMode,
         mic_gate_pids: Option<&[u32]>,
-        mic_queue: &mut SampleQueue,
-        mic_queue_start_sample: &mut Option<i64>,
+        mic_timeline: &mut MicQueueTimeline,
         mic_gate_mix_gain: f32,
     ) -> bool {
         let (mic_allowed, mic_matched_pid) = mic_input::mic_allowed(
@@ -52,12 +54,12 @@ impl MicGateRuntime {
                 mic_allowed,
                 mic_matched_pid,
                 self.last_matched_pid,
-                mic_queue.available(),
+                mic_timeline.available(),
                 mic_gate_mix_gain,
             );
             if !mic_allowed {
-                mic_queue.clear();
-                *mic_queue_start_sample = None;
+                // Drop queued mic samples when gate closes to avoid stale carry-over.
+                mic_timeline.clear();
                 self.last_matched_pid = None;
             }
             self.last_allowed = mic_allowed;
@@ -66,6 +68,7 @@ impl MicGateRuntime {
     }
 }
 
+/// Emits gate state transition diagnostics.
 fn log_mic_gate_state_changed(
     was_open: bool,
     now_open: bool,

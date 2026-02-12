@@ -3,11 +3,15 @@ use std::time::{Duration, Instant};
 use crate::domain::dsp::mixer::{self, MixResult};
 use crate::domain::LevelMeterSource;
 use crate::domain::RecordingControls;
-use crate::infrastructure::windows::recording::wasapi::capture_reader::drain_capture_packets_into_f32;
+use crate::infrastructure::windows::recording::wasapi::capture_reader::{
+    drain_capture_packets_into_f32, TimestampedCapturePacket,
+};
 
 use super::super::meter;
+use super::super::sync_controller::AlignSyncStats;
 use super::{log_mic_sync_offset_established, qpc_to_sample_index, Recorder};
 
+/// Emits output meter updates using post-gain render samples.
 fn emit_output_meter(
     controls: &RecordingControls,
     meter: &mut crate::domain::dsp::Meter,
@@ -35,6 +39,7 @@ fn emit_output_meter(
 }
 
 impl<'a> Recorder<'a> {
+    /// Mixes render packets with synchronized mic queue content.
     pub(super) fn mix_render_packets(
         &mut self,
         render_ready: bool,
@@ -61,144 +66,32 @@ impl<'a> Recorder<'a> {
         }
 
         let mut wrote_audio = false;
-        for packet in self.render_packets.iter() {
+        let mut packets = std::mem::take(&mut self.render_packets);
+        for packet in packets.iter() {
             if packet.samples.is_empty() {
                 continue;
             }
             wrote_audio = true;
-            self.last_render_packet_at = Instant::now();
-            self.diagnostics.render_samples = self
-                .diagnostics
-                .render_samples
-                .saturating_add(packet.samples.len());
-            self.diagnostics.queue_high_water_samples = self
-                .diagnostics
-                .queue_high_water_samples
-                .max(self.mic_queue.available());
-
-            emit_output_meter(
-                self.controls,
-                &mut self.render_meter,
-                self.gains.render,
-                &packet.samples,
-            );
-
-            let render_sample_index = qpc_to_sample_index(
-                packet.qpc_position_100ns,
-                self.master_spec.sample_rate_hz,
-                self.out_channels,
-            );
-            self.last_render_sample_index = Some(render_sample_index);
-            if let Some(offset) = self
-                .sync_controller
-                .establish_offset_from_render(render_sample_index, &mut self.mic_queue_start_sample)
-            {
-                log_mic_sync_offset_established(offset);
-            }
-            let sync = self.sync_controller.align_queue_to_render(
-                &mut self.mic_queue,
-                &mut self.mic_queue_start_sample,
-                render_sample_index,
-                &mut self.mic_queue_scratch,
-            );
-            self.diagnostics.sync_late_drop_samples = self
-                .diagnostics
-                .sync_late_drop_samples
-                .saturating_add(sync.late_drop_samples);
-            self.diagnostics.sync_gap_samples = self
-                .diagnostics
-                .sync_gap_samples
-                .saturating_add(sync.leading_missing_samples);
-
-            self.mixed.clear();
-            self.mixed.extend_from_slice(&packet.samples);
-
-            let leading = sync.leading_missing_samples.min(self.mixed.len());
-            if leading > 0 {
-                for s in self.mixed.iter_mut().take(leading) {
-                    *s *= self.gains.render;
-                }
-                self.gate_step_scratch.clear();
-                self.gate_step_scratch.resize(leading, 0.0);
-                mixer::apply_mic_gain_with_gate(
-                    &mut self.gate_step_scratch,
-                    self.gains.mic,
-                    false,
-                    self.out_channels,
-                    &mut self.mic_gate_mix_gain,
-                    self.mic_gate_step_per_frame,
-                );
-            }
-
-            let mut tail_mix_result = MixResult::default();
-            if leading < self.mixed.len() {
-                tail_mix_result = mixer::mix_into(
-                    &mut self.mixed[leading..],
-                    &packet.samples[leading..],
-                    mixer::MixMicState {
-                        mic_queue: &mut self.mic_queue,
-                        mic_tmp: &mut self.mic_tmp,
-                        last_mic_frame: &mut self.last_mic_frame,
-                        gains: self.gains,
-                        mic_enabled: mic_mix_active,
-                        channels: self.out_channels,
-                        mic_gate_gain: &mut self.mic_gate_mix_gain,
-                        mic_gate_step_per_frame: self.mic_gate_step_per_frame,
-                    },
-                );
-                if tail_mix_result.mic_mixed_samples > 0 {
-                    self.mic_queue_start_sample = self.mic_queue_start_sample.map(|start| {
-                        start.saturating_add(tail_mix_result.mic_mixed_samples as i64)
-                    });
-                }
-            }
-
-            if self.mic_queue.available() == 0 {
-                self.mic_queue_start_sample = None;
-            }
-
-            self.diagnostics.concealed_samples = self
-                .diagnostics
-                .concealed_samples
-                .saturating_add(tail_mix_result.mic_concealed_samples);
-            let tail_underflow = tail_mix_result
-                .mic_requested_samples
-                .saturating_sub(tail_mix_result.mic_mixed_samples);
-            let total_underflow = leading.saturating_add(tail_underflow);
-            if mic_mix_active || tail_mix_result.mic_gate_gain_end > 0.0001 {
-                self.diagnostics.underflow_samples = self
-                    .diagnostics
-                    .underflow_samples
-                    .saturating_add(total_underflow);
-            }
-            self.diagnostics.queue_high_water_samples = self
-                .diagnostics
-                .queue_high_water_samples
-                .max(self.mic_queue.available());
-
-            self.pipeline.push_interleaved_f32(&self.mixed)?;
+            self.process_render_packet(packet, mic_mix_active)?;
         }
+        packets.clear();
+        self.render_packets = packets;
 
         Ok(wrote_audio)
     }
 
+    /// Flushes mic-only chunks when render is temporarily absent.
     pub(super) fn flush_mic_only_chunks(&mut self, mic_mix_active: bool) -> Result<(), String> {
         if !mic_mix_active || self.last_render_packet_at.elapsed() < Duration::from_millis(40) {
             return Ok(());
         }
 
-        while self.mic_queue.available() >= self.mic_only_chunk_samples {
+        while self.mic_timeline.available() >= self.mic_only_chunk_samples {
             self.mixed.clear();
             self.mixed.resize(self.mic_only_chunk_samples, 0.0);
-            let popped = self.mic_queue.pop_prefix_into(&mut self.mixed);
+            let popped = self.mic_timeline.pop_prefix_into(&mut self.mixed);
             if popped == 0 {
                 break;
-            }
-            if let Some(start) = self.mic_queue_start_sample {
-                self.mic_queue_start_sample = Some(start.saturating_add(popped as i64));
-            }
-            if self.mic_queue.available() == 0 {
-                self.mic_queue_start_sample = None;
             }
             let written = popped / self.out_channels * self.out_channels;
             if written == 0 {
@@ -215,9 +108,155 @@ impl<'a> Recorder<'a> {
             self.diagnostics.queue_high_water_samples = self
                 .diagnostics
                 .queue_high_water_samples
-                .max(self.mic_queue.available());
+                .max(self.mic_timeline.available());
             self.pipeline.push_interleaved_f32(&self.mixed[..written])?;
         }
         Ok(())
+    }
+
+    /// Processes one render packet end-to-end: sync, mix, diagnostics, pipeline push.
+    /// Processes one render packet end-to-end and pushes it to the pipeline.
+    fn process_render_packet(
+        &mut self,
+        packet: &TimestampedCapturePacket,
+        mic_mix_active: bool,
+    ) -> Result<(), String> {
+        self.last_render_packet_at = Instant::now();
+        self.diagnostics.render_samples = self
+            .diagnostics
+            .render_samples
+            .saturating_add(packet.samples.len());
+        self.diagnostics.queue_high_water_samples = self
+            .diagnostics
+            .queue_high_water_samples
+            .max(self.mic_timeline.available());
+
+        emit_output_meter(
+            self.controls,
+            &mut self.render_meter,
+            self.gains.render,
+            &packet.samples,
+        );
+
+        let sync = self.update_render_alignment(packet);
+        let (leading, tail_mix_result) = self.mix_packet_into_output(packet, sync, mic_mix_active);
+        self.update_post_mix_diagnostics(tail_mix_result, leading, mic_mix_active);
+
+        self.pipeline.push_interleaved_f32(&self.mixed)?;
+        Ok(())
+    }
+
+    /// Aligns mic timeline to the current render packet timestamp.
+    /// Updates render/mic timeline alignment for this render packet.
+    fn update_render_alignment(&mut self, packet: &TimestampedCapturePacket) -> AlignSyncStats {
+        let render_sample_index = qpc_to_sample_index(
+            packet.qpc_position_100ns,
+            self.master_spec.sample_rate_hz,
+            self.out_channels,
+        );
+        self.last_render_sample_index = Some(render_sample_index);
+        // Establish initial offset when render timeline becomes available first.
+        if let Some(offset) = self
+            .sync_controller
+            .establish_offset_from_render(render_sample_index, &mut self.mic_timeline)
+        {
+            log_mic_sync_offset_established(offset);
+        }
+        // Align mic queue start to current render packet position.
+        let sync = self
+            .sync_controller
+            .align_queue_to_render(&mut self.mic_timeline, render_sample_index);
+        self.diagnostics.sync_late_drop_samples = self
+            .diagnostics
+            .sync_late_drop_samples
+            .saturating_add(sync.late_drop_samples);
+        self.diagnostics.sync_gap_samples = self
+            .diagnostics
+            .sync_gap_samples
+            .saturating_add(sync.leading_missing_samples);
+        sync
+    }
+
+    /// Mixes one render packet with available mic data and returns mix stats.
+    /// Mixes one render packet with queued mic data and returns mix stats.
+    fn mix_packet_into_output(
+        &mut self,
+        packet: &TimestampedCapturePacket,
+        sync: AlignSyncStats,
+        mic_mix_active: bool,
+    ) -> (usize, MixResult) {
+        self.mixed.clear();
+        self.mixed.extend_from_slice(&packet.samples);
+
+        let leading = sync.leading_missing_samples.min(self.mixed.len());
+        if leading > 0 {
+            // If mic starts later than render, keep early render-only segment.
+            for s in self.mixed.iter_mut().take(leading) {
+                *s *= self.gains.render;
+            }
+            self.gate_step_scratch.clear();
+            self.gate_step_scratch.resize(leading, 0.0);
+            mixer::apply_mic_gain_with_gate(
+                &mut self.gate_step_scratch,
+                self.gains.mic,
+                false,
+                self.out_channels,
+                &mut self.mic_gate_mix_gain,
+                self.mic_gate_step_per_frame,
+            );
+        }
+
+        let mut tail_mix_result = MixResult::default();
+        if leading < self.mixed.len() {
+            // Tail region has both render and potential mic content.
+            tail_mix_result = mixer::mix_into(
+                &mut self.mixed[leading..],
+                &packet.samples[leading..],
+                mixer::MixMicState {
+                    mic_queue: self.mic_timeline.queue_mut(),
+                    mic_tmp: &mut self.mic_tmp,
+                    last_mic_frame: &mut self.last_mic_frame,
+                    gains: self.gains,
+                    mic_enabled: mic_mix_active,
+                    channels: self.out_channels,
+                    mic_gate_gain: &mut self.mic_gate_mix_gain,
+                    mic_gate_step_per_frame: self.mic_gate_step_per_frame,
+                },
+            );
+            if tail_mix_result.mic_mixed_samples > 0 {
+                self.mic_timeline
+                    .advance_start_by_samples(tail_mix_result.mic_mixed_samples);
+            }
+        }
+
+        (leading, tail_mix_result)
+    }
+
+    /// Updates underflow/concealment diagnostics after packet mix.
+    /// Updates underflow/concealment/high-water diagnostics after packet mix.
+    fn update_post_mix_diagnostics(
+        &mut self,
+        tail_mix_result: MixResult,
+        leading: usize,
+        mic_mix_active: bool,
+    ) {
+        self.diagnostics.concealed_samples = self
+            .diagnostics
+            .concealed_samples
+            .saturating_add(tail_mix_result.mic_concealed_samples);
+        let tail_underflow = tail_mix_result
+            .mic_requested_samples
+            .saturating_sub(tail_mix_result.mic_mixed_samples);
+        let total_underflow = leading.saturating_add(tail_underflow);
+        if mic_mix_active || tail_mix_result.mic_gate_gain_end > 0.0001 {
+            self.diagnostics.underflow_samples = self
+                .diagnostics
+                .underflow_samples
+                .saturating_add(total_underflow);
+        }
+        self.diagnostics.queue_high_water_samples = self
+            .diagnostics
+            .queue_high_water_samples
+            .max(self.mic_timeline.available());
     }
 }

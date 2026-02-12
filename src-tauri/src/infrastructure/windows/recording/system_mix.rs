@@ -3,6 +3,7 @@ use std::path::Path;
 use crate::domain::{AudioSpec, MicMode, RecordingControls};
 
 #[cfg(not(windows))]
+/// Stub for non-Windows builds.
 pub fn record_system_mix_to_wav(
     _path: &Path,
     _out_spec: AudioSpec,
@@ -14,6 +15,7 @@ pub fn record_system_mix_to_wav(
 }
 
 #[cfg(windows)]
+/// Records the default/selected render device mix (system mix).
 pub fn record_system_mix_to_wav(
     path: &Path,
     out_spec: AudioSpec,
@@ -39,6 +41,7 @@ fn record_system_mix_to_wav_impl(
 
     let _com = crate::infrastructure::windows::com::ComMtaGuard::new()?;
 
+    // Resolve the render endpoint that defines the loopback source.
     let enumerator: IMMDeviceEnumerator =
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
             .map_err(|e| format!("CoCreateInstance(MMDeviceEnumerator) failed: {e:?}"))?;
@@ -51,7 +54,16 @@ fn record_system_mix_to_wav_impl(
     let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
         .map_err(|e| format!("Activate(IAudioClient) failed: {e:?}"))?;
 
+    // The recording layer handles optional mic mixing and output transcoding.
     wasapi::record_shared_loopback_client_to_wav(
-        &client, path, out_spec, mic_mode, None, controls, true,
+        &client,
+        wasapi::RecordingRequest {
+            path,
+            out_spec,
+            mic_mode,
+            mic_gate_pids: None,
+            controls,
+        },
+        true,
     )
 }

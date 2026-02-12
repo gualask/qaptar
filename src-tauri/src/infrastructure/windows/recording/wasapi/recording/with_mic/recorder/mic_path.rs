@@ -5,6 +5,7 @@ use super::super::meter;
 use super::{log_mic_sync_offset_established, qpc_to_sample_index, Recorder};
 use crate::infrastructure::windows::recording::wasapi::capture_reader::drain_capture_packets_into_f32;
 
+/// Emits mic meter updates using post-gate mic samples.
 fn emit_mic_meter(
     controls: &RecordingControls,
     meter: &mut crate::domain::dsp::Meter,
@@ -34,6 +35,7 @@ fn emit_mic_meter(
 }
 
 impl<'a> Recorder<'a> {
+    /// Pulls mic packets, aligns them to render timeline and enqueues for mixing.
     pub(super) fn capture_mic_packets(&mut self, mic_allowed: bool) -> Result<(), String> {
         self.mic_packets.clear();
         let Some(mic_chain) = self.mic_chain.as_ref() else {
@@ -60,10 +62,11 @@ impl<'a> Recorder<'a> {
                 self.master_spec.sample_rate_hz,
                 self.out_channels,
             );
+            // Offset is established once when we have enough render timeline context.
             if let Some(offset) = self.sync_controller.establish_offset_from_mic(
                 self.last_render_sample_index,
                 raw_packet_index,
-                &mut self.mic_queue_start_sample,
+                &mut self.mic_timeline,
             ) {
                 log_mic_sync_offset_established(offset);
             }
@@ -75,6 +78,7 @@ impl<'a> Recorder<'a> {
                 .as_mut()
                 .and_then(|mic_chain| mic_chain.processor.as_mut())
             {
+                // Optional mic resample/downmix path (profile dependent).
                 self.mic_converted.clear();
                 processor.push(&packet.samples, &mut self.mic_converted)?;
                 pushed_slice = &self.mic_converted;
@@ -87,11 +91,9 @@ impl<'a> Recorder<'a> {
                     .saturating_add(pushed_slice.len());
                 if mic_allowed {
                     let sync = self.sync_controller.push_timed_packet(
-                        &mut self.mic_queue,
-                        &mut self.mic_queue_start_sample,
+                        &mut self.mic_timeline,
                         packet_index,
                         pushed_slice,
-                        &mut self.mic_queue_scratch,
                     );
                     self.diagnostics.dropped_samples = self
                         .diagnostics
@@ -109,7 +111,7 @@ impl<'a> Recorder<'a> {
                 self.diagnostics.queue_high_water_samples = self
                     .diagnostics
                     .queue_high_water_samples
-                    .max(self.mic_queue.available());
+                    .max(self.mic_timeline.available());
             }
 
             emit_mic_meter(
