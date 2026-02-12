@@ -5,9 +5,10 @@ Questo documento descrive il comportamento attuale della pipeline di registrazio
 ## Ambito
 
 - Piattaforma: Windows (WASAPI)
-- Path coperto: registrazione con microfono (`mic_mode=on|auto`)
+- Path coperti:
+  - registrazione con microfono (`mic_mode=on|auto`)
+  - registrazione solo render (`mic_mode=off`)
 - Target coperti: per-app e system-mix
-- Target non ancora allineato: `render_only` (`mic_mode=off`), ancora a polling
 
 ## Obiettivi della migrazione
 
@@ -36,6 +37,18 @@ Riferimenti codice:
 - `src-tauri/src/infrastructure/windows/recording/wasapi/recording/with_mic.rs`
 - `src-tauri/src/infrastructure/windows/recording/wasapi/recording/with_mic/sync_controller.rs`
 - `src-tauri/src/domain/dsp/mixer.rs`
+
+## Pipeline (render_only)
+
+Anche il path `render_only` usa callback/event-driven WASAPI:
+
+1. inizializzazione `IAudioClient` con `AUDCLNT_STREAMFLAGS_EVENTCALLBACK`,
+2. `SetEventHandle` su client render,
+3. loop con `WaitForSingleObject(render_event, timeout)`,
+4. drain packet render e push nel WAV pipeline.
+
+Riferimento codice:
+- `src-tauri/src/infrastructure/windows/recording/wasapi/recording/render_only.rs`
 
 ## Coda mic e comportamento in assenza render
 
@@ -86,7 +99,7 @@ In condizioni stabili ci si aspetta gap/underflow/drop prossimi a zero (a parte 
 - Mic mode:
   - `on`: supportato
   - `auto` (gated): supportato
-  - `off`: usa path `render_only` (ancora polling)
+  - `off`: usa path `render_only` (event-driven)
 - Profili output:
   - `speech`: supportato (con downsample tramite pipeline DSP)
   - `standard`: supportato
@@ -94,5 +107,4 @@ In condizioni stabili ci si aspetta gap/underflow/drop prossimi a zero (a parte 
 
 ## Limiti noti / prossimi passi
 
-- Migrare `render_only` a event-driven per allineare completamente l’architettura e rimuovere polling residuo.
 - Continuare monitoraggio sul comportamento in sessioni molto lunghe o sotto carico CPU elevato.

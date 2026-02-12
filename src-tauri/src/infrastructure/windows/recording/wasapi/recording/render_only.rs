@@ -6,8 +6,38 @@ use crate::domain::{
 
 use super::super::capture_reader::drain_capture_into_f32;
 use super::super::format::CaptureFormat;
+use super::event_handle::AutoResetEvent;
 
 const COMPONENT: &str = "wasapi";
+const WAIT_TIMEOUT_MS: u32 = 50;
+
+fn emit_output_meter(
+    controls: &RecordingControls,
+    meter: &mut crate::domain::dsp::Meter,
+    samples: &[f32],
+) {
+    if !controls
+        .meter_enabled
+        .load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return;
+    }
+
+    let Some(levels) = meter.update(samples) else {
+        return;
+    };
+
+    let Some(cb) = controls.on_level_meter.as_ref() else {
+        return;
+    };
+
+    cb(LevelMeterSample {
+        source: LevelMeterSource::Output,
+        ts_ms: levels.ts_ms,
+        rms_dbfs: levels.rms_dbfs,
+        peak_dbfs: levels.peak_dbfs,
+    });
+}
 
 pub(super) fn record_render_only_to_wav(
     client: &windows::Win32::Media::Audio::IAudioClient,
@@ -44,6 +74,9 @@ pub(super) fn record_render_only_to_wav(
 
     let capture_client: IAudioCaptureClient = unsafe { client.GetService() }
         .map_err(|e| format!("IAudioClient.GetService(IAudioCaptureClient) failed: {e:?}"))?;
+    let render_event = AutoResetEvent::create()?;
+    unsafe { client.SetEventHandle(render_event.raw()) }
+        .map_err(|e| format!("render IAudioClient.SetEventHandle failed: {e:?}"))?;
 
     let mut pipeline = AudioPipeline::create(path, master_spec, out_spec)?;
 
@@ -54,6 +87,11 @@ pub(super) fn record_render_only_to_wav(
     let mut tmp: Vec<f32> = Vec::new();
     let mut render_meter = Meter::new(Duration::from_millis(100));
     while !controls.stop.load(std::sync::atomic::Ordering::Relaxed) {
+        let render_ready = render_event.wait(WAIT_TIMEOUT_MS, "render_event")?;
+        if !render_ready {
+            continue;
+        }
+
         let render_gain = f32::from_bits(
             controls
                 .render_gain_amp_bits
@@ -73,24 +111,9 @@ pub(super) fn record_render_only_to_wav(
             }
         }
 
-        if controls
-            .meter_enabled
-            .load(std::sync::atomic::Ordering::Relaxed)
-        {
-            if let Some(levels) = render_meter.update(&tmp) {
-                if let Some(cb) = controls.on_level_meter.as_ref() {
-                    cb(LevelMeterSample {
-                        source: LevelMeterSource::Output,
-                        ts_ms: levels.ts_ms,
-                        rms_dbfs: levels.rms_dbfs,
-                        peak_dbfs: levels.peak_dbfs,
-                    });
-                }
-            }
-        }
+        emit_output_meter(controls, &mut render_meter, &tmp);
 
         if tmp.is_empty() {
-            std::thread::sleep(Duration::from_millis(10));
             continue;
         }
         pipeline.push_interleaved_f32(&tmp)?;

@@ -17,6 +17,25 @@ pub fn record_process_loopback_to_wav(
 const COMPONENT: &str = "per_app";
 
 #[cfg(windows)]
+struct MicGateCandidates {
+    pids: Vec<u32>,
+    root_pid: u32,
+    strategy: &'static str,
+}
+
+#[cfg(windows)]
+struct HandleGuard(windows::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl Drop for HandleGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+#[cfg(windows)]
 pub fn record_process_loopback_to_wav(
     pid: u32,
     path: &Path,
@@ -39,20 +58,6 @@ fn record_process_loopback_to_wav_impl(
 ) -> Result<(), String> {
     use crate::infrastructure::windows::recording::activation;
     use crate::infrastructure::windows::recording::wasapi;
-
-    use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
-    use windows::Win32::System::Threading::{
-        OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    };
-
-    struct HandleGuard(windows::Win32::Foundation::HANDLE);
-    impl Drop for HandleGuard {
-        fn drop(&mut self) {
-            unsafe {
-                let _ = windows::Win32::Foundation::CloseHandle(self.0);
-            }
-        }
-    }
 
     let _com = crate::infrastructure::windows::com::ComMtaGuard::new()?;
     let pid_s = pid.to_string();
@@ -103,56 +108,24 @@ fn record_process_loopback_to_wav_impl(
             "initialize_process_client_with_render_mix_format",
             &[],
         );
-        let use_event_callback = mic_mode != MicMode::Off;
+        let use_event_callback = true;
         wasapi::initialize_shared_client(&client, mix.ptr, true, use_event_callback)?;
         fmt
     };
 
+    let mic_gate_candidates = collect_and_log_mic_gate_candidates(pid, mic_mode, pid_s.as_str());
+
     // Best-effort liveness check: if the target process terminates, stop recording cleanly.
     // This prevents long "silent" recordings when capturing a per-process loopback stream.
-    let process_handle = unsafe {
-        OpenProcess(
-            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-            false,
-            pid,
-        )
-        .ok()
-    };
-    let (process_handle, liveness_thread) = if let Some(h) = process_handle {
-        if h.is_invalid() {
-            (None, None)
-        } else {
-            let h_raw = h.0 as usize;
-            let stop_in_thread = controls.stop.clone();
-            let thread_handle = std::thread::spawn(move || loop {
-                if stop_in_thread.load(std::sync::atomic::Ordering::Relaxed) {
-                    break;
-                }
-                let h = windows::Win32::Foundation::HANDLE(h_raw as *mut std::ffi::c_void);
-                let wait = unsafe { WaitForSingleObject(h, 250) };
-                match wait {
-                    WAIT_OBJECT_0 => {
-                        stop_in_thread.store(true, std::sync::atomic::Ordering::SeqCst);
-                        break;
-                    }
-                    WAIT_TIMEOUT => {}
-                    _ => break,
-                }
-            });
+    let (process_handle, liveness_thread) =
+        spawn_process_liveness_watcher(pid, controls.stop.clone());
 
-            (Some(HandleGuard(h)), Some(thread_handle))
-        }
-    } else {
-        (None, None)
-    };
-
-    let gate = [pid];
     let result = wasapi::record_initialized_shared_client_to_wav(
         &client,
         path,
         out_spec,
         mic_mode,
-        Some(&gate),
+        mic_gate_candidates.as_ref().map(|c| c.pids.as_slice()),
         controls,
         render_fmt,
     );
@@ -169,4 +142,171 @@ fn record_process_loopback_to_wav_impl(
     drop(process_handle);
 
     result
+}
+
+#[cfg(windows)]
+fn collect_and_log_mic_gate_candidates(
+    selected_pid: u32,
+    mic_mode: MicMode,
+    selected_pid_s: &str,
+) -> Option<MicGateCandidates> {
+    if mic_mode != MicMode::Auto {
+        return None;
+    }
+
+    let candidates = collect_mic_gate_candidate_pids(selected_pid);
+    let gate_count_s = candidates.pids.len().to_string();
+    let gate_first_s = candidates
+        .pids
+        .first()
+        .copied()
+        .unwrap_or(selected_pid)
+        .to_string();
+    let gate_root_s = candidates.root_pid.to_string();
+    crate::shared::diagnostic::debug_log::event(
+        "debug",
+        COMPONENT,
+        "mic_gate_candidates",
+        &[
+            ("selected_pid", selected_pid_s),
+            ("candidate_count", gate_count_s.as_str()),
+            ("first_candidate_pid", gate_first_s.as_str()),
+            ("root_pid", gate_root_s.as_str()),
+            ("strategy", candidates.strategy),
+        ],
+    );
+    Some(candidates)
+}
+
+#[cfg(windows)]
+fn spawn_process_liveness_watcher(
+    pid: u32,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> (Option<HandleGuard>, Option<std::thread::JoinHandle<()>>) {
+    use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows::Win32::System::Threading::{
+        OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    };
+
+    let Some(handle) = (unsafe {
+        OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            false,
+            pid,
+        )
+        .ok()
+    }) else {
+        return (None, None);
+    };
+    if handle.is_invalid() {
+        return (None, None);
+    }
+
+    let h_raw = handle.0 as usize;
+    let thread_handle = std::thread::spawn(move || loop {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            break;
+        }
+
+        let h = windows::Win32::Foundation::HANDLE(h_raw as *mut std::ffi::c_void);
+        let wait = unsafe { WaitForSingleObject(h, 250) };
+        if wait == WAIT_OBJECT_0 {
+            stop.store(true, std::sync::atomic::Ordering::SeqCst);
+            break;
+        }
+        if wait != WAIT_TIMEOUT {
+            break;
+        }
+    });
+
+    (Some(HandleGuard(handle)), Some(thread_handle))
+}
+
+#[cfg(windows)]
+fn collect_mic_gate_candidate_pids(selected_pid: u32) -> MicGateCandidates {
+    use std::collections::{HashMap, HashSet};
+
+    let processes = match crate::infrastructure::windows::processes::list_processes() {
+        Ok(v) => v,
+        Err(_) => {
+            return MicGateCandidates {
+                pids: vec![selected_pid],
+                root_pid: selected_pid,
+                strategy: "fallback_selected_pid",
+            };
+        }
+    };
+    let Some(selected) = processes.iter().find(|p| p.pid == selected_pid) else {
+        return MicGateCandidates {
+            pids: vec![selected_pid],
+            root_pid: selected_pid,
+            strategy: "fallback_selected_pid",
+        };
+    };
+
+    let same_identity = |entry: &crate::infrastructure::windows::processes::ProcessEntry| -> bool {
+        if let Some(selected_exe_path) = selected.exe_path.as_deref() {
+            if entry
+                .exe_path
+                .as_deref()
+                .is_some_and(|path| path.eq_ignore_ascii_case(selected_exe_path))
+            {
+                return true;
+            }
+        }
+        entry.name.eq_ignore_ascii_case(selected.name.as_str())
+    };
+
+    let by_pid: HashMap<u32, &crate::infrastructure::windows::processes::ProcessEntry> =
+        processes.iter().map(|p| (p.pid, p)).collect();
+    let mut by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
+    for p in &processes {
+        by_parent.entry(p.parent_pid).or_default().push(p.pid);
+    }
+
+    // Find the highest ancestor that still matches the selected app identity.
+    let mut root_pid = selected_pid;
+    let mut cursor = selected_pid;
+    while let Some(current) = by_pid.get(&cursor) {
+        let parent_pid = current.parent_pid;
+        let Some(parent) = by_pid.get(&parent_pid) else {
+            break;
+        };
+        if parent_pid == 0 || parent_pid == cursor || !same_identity(parent) {
+            break;
+        }
+        root_pid = parent_pid;
+        cursor = parent_pid;
+    }
+
+    // Collect only processes in the selected process tree branch that match the app identity.
+    let mut visited: HashSet<u32> = HashSet::new();
+    let mut stack = vec![root_pid];
+    let mut candidates: Vec<u32> = Vec::new();
+    while let Some(pid) = stack.pop() {
+        if !visited.insert(pid) {
+            continue;
+        }
+        let Some(entry) = by_pid.get(&pid) else {
+            continue;
+        };
+        if same_identity(entry) {
+            candidates.push(pid);
+        }
+        if let Some(children) = by_parent.get(&pid) {
+            stack.extend(children.iter().copied());
+        }
+    }
+
+    if candidates.is_empty() || !candidates.contains(&selected_pid) {
+        candidates.push(selected_pid);
+    }
+    candidates.sort_unstable();
+    candidates.dedup();
+
+    MicGateCandidates {
+        pids: candidates,
+        root_pid,
+        strategy: "same_identity_in_selected_tree",
+    }
 }

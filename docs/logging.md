@@ -66,6 +66,17 @@ Interpretazione rapida:
 - sessione stabile: `underflow_samples`, `sync_gap_samples`, `sync_late_drop_samples` vicini a 0;
 - durante assestamento iniziale/variazioni di carico, possono crescere temporaneamente.
 
+## Diagnostica mic gate (auto)
+
+Per `mic_mode=auto`:
+
+- `component=per_app msg="mic_gate_candidates"`
+  - include dimensione set candidati e strategia di matching process tree.
+- `component=wasapi msg="mic_gate_state_changed"`
+  - include `reason` e `matched_pid` quando il gate cambia stato.
+
+Questi eventi sono emessi su transizioni stato (non in loop ad alta frequenza), quindi l’impatto prestazionale è trascurabile.
+
 ### Header e “session config”
 
 All’inizio di una sessione (quando viene determinato il path del WAV) vengono scritti:

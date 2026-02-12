@@ -1,12 +1,12 @@
 #[cfg(not(windows))]
-pub fn is_any_pid_active_on_default_capture_endpoint(_pids: &[u32]) -> Result<bool, String> {
-    Ok(false)
+pub fn find_active_pid_on_default_capture_endpoint(_pids: &[u32]) -> Result<Option<u32>, String> {
+    Ok(None)
 }
 
 #[cfg(windows)]
-pub fn is_any_pid_active_on_default_capture_endpoint(pids: &[u32]) -> Result<bool, String> {
+pub fn find_active_pid_on_default_capture_endpoint(pids: &[u32]) -> Result<Option<u32>, String> {
     if pids.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
 
     use windows::core::Interface;
@@ -60,9 +60,9 @@ pub fn is_any_pid_active_on_default_capture_endpoint(pids: &[u32]) -> Result<boo
             continue;
         }
         if pids.contains(&pid) {
-            return Ok(true);
+            return Ok(Some(pid));
         }
     }
 
-    Ok(false)
+    Ok(None)
 }

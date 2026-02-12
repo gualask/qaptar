@@ -85,7 +85,7 @@ Nota qualità (MVP):
 
 Nota implementativa (stato attuale):
 - Il path `with_mic` è event-driven con sync controller + auto-healing.
-- Il path `render_only` (`mic_mode=off`) è ancora a polling e verrà allineato in un passo successivo.
+- Il path `render_only` (`mic_mode=off`) è event-driven.
 - Dettagli: [recording_event_sync.md](./recording_event_sync.md)
 
 ### Transcription (nuova, “app separata”)
