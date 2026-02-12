@@ -8,6 +8,7 @@ use crate::shared::logging::LogLevel;
 use super::super::ui_log::append_and_emit_log;
 use super::callbacks::make_transcription_command_callbacks;
 use super::run_state_path;
+use super::supported_models::is_supported_transcription_model;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct TranscriptionStartArgs {
@@ -25,6 +26,16 @@ pub fn transcription_start(
     args: TranscriptionStartArgs,
 ) -> std::result::Result<String, String> {
     let wav_path = std::path::PathBuf::from(args.wav_path);
+    if !is_supported_transcription_model(&args.model_repo_id, args.model_revision.as_deref()) {
+        return Err(format!(
+            "unsupported transcription model: {}{}",
+            args.model_repo_id,
+            args.model_revision
+                .as_deref()
+                .map(|r| format!("@{r}"))
+                .unwrap_or_default()
+        ));
+    }
     let options = TranscriptionOptions {
         model: ModelRef {
             repo_id: args.model_repo_id,

@@ -1,6 +1,10 @@
-import type { TranscriptionRunListItem, TranscriptionRunStateSummary } from "@/shared/api";
+import type {
+  TranscriptionRunListItem,
+  TranscriptionRunStateSummary,
+  TranscriptionSupportedModel,
+} from "@/shared/api";
 
-import type { RunListItem, RunStateSummary } from "./transcriptionTypes";
+import type { RunListItem, RunStateSummary, SupportedTranscriptionModel } from "./transcriptionTypes";
 
 export function mapRunSummary(summary: TranscriptionRunStateSummary): RunStateSummary {
   return {
@@ -30,5 +34,15 @@ export function mapRunListItem(item: TranscriptionRunListItem): RunListItem {
     doneChunks: item.done_chunks,
     pendingChunks: item.pending_chunks,
     errorChunks: item.error_chunks,
+  };
+}
+
+export function mapSupportedModel(model: TranscriptionSupportedModel): SupportedTranscriptionModel {
+  return {
+    id: model.id,
+    label: model.label,
+    sublabel: model.sublabel,
+    repoId: model.model_repo_id,
+    revision: model.model_revision ?? "",
   };
 }

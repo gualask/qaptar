@@ -100,7 +100,7 @@ export function useAppModel() {
 
   const transcriptionSidebarData: TranscriptionSidebarData = useMemo(
     () => ({
-      wavPath: transcription.draft.wavPath,
+      supportedModels: transcription.supportedModels,
       modelRepoId: transcription.draft.modelRepoId,
       modelRevision: transcription.draft.modelRevision,
       language: transcription.draft.language,
@@ -108,7 +108,7 @@ export function useAppModel() {
       modelDownload: transcription.modelDownload,
     }),
     [
-      transcription.draft.wavPath,
+      transcription.supportedModels,
       transcription.draft.modelRepoId,
       transcription.draft.modelRevision,
       transcription.draft.language,
@@ -119,10 +119,10 @@ export function useAppModel() {
 
   const transcriptionSidebarActions: TranscriptionSidebarActions = useMemo(
     () => ({
-      onChooseWav: transcription.actions.chooseWav,
-      onClearWav: () => transcription.actions.setWavPath(null),
-      onChangeModelRepoId: transcription.actions.setModelRepoId,
-      onChangeModelRevision: transcription.actions.setModelRevision,
+      onSelectModel: (next) => {
+        transcription.actions.setModelRepoId(next.repoId);
+        transcription.actions.setModelRevision(next.revision);
+      },
       onChangeLanguage: transcription.actions.setLanguage,
       onChangeReturnTimestamps: transcription.actions.setReturnTimestamps,
     }),
@@ -170,6 +170,8 @@ export function useAppModel() {
     () => ({
       onStart: transcription.actions.start,
       onCancel: transcription.actions.cancel,
+      onChooseInputWav: transcription.actions.chooseWav,
+      onClearInputWav: () => transcription.actions.setWavPath(null),
       onStopRecording: recorderScreen.actions.onStop,
       onCopyRunStatePath: () => {
         const p = transcription.runStatePath;

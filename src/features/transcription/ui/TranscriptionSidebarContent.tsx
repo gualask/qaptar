@@ -1,18 +1,13 @@
-import { FileAudio } from "lucide-react";
+import { useMemo } from "react";
 
 import { cx } from "@/shared/cx";
-import { Button } from "@/shared/ui/Button";
 import { DropdownSelect } from "@/shared/ui/DropdownSelect";
 import { Section } from "@/shared/ui/Section";
-import {
-  BUILTIN_TRANSCRIPTION_MODELS,
-  builtinModelById,
-  builtinModelIdFromRepoId,
-} from "@/features/transcription/model/builtinModels";
 import type { ModelDownloadProgress } from "@/types";
+import type { SupportedTranscriptionModel } from "@/features/transcription/model/transcriptionTypes";
 
 export type TranscriptionSidebarData = {
-  wavPath: string | null;
+  supportedModels: SupportedTranscriptionModel[];
   modelRepoId: string;
   modelRevision: string;
   language: string;
@@ -21,10 +16,7 @@ export type TranscriptionSidebarData = {
 };
 
 export type TranscriptionSidebarActions = {
-  onChooseWav: () => void;
-  onClearWav: () => void;
-  onChangeModelRepoId: (next: string) => void;
-  onChangeModelRevision: (next: string) => void;
+  onSelectModel: (next: { repoId: string; revision: string }) => void;
   onChangeLanguage: (next: string) => void;
   onChangeReturnTimestamps: (next: boolean) => void;
 };
@@ -33,71 +25,67 @@ export function TranscriptionSidebarContent(props: {
   data: TranscriptionSidebarData;
   actions: TranscriptionSidebarActions;
 }) {
-  const selectedBuiltinId = builtinModelIdFromRepoId(props.data.modelRepoId);
-  const valueId = selectedBuiltinId ?? "__custom__";
-  const items = [
-    ...BUILTIN_TRANSCRIPTION_MODELS.map((m) => ({
-      id: m.id,
-      label: m.label,
-      sublabel: `${m.sublabel} — ${m.repoId}`,
-      searchText: `${m.label} ${m.repoId}`,
-    })),
-    ...(selectedBuiltinId
-      ? []
-      : [
-          {
-            id: "__custom__",
-            label: "Custom",
-            sublabel: props.data.modelRepoId.trim() || "(empty)",
-            disabled: true,
-          },
-        ]),
-  ];
+  const selectedModel = useMemo(
+    () =>
+      props.data.supportedModels.find(
+        (model) =>
+          model.repoId === props.data.modelRepoId.trim() &&
+          model.revision === props.data.modelRevision.trim(),
+      ) ?? null,
+    [props.data.modelRepoId, props.data.modelRevision, props.data.supportedModels],
+  );
+  const items = useMemo(
+    () =>
+      props.data.supportedModels.map((model) => ({
+        id: model.id,
+        label: model.label,
+        sublabel: `${model.sublabel} — ${model.repoId}`,
+        searchText: `${model.label} ${model.repoId}`,
+      })),
+    [props.data.supportedModels],
+  );
 
   return (
     <div className="space-y-5">
-      <Section title="Input">
-        <div className="space-y-2">
-          <Button type="button" size="sm" variant="secondary" onClick={props.actions.onChooseWav}>
-            <FileAudio className="h-4 w-4" />
-            Choose WAV…
-          </Button>
-
-          {props.data.wavPath ? (
-            <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
-              <div className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-600">
-                Selected
-              </div>
-              <div className="mt-1 text-xs text-slate-300 break-words">{props.data.wavPath}</div>
-              <button
-                type="button"
-                onClick={props.actions.onClearWav}
-                className="mt-2 text-xs font-semibold text-slate-500 hover:text-slate-200 transition-colors"
-              >
-                Clear
-              </button>
-            </div>
-          ) : (
-            <div className="text-xs text-slate-500">Pick a WAV file to start.</div>
-          )}
-        </div>
-      </Section>
-
       <Section title="Model">
         <div className="space-y-3">
+          {props.data.supportedModels.length === 0 ? (
+            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+              No supported transcription models were returned by the backend.
+            </div>
+          ) : null}
+
           <DropdownSelect
-            label="Model"
             placeholder="Select model…"
             items={items}
-            valueId={valueId}
+            valueId={selectedModel?.id ?? null}
+            disabled={props.data.supportedModels.length === 0}
             searchable={false}
             onChange={(nextId) => {
-              const m = builtinModelById(nextId);
-              if (!m) return;
-              props.actions.onChangeModelRepoId(m.repoId);
-              props.actions.onChangeModelRevision(m.revision ?? "");
+              const selected = props.data.supportedModels.find((model) => model.id === nextId);
+              if (!selected) return;
+              props.actions.onSelectModel({
+                repoId: selected.repoId,
+                revision: selected.revision,
+              });
             }}
           />
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
+            <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
+              Effective model
+            </div>
+            {selectedModel ? (
+              <div className="mt-1 text-xs text-slate-300 break-words">
+                {selectedModel.repoId}
+                {selectedModel.revision ? <span className="text-slate-500">@{selectedModel.revision}</span> : null}
+              </div>
+            ) : (
+              <div className="mt-1 text-xs text-slate-500">
+                No supported model selected.
+              </div>
+            )}
+          </div>
 
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">

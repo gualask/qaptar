@@ -47,6 +47,14 @@ export type RunListItem = {
   errorChunks: number;
 };
 
+export type SupportedTranscriptionModel = {
+  id: string;
+  label: string;
+  sublabel: string;
+  repoId: string;
+  revision: string;
+};
+
 export const DEFAULT_MODEL_REPO_ID = "onnx-community/whisper-tiny-ONNX";
 export const RUNS_LIMIT = 8;
 export const LIVE_CHUNKS_LIMIT = 200;

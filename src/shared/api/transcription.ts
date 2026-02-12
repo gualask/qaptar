@@ -86,6 +86,14 @@ export type TranscriptionRunListResponse = {
   skipped_corrupted: number;
 };
 
+export type TranscriptionSupportedModel = {
+  id: string;
+  label: string;
+  sublabel: string;
+  model_repo_id: string;
+  model_revision: string | null;
+};
+
 export function transcriptionListRuns(args: { query: string | null; limit: number | null }) {
   return invoke<TranscriptionRunListResponse>("transcription_list_runs", {
     args: { query: args.query, limit: args.limit },
@@ -126,6 +134,10 @@ export function transcriptionGetRunsDir() {
 
 export function transcriptionReleaseResources() {
   return invoke<void>("transcription_release_resources");
+}
+
+export function transcriptionListSupportedModels() {
+  return invoke<TranscriptionSupportedModel[]>("transcription_list_supported_models");
 }
 
 export const TRANSCRIPTION_EVENTS = {

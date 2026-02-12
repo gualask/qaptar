@@ -10,13 +10,17 @@ mod run_state_path;
 mod run_state_summary;
 mod run_store;
 mod start;
+mod supported_models;
 
 pub use cancel::transcription_cancel;
 pub use compute_path::transcription_compute_run_state_path;
 pub use get::transcription_get_state;
 pub use logs::{transcription_clear_logs, transcription_get_logs};
 pub use redo::transcription_redo_chunk;
-pub use resources::{transcription_get_runs_dir, transcription_release_resources};
+pub use resources::{
+    transcription_get_runs_dir, transcription_list_supported_models,
+    transcription_release_resources,
+};
 pub use resume::transcription_resume;
 pub use run_state_summary::transcription_get_run_state_summary;
 pub use run_store::transcription_clean_old_runs;

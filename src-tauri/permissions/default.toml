@@ -39,6 +39,7 @@ allow = [
   "transcription_get_runs_dir",
   "transcription_get_state",
   "transcription_list_runs",
+  "transcription_list_supported_models",
   "transcription_release_resources",
   "transcription_redo_chunk",
   "transcription_resume",

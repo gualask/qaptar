@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   TRANSCRIPTION_EVENTS,
   transcriptionClearLogs,
-  transcriptionComputeRunStatePath,
   transcriptionGetLogs,
+  transcriptionListSupportedModels,
   transcriptionGetState,
   transcriptionReleaseResources,
 } from "@/shared/api";
@@ -11,7 +11,7 @@ import { useBackendLogs } from "@/shared/hooks/useBackendLogs";
 import { useSafeInvoke } from "@/shared/hooks/useSafeInvoke";
 
 import {
-  startArgsFromDraft,
+  type SupportedTranscriptionModel,
   type TranscriptionDefaults,
   withFinalTxtExtension,
 } from "./transcriptionTypes";
@@ -21,6 +21,7 @@ import { useTranscriptionEvents } from "./useTranscriptionEvents";
 import { useTranscriptionFileActions } from "./useTranscriptionFileActions";
 import { useTranscriptionRunActions } from "./useTranscriptionRunActions";
 import { useTranscriptionRuns } from "./useTranscriptionRuns";
+import { mapSupportedModel } from "./transcriptionMapping";
 
 export type {
   ChunkUiStatus,
@@ -38,6 +39,7 @@ export function useTranscription(
   },
 ) {
   const safeInvoke = useSafeInvoke(appendUiError);
+  const [supportedModels, setSupportedModels] = useState<SupportedTranscriptionModel[]>([]);
   const logs = useBackendLogs(appendUiError, {
     eventName: TRANSCRIPTION_EVENTS.log,
     getLogs: transcriptionGetLogs,
@@ -78,11 +80,21 @@ export function useTranscription(
     if (nextState) setState(nextState);
   }, [safeInvoke, setState]);
 
-  const computeRunStatePathForDraft = useCallback(async () => {
-    const args = startArgsFromDraft(draft);
-    if (!args) return null;
-    return safeInvoke("transcription_compute_run_state_path", () => transcriptionComputeRunStatePath(args));
-  }, [draft, safeInvoke]);
+  const refreshSupportedModels = useCallback(async () => {
+    const models = await safeInvoke("transcription_list_supported_models", transcriptionListSupportedModels);
+    if (!models) return;
+    setSupportedModels(models.map(mapSupportedModel));
+  }, [safeInvoke]);
+
+  const setWavPathAndClearRunSelection = useCallback(
+    (nextWavPath: string | null) => {
+      setWavPath(nextWavPath);
+      syncRunStatePath(null);
+      setRunSummary(null);
+      setResumeRedoError(null);
+    },
+    [setResumeRedoError, setRunSummary, setWavPath, syncRunStatePath],
+  );
 
   useEffect(() => {
     void refreshState();
@@ -95,24 +107,31 @@ export function useTranscription(
     return () => clearTimeout(timeout);
   }, [refreshRuns]);
 
-  const syncRunStateFromDraft = useCallback(async () => {
-    const computedRunStatePath = await computeRunStatePathForDraft();
-    if (computedRunStatePath) {
-      syncRunStatePath(computedRunStatePath);
-      await refreshRunSummary(computedRunStatePath);
-    } else {
-      syncRunStatePath(null);
-      setRunSummary(null);
-    }
-  }, [computeRunStatePathForDraft, refreshRunSummary, setRunSummary, syncRunStatePath]);
+  useEffect(() => {
+    void refreshSupportedModels();
+  }, [refreshSupportedModels]);
 
   useEffect(() => {
-    void syncRunStateFromDraft();
-  }, [syncRunStateFromDraft]);
+    if (supportedModels.length === 0) return;
+
+    const normalizedRepoId = draft.modelRepoId.trim();
+    const normalizedRevision = draft.modelRevision.trim();
+    const isSupportedSelection = supportedModels.some(
+      (model) => model.repoId === normalizedRepoId && model.revision === normalizedRevision,
+    );
+    if (isSupportedSelection) return;
+
+    const fallback = supportedModels[0];
+    setModelRepoId(fallback.repoId);
+    setModelRevision(fallback.revision);
+  }, [draft.modelRepoId, draft.modelRevision, setModelRepoId, setModelRevision, supportedModels]);
 
   const isRunning = state?.type === "Running";
   const hasExistingRunValue = hasExistingRun(runSummary);
-  const canStart = canStartTranscription(isRunning, draft, hasExistingRunValue);
+  const hasSupportedSelectedModel = supportedModels.some(
+    (model) => model.repoId === draft.modelRepoId.trim() && model.revision === draft.modelRevision.trim(),
+  );
+  const canStart = canStartTranscription(isRunning, draft) && hasSupportedSelectedModel;
 
   const { start, cancel, resume, redoChunk } = useTranscriptionRunActions({
     safeInvoke,
@@ -129,7 +148,7 @@ export function useTranscription(
     safeInvoke,
     runStatePath,
     resumeRedoRunStatePath: resumeRedo.runStatePath,
-    setWavPath,
+    setWavPath: setWavPathAndClearRunSelection,
     syncRunStatePath,
   });
 
@@ -141,23 +160,31 @@ export function useTranscription(
     () => ({
       refreshState,
       refreshRuns,
+      refreshSupportedModels,
       refreshLogs: logs.loadLogs,
       clearLogs: logs.clearLogs,
       releaseResources,
     }),
-    [logs.clearLogs, logs.loadLogs, refreshRuns, refreshState, releaseResources],
+    [logs.clearLogs, logs.loadLogs, refreshRuns, refreshState, refreshSupportedModels, releaseResources],
   );
 
   const settingsActions = useMemo(
     () => ({
       chooseWav,
-      setWavPath,
+      setWavPath: setWavPathAndClearRunSelection,
       setModelRepoId,
       setModelRevision,
       setLanguage,
       setReturnTimestamps,
     }),
-    [chooseWav, setLanguage, setModelRepoId, setModelRevision, setReturnTimestamps, setWavPath],
+    [
+      chooseWav,
+      setLanguage,
+      setModelRepoId,
+      setModelRevision,
+      setReturnTimestamps,
+      setWavPathAndClearRunSelection,
+    ],
   );
 
   const runManagementActions = useMemo(
@@ -222,6 +249,7 @@ export function useTranscription(
     liveChunks,
     runsQuery,
     runs,
+    supportedModels,
     draft,
     isRunning,
     canStart,

@@ -91,7 +91,6 @@ export function hasExistingRun(summary: RunStateSummary | null): boolean {
 export function canStartTranscription(
   isRunning: boolean,
   draft: TranscriptionConfigDraft,
-  hasExisting: boolean,
 ): boolean {
-  return !isRunning && draft.wavPath != null && draft.modelRepoId.trim().length > 0 && !hasExisting;
+  return !isRunning && draft.wavPath != null && draft.modelRepoId.trim().length > 0;
 }

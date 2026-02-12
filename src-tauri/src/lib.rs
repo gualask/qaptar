@@ -23,8 +23,8 @@ use crate::interface::commands::transcription::{
     transcription_cancel, transcription_clean_old_runs, transcription_clear_logs,
     transcription_compute_run_state_path, transcription_delete_run, transcription_get_logs,
     transcription_get_run_state_summary, transcription_get_runs_dir, transcription_get_state,
-    transcription_list_runs, transcription_redo_chunk, transcription_release_resources,
-    transcription_resume, transcription_start,
+    transcription_list_runs, transcription_list_supported_models, transcription_redo_chunk,
+    transcription_release_resources, transcription_resume, transcription_start,
 };
 use crate::interface::commands::wav::wav_repair_in_place;
 use crate::interface::commands::windows::{
@@ -88,6 +88,7 @@ pub fn run() {
             transcription_redo_chunk,
             transcription_cancel,
             transcription_get_runs_dir,
+            transcription_list_supported_models,
             transcription_release_resources,
             wav_repair_in_place
         ])
@@ -98,6 +99,7 @@ pub fn run() {
                 let size = tauri::Size::Logical(tauri::LogicalSize::new(1100.0, 720.0));
                 let _ = window.set_min_size(Some(size));
                 let _ = window.set_size(size);
+                let _ = window.center();
             }
 
             crate::interface::ui::tray::build_tray(app.handle())?;

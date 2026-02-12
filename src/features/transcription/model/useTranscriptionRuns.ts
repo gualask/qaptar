@@ -73,9 +73,10 @@ export function useTranscriptionRuns(opts: Options) {
   const selectRun = useCallback(
     async (path: string) => {
       syncRunStatePath(path);
+      setResumeRedoError(null);
       await refreshRunSummary(path);
     },
-    [refreshRunSummary, syncRunStatePath],
+    [refreshRunSummary, setResumeRedoError, syncRunStatePath],
   );
 
   const deleteRun = useCallback(
@@ -84,10 +85,11 @@ export function useTranscriptionRuns(opts: Options) {
       if (runStatePath?.trim() === path.trim()) {
         syncRunStatePath(null);
         setRunSummary(null);
+        setResumeRedoError(null);
       }
       await refreshRuns();
     },
-    [refreshRuns, runStatePath, safeInvoke, syncRunStatePath],
+    [refreshRuns, runStatePath, safeInvoke, setResumeRedoError, syncRunStatePath],
   );
 
   const cleanOldRuns = useCallback(async () => {
