@@ -75,12 +75,18 @@ Regola: niente logica di dominio qui; solo parsing, chiamate ai servizi, emissio
 
 1. UI/commands seleziona un target (PID/finestra) e un profilo audio.
 2. Pipeline Windows cattura render loopback e microfono (WASAPI).
-3. Mic gating (`auto`) decide se includere il microfono in base a sessioni attive.
-4. Mixdown in f32 con headroom conservativo, conversione/resampling verso il profilo.
-5. Scrittura WAV streaming e finalize dell’header a fine registrazione.
+3. Path con microfono (`mic_mode=on|auto`): capture **event-driven** (`AUDCLNT_STREAMFLAGS_EVENTCALLBACK`) con allineamento timestamp-based tra render e mic.
+4. Mic gating (`auto`) decide se includere il microfono in base a sessioni attive.
+5. Mixdown in f32 con headroom conservativo, conversione/resampling verso il profilo.
+6. Scrittura WAV streaming e finalize dell’header a fine registrazione.
 
 Nota qualità (MVP):
 - Per output PCM16, qaptar applica un soft limiter conservativo prima della quantizzazione e usa TPDF dither durante la conversione float→PCM16.
+
+Nota implementativa (stato attuale):
+- Il path `with_mic` è event-driven con sync controller + auto-healing.
+- Il path `render_only` (`mic_mode=off`) è ancora a polling e verrà allineato in un passo successivo.
+- Dettagli: [recording_event_sync.md](./recording_event_sync.md)
 
 ### Transcription (nuova, “app separata”)
 

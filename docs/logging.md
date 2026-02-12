@@ -43,6 +43,29 @@ Campi tipici:
 - `msg`: evento/messaggio.
 - Fields addizionali (variabili): `pid`, `timeout_ms`, `render_device_id`, `error`, ecc.
 
+## Diagnostica sync/mix (event-driven)
+
+Nel path recording con microfono (`with_mic`) sono presenti eventi specifici per la diagnosi della sincronizzazione mic/render:
+
+- `component=wasapi msg="mic_sync_offset_established"`
+  - offset iniziale tra timeline mic e render (in samples).
+- `component=wasapi msg="mic_sync_autotune"`
+  - segnala quando l’auto-healing ritocca i parametri (tolleranza jitter / offset correction).
+- `component=wasapi msg="mic_mix_diagnostics"`
+  - KPI aggregati a finestra (tipicamente 2s), tra cui:
+    - `underflow_samples`
+    - `concealed_samples`
+    - `sync_late_drop_samples`
+    - `sync_gap_samples`
+    - `sync_jitter_absorbed_samples`
+    - `sync_jitter_tolerance_samples`
+    - `sync_target_queue_samples`
+    - `sync_offset_samples`
+
+Interpretazione rapida:
+- sessione stabile: `underflow_samples`, `sync_gap_samples`, `sync_late_drop_samples` vicini a 0;
+- durante assestamento iniziale/variazioni di carico, possono crescere temporaneamente.
+
 ### Header e “session config”
 
 All’inizio di una sessione (quando viene determinato il path del WAV) vengono scritti:

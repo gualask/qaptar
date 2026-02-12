@@ -103,7 +103,8 @@ fn record_process_loopback_to_wav_impl(
             "initialize_process_client_with_render_mix_format",
             &[],
         );
-        wasapi::initialize_shared_client(&client, mix.ptr, true)?;
+        let use_event_callback = mic_mode != MicMode::Off;
+        wasapi::initialize_shared_client(&client, mix.ptr, true, use_event_callback)?;
         fmt
     };
 

@@ -42,7 +42,9 @@ pub fn record_shared_loopback_client_to_wav(
     controls: &RecordingControls,
     render_loopback: bool,
 ) -> Result<(), String> {
-    let render_mix = mix_format::get_and_prepare_mix_format(client, render_loopback)?;
+    let use_event_callback = mic_mode != MicMode::Off;
+    let render_mix =
+        mix_format::get_and_prepare_mix_format(client, render_loopback, use_event_callback)?;
     let render_fmt = unsafe { parse_waveformatex_to_capture_format(render_mix.ptr)? };
     record_initialized_shared_client_to_wav(
         client,

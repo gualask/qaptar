@@ -22,19 +22,22 @@ impl SampleQueue {
         self.buf.len().saturating_sub(self.read)
     }
 
-    pub fn push_slice(&mut self, samples: &[f32]) {
+    pub fn push_slice(&mut self, samples: &[f32]) -> usize {
         if samples.is_empty() {
-            return;
+            return 0;
         }
 
         self.buf.extend_from_slice(samples);
         self.compact_if_needed();
 
+        let mut dropped = 0usize;
         if self.max_len > 0 && self.available() > self.max_len {
             let to_drop = self.available() - self.max_len;
             self.read = self.read.saturating_add(to_drop);
             self.compact_if_needed();
+            dropped = to_drop;
         }
+        dropped
     }
 
     pub fn pop_prefix_into(&mut self, out: &mut [f32]) -> usize {
