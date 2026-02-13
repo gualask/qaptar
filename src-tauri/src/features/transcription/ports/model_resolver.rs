@@ -5,6 +5,11 @@ use serde::Serialize;
 use crate::features::transcription::domain::ModelRef;
 use crate::shared::error::AppResult;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResolvedModelKind {
+    Whisper,
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedWhisperModel {
     pub repo_id: String,
@@ -17,6 +22,31 @@ pub struct ResolvedWhisperModel {
     pub tokenizer_config_json_path: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone)]
+pub enum ResolvedModel {
+    Whisper(ResolvedWhisperModel),
+}
+
+impl ResolvedModel {
+    pub fn kind(&self) -> ResolvedModelKind {
+        match self {
+            Self::Whisper(_) => ResolvedModelKind::Whisper,
+        }
+    }
+
+    pub fn repo_id(&self) -> &str {
+        match self {
+            Self::Whisper(model) => &model.repo_id,
+        }
+    }
+
+    pub fn revision(&self) -> &str {
+        match self {
+            Self::Whisper(model) => &model.revision,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ModelDownloadProgress {
     pub filename: String,
@@ -27,9 +57,9 @@ pub struct ModelDownloadProgress {
 }
 
 pub trait ModelResolverPort: Send + Sync {
-    fn resolve_whisper_model(
+    fn resolve_model(
         &self,
         model: &ModelRef,
         on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
-    ) -> AppResult<ResolvedWhisperModel>;
+    ) -> AppResult<ResolvedModel>;
 }

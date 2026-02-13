@@ -379,7 +379,7 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
     )?;
     ensure_model_not_overridden(&base_options, &resume_options)?;
 
-    let resolved_model = args.model_resolver.resolve_whisper_model(
+    let resolved_model = args.model_resolver.resolve_model(
         &base_options.model,
         args.on_model_download.map(|cb| {
             cb.as_ref()
@@ -394,7 +394,8 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
             LogLevel::Info,
             format!(
                 "Model ready: {}@{}",
-                resolved_model.repo_id, resolved_model.revision
+                resolved_model.repo_id(),
+                resolved_model.revision()
             ),
             None,
         );

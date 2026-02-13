@@ -35,6 +35,8 @@
 ## Commit & Pull Request Guidelines
 - This workspace snapshot does not include `.git`; use **Conventional Commits** (e.g. `feat:`, `fix:`, `refactor:`).
 - PRs: describe user-facing behavior changes, include Windows-specific notes (WSL/cross-build caveats), and attach screenshots for UI changes.
+- Agent rule: do not create commits under any circumstance.
+- Agent rule: use `git` in read-only mode only (`git status`, `git log`, `git diff`, `git show`, `git blame`).
 
 ## Configuration Tips
 - Settings persist to Tauri `app_config_dir` as `config.json` (output dir, profile, capture target, mic mode).

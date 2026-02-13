@@ -8,8 +8,11 @@ pub use run_state::{
     TranscriptionRunState, TranscriptionRunWavRef,
 };
 pub use supported_models::{
-    SupportedWhisperModelDef, is_supported_whisper_model, is_supported_whisper_repo_id,
-    supported_whisper_models,
+    is_supported_transcription_model, is_supported_transcription_repo_id,
+    is_supported_whisper_model, is_supported_whisper_repo_id, lookup_supported_transcription_model,
+    lookup_supported_transcription_model_by_repo_id, supported_transcription_models,
+    supported_whisper_models, SupportedTranscriptionModelDef, SupportedWhisperModelDef,
+    TranscriptionModelKind,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

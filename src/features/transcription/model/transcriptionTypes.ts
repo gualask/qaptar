@@ -51,6 +51,7 @@ export type SupportedTranscriptionModel = {
   id: string;
   label: string;
   sublabel: string;
+  kind: string;
   repoId: string;
   revision: string;
 };

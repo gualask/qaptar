@@ -1,6 +1,6 @@
 use crate::features::transcription::domain::ModelRef;
 use crate::features::transcription::ports::{
-    ModelDownloadProgress, ModelResolverPort, ResolvedWhisperModel, TranscriptionEnginePort,
+    ModelDownloadProgress, ModelResolverPort, ResolvedModel, TranscriptionEnginePort,
     TranscriptionEngineRequest, TranscriptionEngineResponse,
 };
 use crate::shared::error::{AppError, AppResult};
@@ -31,11 +31,11 @@ impl UnsupportedModelResolver {
 }
 
 impl ModelResolverPort for UnsupportedModelResolver {
-    fn resolve_whisper_model(
+    fn resolve_model(
         &self,
         _model: &ModelRef,
         _on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
-    ) -> AppResult<ResolvedWhisperModel> {
+    ) -> AppResult<ResolvedModel> {
         Err(AppError::infrastructure(
             "transcription model resolver",
             self.message.clone(),

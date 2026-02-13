@@ -4,7 +4,10 @@ mod model_resolver;
 pub use engine::{
     TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
 };
-pub use model_resolver::{ModelDownloadProgress, ModelResolverPort, ResolvedWhisperModel};
+pub use model_resolver::{
+    ModelDownloadProgress, ModelResolverPort, ResolvedModel, ResolvedModelKind,
+    ResolvedWhisperModel,
+};
 
 use std::sync::Arc;
 

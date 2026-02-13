@@ -1,4 +1,6 @@
-use crate::features::transcription::domain::is_supported_whisper_repo_id;
+use crate::features::transcription::domain::{
+    lookup_supported_transcription_model_by_repo_id, TranscriptionModelKind,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct WhisperModelProfile {
@@ -21,5 +23,6 @@ const DEFAULT_WHISPER_PROFILE: WhisperModelProfile = WhisperModelProfile {
 };
 
 pub fn lookup_whisper_model_profile(repo_id: &str) -> Option<WhisperModelProfile> {
-    is_supported_whisper_repo_id(repo_id).then_some(DEFAULT_WHISPER_PROFILE)
+    let model = lookup_supported_transcription_model_by_repo_id(repo_id)?;
+    (model.kind == TranscriptionModelKind::Whisper).then_some(DEFAULT_WHISPER_PROFILE)
 }

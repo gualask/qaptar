@@ -11,14 +11,14 @@ use tokenizers::Tokenizer;
 
 use crate::features::transcription::domain::Transcript;
 use crate::features::transcription::ports::{
-    ResolvedWhisperModel, TranscriptionEnginePort, TranscriptionEngineRequest,
+    ResolvedModel, ResolvedWhisperModel, TranscriptionEnginePort, TranscriptionEngineRequest,
     TranscriptionEngineResponse,
 };
 use crate::shared::error::{AppError, AppResult};
 
 use super::whisper::config::{WhisperConfig, WhisperTask};
 use super::whisper::feature_extractor::WhisperFeatureExtractor;
-use super::whisper::model_profile::{WhisperModelProfile, lookup_whisper_model_profile};
+use super::whisper::model_profile::{lookup_whisper_model_profile, WhisperModelProfile};
 use super::whisper::timestamps::parse_segments_from_tokens;
 
 pub struct OrtWhisperEngine {
@@ -71,11 +71,14 @@ impl TranscriptionEnginePort for OrtWhisperEngine {
         &self,
         req: TranscriptionEngineRequest<'_>,
     ) -> AppResult<TranscriptionEngineResponse> {
-        let key = format!("{}@{}", req.model.repo_id, req.model.revision);
+        let model = match req.model {
+            ResolvedModel::Whisper(model) => model,
+        };
+        let key = format!("{}@{}", model.repo_id, model.revision);
 
         // Load/cache model artifacts.
         if !self.models.lock().unwrap().contains_key(&key) {
-            let loaded = load_model(req.model)?;
+            let loaded = load_model(model)?;
             self.models.lock().unwrap().insert(key.clone(), loaded);
         }
 
@@ -131,8 +134,7 @@ impl TranscriptionEnginePort for OrtWhisperEngine {
         let decode = {
             let decoder = &mut model.decoder;
             let decoder_with_past = model.decoder_with_past.as_mut();
-            let warned_optional_unknown_inputs =
-                &mut model.kv_cache_warned_optional_unknown_inputs;
+            let warned_optional_unknown_inputs = &mut model.kv_cache_warned_optional_unknown_inputs;
             greedy_decode(
                 decoder,
                 decoder_with_past,
@@ -495,8 +497,11 @@ fn greedy_decode_with_past(
             optional: matches!(input.dtype(), ValueType::Optional(_)),
         })
         .collect();
-    let optional_unknown_inputs =
-        validate_decoder_with_past_signature(model_repo_id, kv_cache_profile, &with_past_input_meta)?;
+    let optional_unknown_inputs = validate_decoder_with_past_signature(
+        model_repo_id,
+        kv_cache_profile,
+        &with_past_input_meta,
+    )?;
     if !optional_unknown_inputs.is_empty() && !*warned_optional_unknown_inputs {
         let message = format!(
             "decoder_with_past optional inputs ignored for model `{}`: {}",

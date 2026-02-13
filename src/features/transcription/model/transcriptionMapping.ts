@@ -42,6 +42,7 @@ export function mapSupportedModel(model: TranscriptionSupportedModel): Supported
     id: model.id,
     label: model.label,
     sublabel: model.sublabel,
+    kind: model.model_kind,
     repoId: model.model_repo_id,
     revision: model.model_revision ?? "",
   };

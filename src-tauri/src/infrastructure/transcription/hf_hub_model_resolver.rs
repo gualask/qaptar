@@ -6,7 +6,7 @@ use hf_hub::{Cache, Repo, RepoType};
 
 use crate::features::transcription::domain::ModelRef;
 use crate::features::transcription::ports::{
-    ModelDownloadProgress, ModelResolverPort, ResolvedWhisperModel,
+    ModelDownloadProgress, ModelResolverPort, ResolvedModel, ResolvedWhisperModel,
 };
 use crate::shared::error::{AppError, AppResult};
 
@@ -33,26 +33,27 @@ impl HfHubModelResolver {
 }
 
 impl ModelResolverPort for HfHubModelResolver {
-    fn resolve_whisper_model(
+    fn resolve_model(
         &self,
         model: &ModelRef,
         on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
-    ) -> AppResult<ResolvedWhisperModel> {
+    ) -> AppResult<ResolvedModel> {
         let revision = model.revision.clone().unwrap_or_else(|| "main".to_string());
 
         let repo = Repo::with_revision(model.repo_id.clone(), RepoType::Model, revision.clone());
         let cache_repo = self.cache.repo(repo.clone());
         let api_repo = self.api.repo(repo);
         let required = |filename: &str| {
-            get_or_download_artifact(&cache_repo, &api_repo, filename, true, on_progress)
-                .and_then(|path| {
+            get_or_download_artifact(&cache_repo, &api_repo, filename, true, on_progress).and_then(
+                |path| {
                     path.ok_or_else(|| {
                         AppError::infrastructure(
                             "hf-hub download",
                             format!("missing required artifact `{filename}`"),
                         )
                     })
-                })
+                },
+            )
         };
         let optional = |filename: &str| {
             get_or_download_artifact(&cache_repo, &api_repo, filename, false, on_progress)
@@ -67,7 +68,7 @@ impl ModelResolverPort for HfHubModelResolver {
         let tokenizer_json_path = required(TOKENIZER_JSON)?;
         let tokenizer_config_json_path = optional(TOKENIZER_CONFIG_JSON);
 
-        Ok(ResolvedWhisperModel {
+        Ok(ResolvedModel::Whisper(ResolvedWhisperModel {
             repo_id: model.repo_id.clone(),
             revision,
             encoder_model_path,
@@ -76,7 +77,7 @@ impl ModelResolverPort for HfHubModelResolver {
             config_json_path,
             tokenizer_json_path,
             tokenizer_config_json_path,
-        })
+        }))
     }
 }
 

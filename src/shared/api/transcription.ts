@@ -90,6 +90,7 @@ export type TranscriptionSupportedModel = {
   id: string;
   label: string;
   sublabel: string;
+  model_kind: string;
   model_repo_id: string;
   model_revision: string | null;
 };
