@@ -21,6 +21,9 @@ use super::TranscriptionService;
 const SAMPLE_RATE_HZ: u32 = 16_000;
 const CHUNK_LEN_S: f32 = 30.0;
 const OVERLAP_S: f32 = 3.0;
+const KV_CACHE_UI_WARNING: &str =
+    "KV cache issue detected: using fallback decode. Enable log mode to see detailed diagnostics.";
+const TRANSCRIPTION_DEBUG_COMPONENT: &str = "transcription";
 
 pub(super) struct WorkerCallbacks {
     pub on_started: Option<OnTranscriptionStarted>,
@@ -398,6 +401,7 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
     }
 
     let total_chunks = u32::try_from(args.run_state.chunks.len()).unwrap_or(u32::MAX);
+    let mut kv_cache_warning_emitted = false;
 
     for i in 0..args.run_state.chunks.len() {
         if args.stop.load(Ordering::Relaxed) {
@@ -464,6 +468,11 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
             chunk.options_used = effective_options.clone();
             match resp {
                 Ok(resp) => {
+                    emit_engine_warnings(
+                        args.on_log,
+                        &resp.warnings,
+                        &mut kv_cache_warning_emitted,
+                    );
                     chunk.status = ChunkStatus::Done;
                     chunk.result = Some(resp.transcript.clone().into());
                     chunk.error = None;
@@ -534,6 +543,44 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
     )?;
 
     merge_run_state_to_transcript(args.run_state)
+}
+
+fn emit_engine_warnings(
+    on_log: Option<&OnTranscriptionLog>,
+    warnings: &[String],
+    kv_cache_warning_emitted: &mut bool,
+) {
+    if warnings.is_empty() {
+        return;
+    }
+    let debug_enabled = crate::shared::diagnostic::debug_log::is_enabled();
+
+    for warning in warnings {
+        if is_kv_cache_warning(warning) {
+            if debug_enabled {
+                crate::shared::diagnostic::debug_log::event(
+                    "warn",
+                    TRANSCRIPTION_DEBUG_COMPONENT,
+                    warning,
+                    &[],
+                );
+            }
+            if !*kv_cache_warning_emitted {
+                if let Some(cb) = on_log {
+                    cb(LogLevel::Warn, KV_CACHE_UI_WARNING.to_string(), None);
+                }
+                *kv_cache_warning_emitted = true;
+            }
+            continue;
+        }
+        if let Some(cb) = on_log {
+            cb(LogLevel::Warn, warning.clone(), None);
+        }
+    }
+}
+
+fn is_kv_cache_warning(message: &str) -> bool {
+    message.contains("decoder_with_past") || message.contains("KV-cache")
 }
 
 fn ensure_model_not_overridden(

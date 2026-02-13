@@ -6,11 +6,9 @@ import {
   FileText,
   Folder,
   Play,
-  RefreshCw,
   RotateCcw,
   Settings2,
   Square,
-  Trash2,
 } from "lucide-react";
 
 import { cx } from "@/shared/cx";
@@ -18,6 +16,7 @@ import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { LogsPanel } from "@/shared/ui/LogsPanel";
 import { Panel } from "@/shared/ui/Panel";
+import type { RunListItem } from "@/features/transcription/model/transcriptionTypes";
 import type {
   LogEntry,
   RecordingState,
@@ -25,6 +24,8 @@ import type {
   TranscriptionProgress,
   TranscriptionState,
 } from "@/types";
+import { LivePreviewPanel } from "./LivePreviewPanel";
+import { RecentRunsPanel } from "./RecentRunsPanel";
 
 function statusLabel(state: TranscriptionState | null) {
   if (!state) return { label: "Loading…", color: "text-slate-400" };
@@ -67,19 +68,7 @@ export type TranscriptionMainData = {
     chunks: { index: number; status: "pending" | "done" | "error"; error: string | null }[];
   } | null;
   runsQuery: string;
-  runs: {
-    runStatePath: string;
-    wavPath: string;
-    fileModifiedUnixMs: number;
-    modelRepoId: string | null;
-    modelRevision: string | null;
-    language: string | null;
-    returnTimestamps: boolean;
-    totalChunks: number;
-    doneChunks: number;
-    pendingChunks: number;
-    errorChunks: number;
-  }[];
+  runs: RunListItem[];
   resumeRedo: {
     runStatePath: string;
     startFromChunk: string;
@@ -117,25 +106,6 @@ type ConfirmState =
   | { kind: "clean-old-runs" }
   | { kind: "delete-run"; runStatePath: string; wavPath: string };
 
-function basename(p: string) {
-  const s = p.replace(/\\/g, "/");
-  const parts = s.split("/");
-  return parts[parts.length - 1] || p;
-}
-
-function chunkPreview(text: string) {
-  const t = (text ?? "").trim();
-  if (!t) return "(empty)";
-  const oneLine = t.replace(/\s+/g, " ");
-  return oneLine.length > 240 ? `${oneLine.slice(0, 240)}…` : oneLine;
-}
-
-function formatModifiedTime(unixMs: number) {
-  const date = new Date(unixMs);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString();
-}
-
 function currentRunInputPath(state: TranscriptionState | null): string | null {
   if (!state) return null;
   switch (state.type) {
@@ -164,6 +134,11 @@ export function TranscriptionMain(props: {
   const isRunning = props.data.state?.type === "Running";
   const cancelRequested = props.data.state?.type === "Running" && props.data.state.cancel_requested;
   const hasSelectedRun = props.data.resumeRedo.runStatePath.trim().length > 0;
+  const isPreparingFirstChunk =
+    isRunning &&
+    !cancelRequested &&
+    (progress?.done_chunks ?? 0) === 0 &&
+    props.data.liveChunks.length === 0;
 
   const recordingBusy =
     props.data.recordingState?.type === "Recording" || props.data.recordingState?.type === "Starting";
@@ -173,13 +148,16 @@ export function TranscriptionMain(props: {
 
   const headerHint = useMemo(() => {
     if (isRunning) {
+      if (isPreparingFirstChunk) {
+        return "Preparing model and first chunk... this can take up to about a minute on first run.";
+      }
       return "Transcription is running. Monitor progress, live preview, and logs below.";
     }
     if (props.data.canStart) {
       return "Ready. Press Start to transcribe the selected WAV.";
     }
     return "Choose an input WAV below to start a new run.";
-  }, [isRunning, props.data.canStart]);
+  }, [isPreparingFirstChunk, isRunning, props.data.canStart]);
 
   const closeConfirmDialog = () => setConfirmState({ kind: "none" });
 
@@ -306,32 +284,7 @@ export function TranscriptionMain(props: {
             </div>
           ) : null}
 
-          {props.data.liveChunks.length > 0 ? (
-            <div className="rounded-2xl border border-slate-800 bg-slate-950/40 p-4 mb-5">
-              <div className="flex items-center justify-between gap-3 mb-2">
-                <div className="text-sm font-semibold text-slate-200">Live preview</div>
-                <div className="text-xs text-slate-500">
-                  {props.data.liveChunks.length} chunk{props.data.liveChunks.length === 1 ? "" : "s"}
-                </div>
-              </div>
-              <Panel variant="deep" className="p-3">
-                <div className="max-h-56 overflow-y-auto space-y-2 text-xs">
-                  {props.data.liveChunks.map((c) => (
-                    <div key={c.chunk_index} className="rounded-xl border border-slate-800 bg-slate-950/40 p-2">
-                      <div className="font-mono text-[10px] text-slate-500">
-                        chunk {c.chunk_index} • {String(c.status).toUpperCase()}
-                      </div>
-                      {String(c.status) === "error" ? (
-                        <div className="mt-1 text-rose-200/80 break-words">{c.error ?? "(error)"}</div>
-                      ) : (
-                        <div className="mt-1 text-slate-200 break-words">{chunkPreview(c.text)}</div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </Panel>
-            </div>
-          ) : null}
+          <LivePreviewPanel chunks={props.data.liveChunks} />
 
           {props.data.state?.type === "Completed" ? (
             <div className="rounded-2xl border border-slate-800 bg-slate-950/40 p-4 mb-5">
@@ -401,131 +354,23 @@ export function TranscriptionMain(props: {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-slate-800 bg-slate-950/40 p-4">
-                <div className="flex items-center justify-between gap-3 mb-3">
-                  <div className="text-sm font-semibold text-slate-200">Recent runs</div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={props.actions.onRefreshRuns}
-                      title="Refresh runs"
-                    >
-                      <RefreshCw className="h-4 w-4" />
-                      Refresh
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setConfirmState({ kind: "clean-old-runs" })}
-                      disabled={isRunning}
-                      title="Delete old runs and keep the 8 most recent"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      Clean old
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <input
-                    value={props.data.runsQuery}
-                    onChange={(e) => props.actions.onChangeRunsQuery(e.currentTarget.value)}
-                    placeholder="Search by WAV path or model…"
-                    className={cx(
-                      "block w-full pl-4 pr-4 py-2 rounded-xl text-sm",
-                      "bg-slate-900/40 border border-slate-800 text-white placeholder:text-slate-600",
-                      "focus:ring-2 focus:ring-emerald-400/70 focus:border-transparent transition-all outline-none",
-                    )}
-                  />
-
-                  {props.data.runs.length === 0 ? (
-                    <div className="text-xs text-slate-500">
-                      {props.data.runsQuery.trim()
-                        ? "No runs match this search. Try a different query or clear the filter."
-                        : "No runs found. Start a transcription from an input WAV."}
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {props.data.runs.slice(0, 8).map((r) => {
-                        const isActive = props.data.runStatePath?.trim() === r.runStatePath.trim();
-                        const label = basename(r.wavPath);
-                        const progressLabel = `${r.doneChunks}/${r.totalChunks}`;
-                        const color =
-                          r.errorChunks > 0
-                            ? "text-rose-200 bg-rose-500/10 border-rose-500/20"
-                            : r.pendingChunks > 0
-                              ? "text-amber-200 bg-amber-500/10 border-amber-500/20"
-                              : "text-emerald-200 bg-emerald-500/10 border-emerald-500/20";
-                        const meta: string[] = [];
-                        if (r.language) meta.push(`Language: ${r.language}`);
-                        if (r.returnTimestamps) meta.push("Timestamps: on");
-                        if (r.modelRepoId) meta.push(`Model: ${basename(r.modelRepoId)}`);
-
-                        return (
-                          <div
-                            key={r.runStatePath}
-                            className={cx(
-                              "rounded-xl border border-slate-800 bg-slate-950/30 px-3 py-2 flex items-center justify-between gap-3",
-                              isActive && "ring-1 ring-emerald-500/40",
-                            )}
-                          >
-                            <div className="min-w-0">
-                              <div className="text-sm font-semibold text-slate-200 truncate">{label}</div>
-                              <div className="text-xs text-slate-600 truncate">{r.wavPath}</div>
-                              <div className="mt-1 text-[10px] text-slate-600 truncate">
-                                Updated: {formatModifiedTime(r.fileModifiedUnixMs)}
-                              </div>
-                              {meta.length > 0 ? (
-                                <div className="mt-1 text-[10px] text-slate-600 truncate">{meta.join(" · ")}</div>
-                              ) : null}
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className={cx("text-[10px] font-mono tabular-nums px-2 py-1 rounded-lg border", color)}>
-                                {progressLabel}
-                              </div>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant={isActive ? "secondary" : "ghost"}
-                                onClick={() => props.actions.onSelectRun(r.runStatePath)}
-                                disabled={isRunning}
-                                title={isActive ? "Run selected" : "Select run"}
-                              >
-                                <Folder className="h-4 w-4" />
-                                {isActive ? "Selected" : "Select"}
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() =>
-                                  setConfirmState({
-                                    kind: "delete-run",
-                                    runStatePath: r.runStatePath,
-                                    wavPath: r.wavPath,
-                                  })
-                                }
-                                disabled={isRunning}
-                                title="Delete run"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                                Delete
-                              </Button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                      {props.data.runs.length > 8 ? (
-                        <div className="text-[10px] text-slate-600">Showing first 8 runs.</div>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
-              </div>
+              <RecentRunsPanel
+                runsQuery={props.data.runsQuery}
+                runs={props.data.runs}
+                selectedRunStatePath={props.data.runStatePath}
+                isRunning={isRunning}
+                onChangeRunsQuery={props.actions.onChangeRunsQuery}
+                onRefreshRuns={props.actions.onRefreshRuns}
+                onRequestCleanOldRuns={() => setConfirmState({ kind: "clean-old-runs" })}
+                onSelectRun={props.actions.onSelectRun}
+                onRequestDeleteRun={(runStatePath, wavPath) =>
+                  setConfirmState({
+                    kind: "delete-run",
+                    runStatePath,
+                    wavPath,
+                  })
+                }
+              />
 
               <div className="rounded-2xl border border-slate-800 bg-slate-950/40 p-4">
                 <div className="text-sm font-semibold text-slate-200 mb-3">Run recovery</div>

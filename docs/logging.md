@@ -94,6 +94,24 @@ Quando il DebugLog è attivo, ogni entry “importante” inviata alla UI viene 
 
 Questo mantiene la GUI pulita, ma consente di ricostruire una timeline completa nel `.log`.
 
+## Regola di inoltro (direzione unica)
+
+Per evitare ambiguità, la regola è intenzionalmente **one-way**:
+
+- un messaggio UI (`append_and_emit_log`) viene mostrato in GUI e, se debug è ON, viene anche scritto nel file `.log`;
+- un evento scritto direttamente con `debug_log::event(...)` è **debug-only** e non viene aggiunto alla console UI.
+
+In pratica: il file debug può contenere più dettaglio della UI, ma non il contrario.
+
+### Caso trascrizione: warning KV cache
+
+Durante la trascrizione, i warning tecnici della KV cache seguono questa policy:
+
+- in UI: un warning sintetico una sola volta per job;
+- in debug log (se ON): dettagli tecnici completi (fallback, motivo, eventuali input opzionali ignorati).
+
+Obiettivo: UI leggibile per l’utente, dettaglio completo disponibile nel `.log` per diagnosi.
+
 ## Crash log (panic hook)
 
 Separatamente dal DebugLog, qaptar installa un panic hook per scrivere un **crash report** (solo in caso di panic Rust).

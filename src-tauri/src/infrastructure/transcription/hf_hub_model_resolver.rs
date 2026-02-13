@@ -10,6 +10,13 @@ use crate::features::transcription::ports::{
 };
 use crate::shared::error::{AppError, AppResult};
 
+const ENCODER_ONNX: &str = "onnx/encoder_model.onnx";
+const DECODER_ONNX: &str = "onnx/decoder_model.onnx";
+const DECODER_WITH_PAST_ONNX: &str = "onnx/decoder_with_past_model.onnx";
+const CONFIG_JSON: &str = "config.json";
+const TOKENIZER_JSON: &str = "tokenizer.json";
+const TOKENIZER_CONFIG_JSON: &str = "tokenizer_config.json";
+
 pub struct HfHubModelResolver {
     api: hf_hub::api::sync::Api,
     cache: Cache,
@@ -36,32 +43,36 @@ impl ModelResolverPort for HfHubModelResolver {
         let repo = Repo::with_revision(model.repo_id.clone(), RepoType::Model, revision.clone());
         let cache_repo = self.cache.repo(repo.clone());
         let api_repo = self.api.repo(repo);
-
-        let encoder_model_path = get_or_download(
-            &cache_repo,
-            &api_repo,
-            "onnx/encoder_model.onnx",
-            on_progress,
-        )?;
-        let decoder_model_path = get_or_download(
-            &cache_repo,
-            &api_repo,
-            "onnx/decoder_model.onnx",
-            on_progress,
-        )?;
-        let config_json_path = get_or_download(&cache_repo, &api_repo, "config.json", on_progress)?;
-        let tokenizer_json_path =
-            get_or_download(&cache_repo, &api_repo, "tokenizer.json", on_progress)?;
-        let tokenizer_config_json_path = match cache_repo.get("tokenizer_config.json") {
-            Some(p) => Some(p),
-            None => api_repo.download("tokenizer_config.json").ok(),
+        let required = |filename: &str| {
+            get_or_download_artifact(&cache_repo, &api_repo, filename, true, on_progress)
+                .and_then(|path| {
+                    path.ok_or_else(|| {
+                        AppError::infrastructure(
+                            "hf-hub download",
+                            format!("missing required artifact `{filename}`"),
+                        )
+                    })
+                })
         };
+        let optional = |filename: &str| {
+            get_or_download_artifact(&cache_repo, &api_repo, filename, false, on_progress)
+                .ok()
+                .flatten()
+        };
+
+        let encoder_model_path = required(ENCODER_ONNX)?;
+        let decoder_model_path = required(DECODER_ONNX)?;
+        let decoder_with_past_model_path = optional(DECODER_WITH_PAST_ONNX);
+        let config_json_path = required(CONFIG_JSON)?;
+        let tokenizer_json_path = required(TOKENIZER_JSON)?;
+        let tokenizer_config_json_path = optional(TOKENIZER_CONFIG_JSON);
 
         Ok(ResolvedWhisperModel {
             repo_id: model.repo_id.clone(),
             revision,
             encoder_model_path,
             decoder_model_path,
+            decoder_with_past_model_path,
             config_json_path,
             tokenizer_json_path,
             tokenizer_config_json_path,
@@ -69,26 +80,34 @@ impl ModelResolverPort for HfHubModelResolver {
     }
 }
 
-fn get_or_download(
+fn get_or_download_artifact(
     cache_repo: &hf_hub::CacheRepo,
     api_repo: &hf_hub::api::sync::ApiRepo,
     filename: &str,
+    required: bool,
     on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
-) -> AppResult<PathBuf> {
+) -> AppResult<Option<PathBuf>> {
     if let Some(path) = cache_repo.get(filename) {
-        return Ok(path);
+        return Ok(Some(path));
     }
 
-    let Some(cb) = on_progress else {
-        return api_repo
+    let downloaded = match on_progress {
+        Some(cb) => {
+            let progress = CallbackProgress::new(filename.to_string(), cb);
+            api_repo
+                .download_with_progress(filename, progress)
+                .map_err(|e| AppError::infrastructure("hf-hub download", e.to_string()))
+        }
+        None => api_repo
             .download(filename)
-            .map_err(|e| AppError::infrastructure("hf-hub download", e.to_string()));
+            .map_err(|e| AppError::infrastructure("hf-hub download", e.to_string())),
     };
 
-    let progress = CallbackProgress::new(filename.to_string(), cb);
-    api_repo
-        .download_with_progress(filename, progress)
-        .map_err(|e| AppError::infrastructure("hf-hub download", e.to_string()))
+    match downloaded {
+        Ok(path) => Ok(Some(path)),
+        Err(e) if !required => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 struct CallbackProgress<'a> {

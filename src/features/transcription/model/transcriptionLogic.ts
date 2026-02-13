@@ -12,10 +12,14 @@ export function appendLiveChunk(
   limit: number,
 ): TranscriptionChunkEvent[] {
   const next = current.filter((chunk) => chunk.chunk_index !== nextChunk.chunk_index);
-  next.push(nextChunk);
-  next.sort((a, b) => a.chunk_index - b.chunk_index);
+  const insertAt = next.findIndex((chunk) => chunk.chunk_index < nextChunk.chunk_index);
+  if (insertAt === -1) {
+    next.push(nextChunk);
+  } else {
+    next.splice(insertAt, 0, nextChunk);
+  }
   if (next.length > limit) {
-    return next.slice(next.length - limit);
+    return next.slice(0, limit);
   }
   return next;
 }

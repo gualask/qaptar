@@ -44,7 +44,6 @@ export function TranscriptionSidebarContent(props: {
       })),
     [props.data.supportedModels],
   );
-
   return (
     <div className="space-y-5">
       <Section title="Model">
@@ -70,6 +69,29 @@ export function TranscriptionSidebarContent(props: {
               });
             }}
           />
+
+          {props.data.modelDownload ? (
+            <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
+              <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
+                Downloading model files
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <div className="text-xs text-slate-300 truncate">{props.data.modelDownload.filename}</div>
+                <div className="text-[10px] font-mono tabular-nums text-slate-500">
+                  {props.data.modelDownload.percent}%
+                </div>
+              </div>
+              <div className="mt-2 h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500"
+                  style={{ width: `${props.data.modelDownload.percent}%` }}
+                />
+              </div>
+              <div className="mt-1 text-[10px] text-slate-500">
+                Download happens once, then files are reused from cache.
+              </div>
+            </div>
+          ) : null}
 
           <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
             <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
@@ -119,22 +141,6 @@ export function TranscriptionSidebarContent(props: {
             />
           </label>
 
-          {props.data.modelDownload ? (
-            <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs text-slate-300 truncate">{props.data.modelDownload.filename}</div>
-                <div className="text-[10px] font-mono tabular-nums text-slate-500">
-                  {props.data.modelDownload.percent}%
-                </div>
-              </div>
-              <div className="mt-2 h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-emerald-500"
-                  style={{ width: `${props.data.modelDownload.percent}%` }}
-                />
-              </div>
-            </div>
-          ) : null}
         </div>
       </Section>
     </div>

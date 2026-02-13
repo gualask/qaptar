@@ -11,6 +11,7 @@ pub struct ResolvedWhisperModel {
     pub revision: String,
     pub encoder_model_path: PathBuf,
     pub decoder_model_path: PathBuf,
+    pub decoder_with_past_model_path: Option<PathBuf>,
     pub config_json_path: PathBuf,
     pub tokenizer_json_path: PathBuf,
     pub tokenizer_config_json_path: Option<PathBuf>,

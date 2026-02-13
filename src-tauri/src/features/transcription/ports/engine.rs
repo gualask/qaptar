@@ -11,6 +11,7 @@ pub struct TranscriptionEngineRequest<'a> {
 
 pub struct TranscriptionEngineResponse {
     pub transcript: Transcript,
+    pub warnings: Vec<String>,
 }
 
 pub trait TranscriptionEnginePort: Send + Sync {

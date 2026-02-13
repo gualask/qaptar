@@ -1,10 +1,15 @@
 use serde::{Deserialize, Serialize};
 
 mod run_state;
+mod supported_models;
 
 pub use run_state::{
     ChunkRunState, ChunkStatus, TranscriptionChunkResult, TranscriptionRunChunking,
     TranscriptionRunState, TranscriptionRunWavRef,
+};
+pub use supported_models::{
+    SupportedWhisperModelDef, is_supported_whisper_model, is_supported_whisper_repo_id,
+    supported_whisper_models,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
