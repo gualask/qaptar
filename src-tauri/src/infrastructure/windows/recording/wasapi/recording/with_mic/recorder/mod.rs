@@ -8,6 +8,7 @@ use crate::infrastructure::dsp::pipeline::AudioPipeline;
 use super::super::super::capture_reader::TimestampedCapturePacket;
 use super::super::super::format::CaptureFormat;
 use super::super::event_handle::AutoResetEvent;
+use super::super::event_handle::WaitAny;
 use super::super::RecordingRequest;
 use super::diagnostics::MixDiagnostics;
 use super::gate_runtime::MicGateRuntime;
@@ -21,6 +22,8 @@ const COMPONENT: &str = "wasapi";
 const WAIT_TIMEOUT_MS: u32 = 50;
 const QPC_100NS_PER_SECOND: i128 = 10_000_000;
 const DIAG_LOG_INTERVAL: Duration = Duration::from_secs(2);
+const RENDER_SILENCE_DETECT_SECONDS: usize = 2;
+const RENDER_STREAM_ALL_ZERO_TAG: &str = "render_stream_all_zero";
 
 /// Stateful mic+render recorder loop.
 ///
@@ -56,6 +59,8 @@ pub(super) struct Recorder<'a> {
     diagnostics: MixDiagnostics,
     mic_meter: Meter,
     render_meter: Meter,
+    total_render_samples: usize,
+    total_render_non_silent_samples: usize,
 }
 
 impl<'a> Recorder<'a> {
@@ -134,6 +139,8 @@ impl<'a> Recorder<'a> {
             diagnostics: MixDiagnostics::new(DIAG_LOG_INTERVAL),
             mic_meter: Meter::new(Duration::from_millis(100)),
             render_meter: Meter::new(Duration::from_millis(100)),
+            total_render_samples: 0,
+            total_render_non_silent_samples: 0,
         })
     }
 
@@ -159,8 +166,7 @@ impl<'a> Recorder<'a> {
             );
             let mic_mix_active = self.mic_enabled && mic_allowed;
 
-            let render_ready = self.render_event.wait(WAIT_TIMEOUT_MS, "render_event")?;
-            let mic_ready = self.is_mic_ready()?;
+            let (render_ready, mic_ready) = self.wait_ready_events()?;
 
             if mic_ready {
                 self.capture_mic_packets(mic_allowed)?;
@@ -175,6 +181,33 @@ impl<'a> Recorder<'a> {
                 &mut self.mic_timeline,
                 self.mic_gate_mix_gain,
             );
+
+            let silence_threshold_samples =
+                self.master_spec
+                    .sample_rate_hz
+                    .saturating_mul(self.out_channels as u32) as usize
+                    * RENDER_SILENCE_DETECT_SECONDS;
+            if self.total_render_samples >= silence_threshold_samples
+                && self.total_render_non_silent_samples == 0
+                && !self
+                    .controls
+                    .stop
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                let total_s = self.total_render_samples.to_string();
+                let threshold_s = silence_threshold_samples.to_string();
+                crate::shared::diagnostic::debug_log::event(
+                    "debug",
+                    COMPONENT,
+                    "render_stream_all_zero_detected",
+                    &[
+                        ("total_render_samples", total_s.as_str()),
+                        ("threshold_samples", threshold_s.as_str()),
+                    ],
+                );
+                self.stop_clients(client);
+                return Err(RENDER_STREAM_ALL_ZERO_TAG.to_string());
+            }
         }
 
         self.stop_clients(client);
@@ -230,15 +263,37 @@ impl<'a> Recorder<'a> {
         );
     }
 
-    /// Checks whether mic capture has pending data.
-    fn is_mic_ready(&self) -> Result<bool, String> {
+    /// Waits for either render or mic capture wakeups (whichever happens first).
+    ///
+    /// This avoids starving mic capture when render is silent or events are sparse.
+    fn wait_ready_events(&self) -> Result<(bool, bool), String> {
         if !self.mic_enabled {
-            return Ok(false);
+            let render_ready = self.render_event.wait(WAIT_TIMEOUT_MS, "render_event")?;
+            return Ok((render_ready, false));
         }
-        if let Some(mic_chain) = &self.mic_chain {
-            return mic_chain.event.wait(0, "mic_event");
+        let Some(mic_chain) = self.mic_chain.as_ref() else {
+            let render_ready = self.render_event.wait(WAIT_TIMEOUT_MS, "render_event")?;
+            return Ok((render_ready, false));
+        };
+
+        match AutoResetEvent::wait_any(
+            &self.render_event,
+            &mic_chain.event,
+            WAIT_TIMEOUT_MS,
+            "render_or_mic_event",
+        )? {
+            WaitAny::Timeout => Ok((false, false)),
+            WaitAny::First => {
+                // Render signaled; also opportunistically poll mic (0ms) to avoid delaying it.
+                let mic_ready = mic_chain.event.wait(0, "mic_event")?;
+                Ok((true, mic_ready))
+            }
+            WaitAny::Second => {
+                // Mic signaled; also opportunistically poll render (0ms) to avoid delaying it.
+                let render_ready = self.render_event.wait(0, "render_event")?;
+                Ok((render_ready, true))
+            }
         }
-        Ok(false)
     }
 }
 

@@ -13,6 +13,60 @@ pub struct TranscriptionDefaults {
     pub language: Option<String>,
     #[serde(default)]
     pub return_timestamps: bool,
+    #[serde(default)]
+    pub cpu_threads: u16,
+    #[serde(default = "default_chunk_len_s")]
+    pub chunk_len_s: f32,
+    #[serde(default = "default_overlap_s")]
+    pub overlap_s: f32,
+    #[serde(default)]
+    pub parakeet_tdt: ParakeetTdtDefaults,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParakeetTdtDefaults {
+    #[serde(default)]
+    pub skip_low_level_enabled: bool,
+    #[serde(default = "default_skip_low_level_rms_threshold")]
+    pub skip_low_level_rms_threshold: f32,
+    #[serde(default = "default_skip_low_level_peak_abs_threshold")]
+    pub skip_low_level_peak_abs_threshold: f32,
+    #[serde(default = "default_drop_punct_only")]
+    pub drop_punct_only: bool,
+    #[serde(default)]
+    pub encoder_backend: crate::features::transcription::domain::ParakeetEncoderBackend,
+}
+
+impl Default for ParakeetTdtDefaults {
+    fn default() -> Self {
+        Self {
+            skip_low_level_enabled: false,
+            skip_low_level_rms_threshold: default_skip_low_level_rms_threshold(),
+            skip_low_level_peak_abs_threshold: default_skip_low_level_peak_abs_threshold(),
+            drop_punct_only: default_drop_punct_only(),
+            encoder_backend: crate::features::transcription::domain::ParakeetEncoderBackend::Auto,
+        }
+    }
+}
+
+fn default_chunk_len_s() -> f32 {
+    30.0
+}
+
+fn default_overlap_s() -> f32 {
+    3.0
+}
+
+fn default_skip_low_level_rms_threshold() -> f32 {
+    0.004
+}
+
+fn default_skip_low_level_peak_abs_threshold() -> f32 {
+    0.02
+}
+
+fn default_drop_punct_only() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -152,17 +206,16 @@ impl SettingsService {
         self.save()
     }
 
-    pub fn set_transcription_defaults(
-        &self,
-        model_repo_id: String,
-        model_revision: Option<String>,
-        language: Option<String>,
-        return_timestamps: bool,
-    ) -> AppResult<()> {
+    pub fn set_transcription_defaults(&self, next: TranscriptionDefaults) -> AppResult<()> {
         let mut inner = self.inner.lock().unwrap();
+        let chunk_len_s = normalize_chunk_len_s(next.chunk_len_s);
+        let mut overlap_s = normalize_overlap_s(next.overlap_s);
+        if overlap_s >= chunk_len_s {
+            overlap_s = (chunk_len_s - 0.1).max(0.0);
+        }
         inner.transcription_defaults = TranscriptionDefaults {
-            model_repo_id: model_repo_id.trim().to_string(),
-            model_revision: model_revision.and_then(|s| {
+            model_repo_id: next.model_repo_id.trim().to_string(),
+            model_revision: next.model_revision.and_then(|s| {
                 let t = s.trim().to_string();
                 if t.is_empty() {
                     None
@@ -170,7 +223,7 @@ impl SettingsService {
                     Some(t)
                 }
             }),
-            language: language.and_then(|s| {
+            language: next.language.and_then(|s| {
                 let t = s.trim().to_string();
                 if t.is_empty() {
                     None
@@ -178,7 +231,11 @@ impl SettingsService {
                     Some(t)
                 }
             }),
-            return_timestamps,
+            return_timestamps: next.return_timestamps,
+            cpu_threads: next.cpu_threads,
+            chunk_len_s,
+            overlap_s,
+            parakeet_tdt: next.parakeet_tdt,
         };
         drop(inner);
         self.save()
@@ -206,7 +263,7 @@ impl SettingsService {
 
 fn default_file() -> SettingsFile {
     SettingsFile {
-        version: 6,
+        version: 7,
         output_dir: None,
         profile: AudioProfile::Speech.as_str().to_string(),
         capture_mode: CaptureMode::default(),
@@ -224,6 +281,10 @@ fn default_transcription_defaults() -> TranscriptionDefaults {
         model_revision: None,
         language: None,
         return_timestamps: false,
+        cpu_threads: 0,
+        chunk_len_s: default_chunk_len_s(),
+        overlap_s: default_overlap_s(),
+        parakeet_tdt: ParakeetTdtDefaults::default(),
     }
 }
 
@@ -237,4 +298,18 @@ fn normalize_gain_db(db: f32) -> f32 {
         return 0.0;
     }
     db.clamp(-60.0, 24.0)
+}
+
+fn normalize_chunk_len_s(v: f32) -> f32 {
+    if !v.is_finite() {
+        return default_chunk_len_s();
+    }
+    v.clamp(5.0, 120.0)
+}
+
+fn normalize_overlap_s(v: f32) -> f32 {
+    if !v.is_finite() {
+        return default_overlap_s();
+    }
+    v.clamp(0.0, 30.0)
 }

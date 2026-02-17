@@ -1,6 +1,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TranscriptionModelKind {
     Whisper,
+    ParakeetTdt,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -13,7 +14,7 @@ pub struct SupportedTranscriptionModelDef {
     pub kind: TranscriptionModelKind,
 }
 
-pub const SUPPORTED_TRANSCRIPTION_MODELS: [SupportedTranscriptionModelDef; 6] = [
+pub const SUPPORTED_TRANSCRIPTION_MODELS: [SupportedTranscriptionModelDef; 7] = [
     SupportedTranscriptionModelDef {
         id: "tiny",
         label: "Tiny",
@@ -61,6 +62,14 @@ pub const SUPPORTED_TRANSCRIPTION_MODELS: [SupportedTranscriptionModelDef; 6] = 
         repo_id: "onnx-community/whisper-large-v3-ONNX",
         revision: None,
         kind: TranscriptionModelKind::Whisper,
+    },
+    SupportedTranscriptionModelDef {
+        id: "parakeet-tdt",
+        label: "Parakeet TDT",
+        sublabel: "Multilingual (incl. Italian), no language hint needed",
+        repo_id: "istupakov/parakeet-tdt-0.6b-v3-onnx",
+        revision: None,
+        kind: TranscriptionModelKind::ParakeetTdt,
     },
 ];
 

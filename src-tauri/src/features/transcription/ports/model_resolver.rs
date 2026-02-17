@@ -8,6 +8,7 @@ use crate::shared::error::AppResult;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolvedModelKind {
     Whisper,
+    ParakeetTdt,
 }
 
 #[derive(Debug, Clone)]
@@ -23,26 +24,39 @@ pub struct ResolvedWhisperModel {
 }
 
 #[derive(Debug, Clone)]
+pub struct ResolvedParakeetTdtModel {
+    pub repo_id: String,
+    pub revision: String,
+    pub encoder_model_path: PathBuf,
+    pub decoder_joint_model_path: PathBuf,
+    pub vocab_txt_path: PathBuf,
+}
+
+#[derive(Debug, Clone)]
 pub enum ResolvedModel {
     Whisper(ResolvedWhisperModel),
+    ParakeetTdt(ResolvedParakeetTdtModel),
 }
 
 impl ResolvedModel {
     pub fn kind(&self) -> ResolvedModelKind {
         match self {
             Self::Whisper(_) => ResolvedModelKind::Whisper,
+            Self::ParakeetTdt(_) => ResolvedModelKind::ParakeetTdt,
         }
     }
 
     pub fn repo_id(&self) -> &str {
         match self {
             Self::Whisper(model) => &model.repo_id,
+            Self::ParakeetTdt(model) => &model.repo_id,
         }
     }
 
     pub fn revision(&self) -> &str {
         match self {
             Self::Whisper(model) => &model.revision,
+            Self::ParakeetTdt(model) => &model.revision,
         }
     }
 }

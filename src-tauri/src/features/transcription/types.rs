@@ -56,6 +56,8 @@ pub struct StartTranscriptionRequest {
     pub wav_path: PathBuf,
     pub run_state_path: PathBuf,
     pub options: TranscriptionOptions,
+    pub chunk_len_s: f32,
+    pub overlap_s: f32,
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
     pub on_model_download: Option<OnModelDownloadProgress>,

@@ -61,8 +61,10 @@ pub fn build_app_services() -> (
             ),
         ),
     };
-    let engine =
-        Arc::new(crate::infrastructure::transcription::ort_whisper_engine::OrtWhisperEngine::new());
+    let engine = Arc::new(
+        crate::infrastructure::transcription::ort_transcription_engine::OrtTranscriptionEngine::new(
+        ),
+    );
     let transcription_service = TranscriptionService::new(TranscriptionPorts {
         engine,
         model_resolver,
@@ -134,8 +136,10 @@ pub fn build_app_services() -> (
             ),
         ),
     };
-    let engine =
-        Arc::new(crate::infrastructure::transcription::ort_whisper_engine::OrtWhisperEngine::new());
+    let engine = Arc::new(
+        crate::infrastructure::transcription::ort_transcription_engine::OrtTranscriptionEngine::new(
+        ),
+    );
     let transcription_service = TranscriptionService::new(TranscriptionPorts {
         engine,
         model_resolver,

@@ -19,6 +19,8 @@ function App() {
         <AppLayout
           mode={model.mode.value}
           onChangeMode={model.mode.set}
+          debugLogEnabled={model.recorderScreen.settings.debugLogEnabled}
+          onToggleDebugLog={model.recorderScreen.actions.onToggleDebugLog}
           onResetSettings={model.globalActions.onResetSettings}
           onQuit={model.globalActions.onQuit}
           sidebarContent={

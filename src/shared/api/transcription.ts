@@ -8,6 +8,18 @@ export type TranscriptionStartArgs = {
   model_revision: string | null;
   language: string | null;
   return_timestamps: boolean;
+  cpu_threads: number;
+  chunk_len_s: number;
+  overlap_s: number;
+  parakeet_tdt: {
+    skip_low_level: {
+      enabled: boolean;
+      rms_threshold: number;
+      peak_abs_threshold: number;
+    };
+    drop_punct_only: boolean;
+    encoder_backend: "auto" | "cpu_only";
+  } | null;
 };
 
 export type ModelRefPatch = {
@@ -20,6 +32,15 @@ export type TranscriptionOptionsPatch = {
   language?: string | null;
   return_timestamps?: boolean;
   max_new_tokens?: number;
+  parakeet_tdt?: {
+    skip_low_level?: {
+      enabled?: boolean;
+      rms_threshold?: number;
+      peak_abs_threshold?: number;
+    };
+    drop_punct_only?: boolean;
+    encoder_backend?: "auto" | "cpu_only";
+  };
 };
 
 export function transcriptionGetState() {
@@ -52,7 +73,6 @@ export type TranscriptionChunkSummary = {
 export type TranscriptionRunStateSummary = {
   wav_path: string;
   schema_version: number;
-  created_unix_ms: number;
   total_chunks: number;
   done_chunks: number;
   error_chunks: number;
@@ -69,8 +89,6 @@ export function transcriptionGetRunStateSummary(runStatePath: string) {
 export type TranscriptionRunListItem = {
   run_state_path: string;
   wav_path: string;
-  created_unix_ms: number;
-  file_modified_unix_ms: number;
   model_repo_id: string | null;
   model_revision: string | null;
   language: string | null;
@@ -95,9 +113,9 @@ export type TranscriptionSupportedModel = {
   model_revision: string | null;
 };
 
-export function transcriptionListRuns(args: { query: string | null; limit: number | null }) {
+export function transcriptionListRuns(args: { limit: number | null }) {
   return invoke<TranscriptionRunListResponse>("transcription_list_runs", {
-    args: { query: args.query, limit: args.limit },
+    args: { limit: args.limit },
   });
 }
 

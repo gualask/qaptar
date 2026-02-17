@@ -15,7 +15,6 @@ pub struct TranscriptionChunkSummary {
 pub struct TranscriptionRunStateSummary {
     pub wav_path: String,
     pub schema_version: u32,
-    pub created_unix_ms: u64,
     pub total_chunks: u32,
     pub done_chunks: u32,
     pub error_chunks: u32,
@@ -68,7 +67,6 @@ fn load_summary(path: &std::path::Path) -> AppResult<TranscriptionRunStateSummar
     Ok(TranscriptionRunStateSummary {
         wav_path: state.wav.path,
         schema_version: state.schema_version,
-        created_unix_ms: state.created_unix_ms,
         total_chunks,
         done_chunks,
         error_chunks,

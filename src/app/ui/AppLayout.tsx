@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Mic, FileText, Power, RotateCcw } from "lucide-react";
+import { Bug, Mic, FileText, Power, RotateCcw } from "lucide-react";
 
 import { cx } from "@/shared/cx";
 import { Button } from "@/shared/ui/Button";
@@ -19,6 +19,8 @@ export function AppLayout(props: {
   onChangeMode: (next: AppMode) => void;
   sidebarContent: ReactNode;
   mainContent: ReactNode;
+  debugLogEnabled: boolean;
+  onToggleDebugLog: (enabled: boolean) => void;
   onResetSettings: () => void;
   onQuit: () => void;
 }) {
@@ -65,6 +67,16 @@ export function AppLayout(props: {
         <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-5">{props.sidebarContent}</div>
 
         <div className="pt-4 border-t border-slate-800">
+          <Button
+            type="button"
+            size="sm"
+            variant={props.debugLogEnabled ? "secondary" : "ghost"}
+            onClick={() => props.onToggleDebugLog(!props.debugLogEnabled)}
+            className="w-full mb-2"
+          >
+            <Bug className="h-4 w-4" />
+            Debug log: {props.debugLogEnabled ? "On" : "Off"}
+          </Button>
           <Button
             type="button"
             size="sm"

@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-use crate::features::transcription::domain::{ModelRef, TranscriptionOptions};
+use crate::features::transcription::domain::{ModelRef, ParakeetTdtTuning, TranscriptionOptions};
 use crate::features::transcription::{StartTranscriptionRequest, TranscriptionService};
 use crate::interface::ui::events::emit_transcription_state;
 use crate::shared::logging::LogLevel;
@@ -17,6 +17,22 @@ pub struct TranscriptionStartArgs {
     pub model_revision: Option<String>,
     pub language: Option<String>,
     pub return_timestamps: bool,
+    #[serde(default)]
+    pub cpu_threads: u16,
+    #[serde(default = "default_chunk_len_s")]
+    pub chunk_len_s: f32,
+    #[serde(default = "default_overlap_s")]
+    pub overlap_s: f32,
+    #[serde(default)]
+    pub parakeet_tdt: Option<ParakeetTdtTuning>,
+}
+
+fn default_chunk_len_s() -> f32 {
+    30.0
+}
+
+fn default_overlap_s() -> f32 {
+    3.0
 }
 
 #[tauri::command]
@@ -44,6 +60,8 @@ pub fn transcription_start(
         language: args.language,
         return_timestamps: args.return_timestamps,
         max_new_tokens: 256,
+        cpu_threads: args.cpu_threads,
+        parakeet_tdt: args.parakeet_tdt.unwrap_or_default(),
     };
 
     let run_state_path = run_state_path::compute_run_state_path(&app, &wav_path)?;
@@ -66,6 +84,8 @@ pub fn transcription_start(
             wav_path,
             run_state_path: run_state_path.clone(),
             options,
+            chunk_len_s: args.chunk_len_s,
+            overlap_s: args.overlap_s,
             on_started: Some(callbacks.on_started),
             on_progress: Some(callbacks.on_progress),
             on_model_download: Some(callbacks.on_model_download),

@@ -13,9 +13,8 @@ import { useSafeInvoke } from "@/shared/hooks/useSafeInvoke";
 import {
   type SupportedTranscriptionModel,
   type TranscriptionDefaults,
-  withFinalTxtExtension,
 } from "./transcriptionTypes";
-import { canStartTranscription, hasExistingRun } from "./transcriptionLogic";
+import { canStartTranscription } from "./transcriptionLogic";
 import { useTranscriptionDraft } from "./useTranscriptionDraft";
 import { useTranscriptionEvents } from "./useTranscriptionEvents";
 import { useTranscriptionFileActions } from "./useTranscriptionFileActions";
@@ -39,6 +38,7 @@ export function useTranscription(
   },
 ) {
   const safeInvoke = useSafeInvoke(appendUiError);
+  const [persistAsDefaults, setPersistAsDefaults] = useState<boolean>(true);
   const [supportedModels, setSupportedModels] = useState<SupportedTranscriptionModel[]>([]);
   const logs = useBackendLogs(appendUiError, {
     eventName: TRANSCRIPTION_EVENTS.log,
@@ -54,17 +54,19 @@ export function useTranscription(
     setModelRevision,
     setLanguage,
     setReturnTimestamps,
-  } = useTranscriptionDraft(opts);
+    setCpuThreads,
+    setChunkLenS,
+    setOverlapS,
+    setParakeetTdt,
+  } = useTranscriptionDraft({ ...opts, persistEnabled: persistAsDefaults });
 
   const {
     runStatePath,
     runSummary,
-    runsQuery,
     runs,
     resumeRedo,
     resumeRedoError,
     setRunSummary,
-    setRunsQuery,
     setResumeRedo,
     setResumeRedoError,
     syncRunStatePath,
@@ -95,6 +97,28 @@ export function useTranscription(
     },
     [setResumeRedoError, setRunSummary, setWavPath, syncRunStatePath],
   );
+
+  const selectRunAndSyncWav = useCallback(
+    async (path: string) => {
+      const trimmedPath = path.trim();
+      if (!trimmedPath) {
+        await selectRun("");
+        return;
+      }
+      const selectedRun = runs.find((run) => run.runStatePath === trimmedPath);
+      if (selectedRun?.wavPath) {
+        setWavPath(selectedRun.wavPath);
+      }
+      await selectRun(trimmedPath);
+    },
+    [runs, selectRun, setWavPath],
+  );
+
+  useEffect(() => {
+    if (!runStatePath) return;
+    if (!runSummary?.wavPath) return;
+    setWavPath(runSummary.wavPath);
+  }, [runStatePath, runSummary?.wavPath, setWavPath]);
 
   useEffect(() => {
     void refreshState();
@@ -127,7 +151,11 @@ export function useTranscription(
   }, [draft.modelRepoId, draft.modelRevision, setModelRepoId, setModelRevision, supportedModels]);
 
   const isRunning = state?.type === "Running";
-  const hasExistingRunValue = hasExistingRun(runSummary);
+  const selectedRunWavPath = useMemo(
+    () => runs.find((run) => run.runStatePath === runStatePath)?.wavPath ?? null,
+    [runStatePath, runs],
+  );
+  const outputWavPath = runSummary?.wavPath ?? selectedRunWavPath ?? draft.wavPath ?? null;
   const hasSupportedSelectedModel = supportedModels.some(
     (model) => model.repoId === draft.modelRepoId.trim() && model.revision === draft.modelRevision.trim(),
   );
@@ -144,12 +172,11 @@ export function useTranscription(
     refreshRuns,
   });
 
-  const { chooseWav, chooseRunState, openRunState, openFinalTxt, openRunsDir } = useTranscriptionFileActions({
+  const { chooseWav, chooseRunState, openOutputDir } = useTranscriptionFileActions({
     safeInvoke,
-    runStatePath,
-    resumeRedoRunStatePath: resumeRedo.runStatePath,
+    outputWavPath,
     setWavPath: setWavPathAndClearRunSelection,
-    syncRunStatePath,
+    onSelectRunPath: selectRunAndSyncWav,
   });
 
   const releaseResources = useCallback(async () => {
@@ -176,6 +203,11 @@ export function useTranscription(
       setModelRevision,
       setLanguage,
       setReturnTimestamps,
+      setCpuThreads,
+      setChunkLenS,
+      setOverlapS,
+      setParakeetTdt,
+      setPersistAsDefaults,
     }),
     [
       chooseWav,
@@ -183,33 +215,32 @@ export function useTranscription(
       setModelRepoId,
       setModelRevision,
       setReturnTimestamps,
+      setCpuThreads,
       setWavPathAndClearRunSelection,
+      setChunkLenS,
+      setOverlapS,
+      setParakeetTdt,
+      setPersistAsDefaults,
     ],
   );
 
   const runManagementActions = useMemo(
     () => ({
-      setRunsQuery,
-      selectRun,
+      selectRun: selectRunAndSyncWav,
       deleteRun,
       cleanOldRuns,
       chooseRunState,
       setRunStatePath: syncRunStatePath,
       setResumeRedo,
-      openRunState,
-      openFinalTxt,
-      openRunsDir,
+      openOutputDir,
     }),
     [
       cleanOldRuns,
       chooseRunState,
       deleteRun,
-      openFinalTxt,
-      openRunState,
-      openRunsDir,
-      selectRun,
+      openOutputDir,
+      selectRunAndSyncWav,
       setResumeRedo,
-      setRunsQuery,
       syncRunStatePath,
     ],
   );
@@ -247,16 +278,14 @@ export function useTranscription(
     runStatePath,
     runSummary,
     liveChunks,
-    runsQuery,
     runs,
     supportedModels,
     draft,
+    persistAsDefaults,
     isRunning,
     canStart,
-    hasExistingRun: hasExistingRunValue,
     resumeRedo,
     resumeRedoError,
-    finalTxtPath: withFinalTxtExtension(runStatePath ?? ""),
     actions,
   };
 }

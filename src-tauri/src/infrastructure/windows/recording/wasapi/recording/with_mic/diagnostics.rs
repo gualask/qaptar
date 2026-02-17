@@ -11,6 +11,8 @@ pub(super) struct MixDiagnostics {
     pub(super) concealed_samples: usize,
     pub(super) queue_high_water_samples: usize,
     pub(super) render_samples: usize,
+    pub(super) render_non_silent_samples: usize,
+    pub(super) render_peak_abs_max: f32,
     pub(super) mic_pushed_samples: usize,
     pub(super) sync_late_drop_samples: usize,
     pub(super) sync_gap_samples: usize,
@@ -28,6 +30,8 @@ impl MixDiagnostics {
             concealed_samples: 0,
             queue_high_water_samples: 0,
             render_samples: 0,
+            render_non_silent_samples: 0,
+            render_peak_abs_max: 0.0,
             mic_pushed_samples: 0,
             sync_late_drop_samples: 0,
             sync_gap_samples: 0,
@@ -121,6 +125,8 @@ impl MixDiagnostics {
         let queue_now_s = queue_now_samples.to_string();
         let mix_gate_s = format!("{mic_gate_mix_gain:.4}");
         let render_s = self.render_samples.to_string();
+        let render_non_silent_s = self.render_non_silent_samples.to_string();
+        let render_peak_s = format!("{:.6}", self.render_peak_abs_max);
         let mic_pushed_s = self.mic_pushed_samples.to_string();
         let sync_late_drop_s = self.sync_late_drop_samples.to_string();
         let sync_gap_s = self.sync_gap_samples.to_string();
@@ -140,6 +146,8 @@ impl MixDiagnostics {
                 ("queue_now_samples", queue_now_s.as_str()),
                 ("mix_gate_gain", mix_gate_s.as_str()),
                 ("render_samples", render_s.as_str()),
+                ("render_non_silent_samples", render_non_silent_s.as_str()),
+                ("render_peak_abs_max", render_peak_s.as_str()),
                 ("mic_pushed_samples", mic_pushed_s.as_str()),
                 ("sync_late_drop_samples", sync_late_drop_s.as_str()),
                 ("sync_gap_samples", sync_gap_s.as_str()),
@@ -164,6 +172,8 @@ impl MixDiagnostics {
         self.concealed_samples = 0;
         self.queue_high_water_samples = queue_now_samples;
         self.render_samples = 0;
+        self.render_non_silent_samples = 0;
+        self.render_peak_abs_max = 0.0;
         self.mic_pushed_samples = 0;
         self.sync_late_drop_samples = 0;
         self.sync_gap_samples = 0;

@@ -6,6 +6,16 @@ export type TranscriptionConfigDraft = {
   modelRevision: string;
   language: string;
   returnTimestamps: boolean;
+  cpuThreads: number;
+  chunkLenS: number;
+  overlapS: number;
+  parakeetTdt: {
+    skipLowLevelEnabled: boolean;
+    skipLowLevelRmsThreshold: number;
+    skipLowLevelPeakAbsThreshold: number;
+    dropPunctOnly: boolean;
+    encoderBackend: "auto" | "cpu_only";
+  };
 };
 
 export type TranscriptionDefaults = {
@@ -13,13 +23,21 @@ export type TranscriptionDefaults = {
   modelRevision: string;
   language: string;
   returnTimestamps: boolean;
+  cpuThreads: number;
+  chunkLenS: number;
+  overlapS: number;
+  parakeetTdt: {
+    skipLowLevelEnabled: boolean;
+    skipLowLevelRmsThreshold: number;
+    skipLowLevelPeakAbsThreshold: number;
+    dropPunctOnly: boolean;
+    encoderBackend: "auto" | "cpu_only";
+  };
 };
 
 export type ResumeRedoDraft = {
   runStatePath: string;
-  startFromChunk: string;
   redoChunkIndex: string;
-  overridesJson: string;
 };
 
 export type ChunkUiStatus = "pending" | "done" | "error";
@@ -36,7 +54,6 @@ export type RunStateSummary = {
 export type RunListItem = {
   runStatePath: string;
   wavPath: string;
-  fileModifiedUnixMs: number;
   modelRepoId: string | null;
   modelRevision: string | null;
   language: string | null;
@@ -62,9 +79,7 @@ export const LIVE_CHUNKS_LIMIT = 200;
 
 export const DEFAULT_RESUME_REDO: ResumeRedoDraft = {
   runStatePath: "",
-  startFromChunk: "",
-  redoChunkIndex: "0",
-  overridesJson: "{}",
+  redoChunkIndex: "",
 };
 
 function trimToNull(value: string): string | null {
@@ -80,12 +95,17 @@ export function startArgsFromDraft(draft: TranscriptionConfigDraft): Transcripti
     model_revision: trimToNull(draft.modelRevision),
     language: trimToNull(draft.language),
     return_timestamps: draft.returnTimestamps,
+    cpu_threads: draft.cpuThreads,
+    chunk_len_s: draft.chunkLenS,
+    overlap_s: draft.overlapS,
+    parakeet_tdt: {
+      skip_low_level: {
+        enabled: draft.parakeetTdt.skipLowLevelEnabled,
+        rms_threshold: draft.parakeetTdt.skipLowLevelRmsThreshold,
+        peak_abs_threshold: draft.parakeetTdt.skipLowLevelPeakAbsThreshold,
+      },
+      drop_punct_only: draft.parakeetTdt.dropPunctOnly,
+      encoder_backend: draft.parakeetTdt.encoderBackend,
+    },
   };
-}
-
-export function withFinalTxtExtension(runStatePath: string) {
-  const trimmed = runStatePath.trim();
-  if (!trimmed) return "";
-  if (!trimmed.includes(".")) return `${trimmed}.final.txt`;
-  return trimmed.replace(/\.[^./\\]+$/, ".final.txt");
 }

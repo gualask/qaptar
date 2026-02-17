@@ -2,10 +2,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use ndarray::Axis;
-use ort::session::builder::GraphOptimizationLevel;
 use ort::{
-    ep, session::Session, session::SessionInputValue, value::DynValue, value::Tensor,
-    value::ValueType,
+    session::Session, session::SessionInputValue, value::DynValue, value::Tensor, value::ValueType,
 };
 use tokenizers::Tokenizer;
 
@@ -16,6 +14,7 @@ use crate::features::transcription::ports::{
 };
 use crate::shared::error::{AppError, AppResult};
 
+use super::ort_session::{create_default_session_builder_limited, load_session};
 use super::whisper::config::{WhisperConfig, WhisperTask};
 use super::whisper::feature_extractor::WhisperFeatureExtractor;
 use super::whisper::model_profile::{lookup_whisper_model_profile, WhisperModelProfile};
@@ -66,6 +65,29 @@ struct DecoderWithPastInputMeta {
     optional: bool,
 }
 
+struct GreedyDecodeCommon<'a> {
+    decoder: &'a mut Session,
+    model_repo_id: &'a str,
+    warned_optional_unknown_inputs: &'a mut bool,
+    warnings: &'a mut Vec<String>,
+    config: &'a WhisperConfig,
+    encoder_hidden_states: &'a DynValue,
+    max_new_tokens: usize,
+    should_cancel: Option<&'a (dyn Fn() -> bool + Send + Sync)>,
+}
+
+struct GreedyDecodeArgs<'a> {
+    common: GreedyDecodeCommon<'a>,
+    decoder_with_past: Option<&'a mut Session>,
+    kv_cache_profile: Option<WhisperModelProfile>,
+    decoder_input_ids: Vec<i64>,
+}
+
+struct GreedyDecodeWithPastCtx<'a> {
+    decoder_with_past: &'a mut Session,
+    kv_cache_profile: WhisperModelProfile,
+}
+
 impl TranscriptionEnginePort for OrtWhisperEngine {
     fn transcribe(
         &self,
@@ -73,12 +95,20 @@ impl TranscriptionEnginePort for OrtWhisperEngine {
     ) -> AppResult<TranscriptionEngineResponse> {
         let model = match req.model {
             ResolvedModel::Whisper(model) => model,
+            _ => {
+                return Err(AppError::invalid_input(
+                    "Whisper engine received a non-Whisper model",
+                ));
+            }
         };
-        let key = format!("{}@{}", model.repo_id, model.revision);
+        let key = format!(
+            "{}@{}#cpu={}",
+            model.repo_id, model.revision, req.options.cpu_threads
+        );
 
         // Load/cache model artifacts.
         if !self.models.lock().unwrap().contains_key(&key) {
-            let loaded = load_model(model)?;
+            let loaded = load_model(model, req.options.cpu_threads)?;
             self.models.lock().unwrap().insert(key.clone(), loaded);
         }
 
@@ -135,19 +165,21 @@ impl TranscriptionEnginePort for OrtWhisperEngine {
             let decoder = &mut model.decoder;
             let decoder_with_past = model.decoder_with_past.as_mut();
             let warned_optional_unknown_inputs = &mut model.kv_cache_warned_optional_unknown_inputs;
-            greedy_decode(
-                decoder,
+            greedy_decode(GreedyDecodeArgs {
+                common: GreedyDecodeCommon {
+                    decoder,
+                    model_repo_id: &model.repo_id,
+                    warned_optional_unknown_inputs,
+                    warnings: &mut warnings,
+                    config: &model.config,
+                    encoder_hidden_states: encoder_hidden,
+                    max_new_tokens: req.options.max_new_tokens,
+                    should_cancel: req.should_cancel,
+                },
                 decoder_with_past,
-                &model.repo_id,
-                model.kv_cache_profile,
-                warned_optional_unknown_inputs,
-                &mut warnings,
-                &model.config,
-                encoder_hidden,
-                init_tokens,
-                req.options.max_new_tokens,
-                req.should_cancel,
-            )?
+                kv_cache_profile: model.kv_cache_profile,
+                decoder_input_ids: init_tokens,
+            })?
         };
         if decode.cache_failed {
             // Avoid retrying the failing cache path on every next chunk/run for this loaded model.
@@ -191,7 +223,7 @@ impl TranscriptionEnginePort for OrtWhisperEngine {
     }
 }
 
-fn load_model(model: &ResolvedWhisperModel) -> AppResult<LoadedModel> {
+fn load_model(model: &ResolvedWhisperModel, cpu_threads: u16) -> AppResult<LoadedModel> {
     let mut config = WhisperConfig::load(&model.config_json_path)?;
 
     let tokenizer = Tokenizer::from_file(&model.tokenizer_json_path)
@@ -209,7 +241,7 @@ fn load_model(model: &ResolvedWhisperModel) -> AppResult<LoadedModel> {
         .map_err(|_| AppError::invalid_input("config.num_mel_bins invalid"))?;
     let extractor = WhisperFeatureExtractor::new(num_mel_bins)?;
 
-    let (encoder, decoder, decoder_with_past) = create_sessions(model)?;
+    let (encoder, decoder, decoder_with_past) = create_sessions(model, cpu_threads)?;
     let kv_cache_profile = lookup_whisper_model_profile(&model.repo_id);
     let mut pending_warnings = Vec::new();
     if kv_cache_profile.is_none() {
@@ -235,51 +267,18 @@ fn load_model(model: &ResolvedWhisperModel) -> AppResult<LoadedModel> {
     })
 }
 
-fn create_sessions(model: &ResolvedWhisperModel) -> AppResult<(Session, Session, Option<Session>)> {
-    let mut builder = Session::builder()
-        .map_err(|e| AppError::infrastructure("ort session builder", e.to_string()))?
-        .with_optimization_level(GraphOptimizationLevel::Level3)
-        .map_err(|e| AppError::infrastructure("ort optimization", e.to_string()))?
-        .with_parallel_execution(true)
-        .map_err(|e| AppError::infrastructure("ort parallel execution", e.to_string()))?;
-
-    #[cfg(target_os = "windows")]
-    {
-        let dml = ep::DirectML::default().with_device_id(0).build();
-        let cpu = ep::CPU::default().build();
-
-        builder = match builder.clone().with_execution_providers([dml, cpu]) {
-            Ok(b) => b,
-            Err(e) => {
-                eprintln!("DirectML EP init failed, falling back to CPU: {e}");
-                builder
-                    .with_execution_providers([ep::CPU::default().build()])
-                    .map_err(|e| {
-                        AppError::infrastructure("ort execution providers", e.to_string())
-                    })?
-            }
-        };
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    {
-        builder = builder
-            .with_execution_providers([ep::CPU::default().build()])
-            .map_err(|e| AppError::infrastructure("ort execution providers", e.to_string()))?;
-    }
-
-    let encoder = builder
-        .clone()
-        .commit_from_file(&model.encoder_model_path)
+fn create_sessions(
+    model: &ResolvedWhisperModel,
+    cpu_threads: u16,
+) -> AppResult<(Session, Session, Option<Session>)> {
+    let builder = create_default_session_builder_limited(cpu_threads)?;
+    let encoder = load_session(&builder, &model.encoder_model_path)
         .map_err(|e| AppError::infrastructure("ort load encoder", e.to_string()))?;
-
-    let decoder = builder
-        .clone()
-        .commit_from_file(&model.decoder_model_path)
+    let decoder = load_session(&builder, &model.decoder_model_path)
         .map_err(|e| AppError::infrastructure("ort load decoder", e.to_string()))?;
 
     let decoder_with_past = match model.decoder_with_past_model_path.as_ref() {
-        Some(path) => match builder.commit_from_file(path) {
+        Some(path) => match load_session(&builder, path) {
             Ok(session) => Some(session),
             Err(e) => {
                 eprintln!("decoder_with_past not available, falling back to no-cache decode: {e}");
@@ -292,19 +291,24 @@ fn create_sessions(model: &ResolvedWhisperModel) -> AppResult<(Session, Session,
     Ok((encoder, decoder, decoder_with_past))
 }
 
-fn greedy_decode(
-    decoder: &mut Session,
-    decoder_with_past: Option<&mut Session>,
-    model_repo_id: &str,
-    kv_cache_profile: Option<WhisperModelProfile>,
-    warned_optional_unknown_inputs: &mut bool,
-    warnings: &mut Vec<String>,
-    config: &WhisperConfig,
-    encoder_hidden_states: &ort::value::DynValue,
-    decoder_input_ids: Vec<i64>,
-    max_new_tokens: usize,
-    should_cancel: Option<&(dyn Fn() -> bool + Send + Sync)>,
-) -> AppResult<GreedyDecodeResult> {
+fn greedy_decode(args: GreedyDecodeArgs<'_>) -> AppResult<GreedyDecodeResult> {
+    let GreedyDecodeArgs {
+        common,
+        decoder_with_past,
+        kv_cache_profile,
+        decoder_input_ids,
+    } = args;
+    let GreedyDecodeCommon {
+        decoder,
+        model_repo_id,
+        warned_optional_unknown_inputs,
+        warnings,
+        config,
+        encoder_hidden_states,
+        max_new_tokens,
+        should_cancel,
+    } = common;
+
     if decoder_with_past.is_some() && kv_cache_profile.is_none() {
         eprintln!(
             "decoder_with_past disabled: missing KV profile for model `{}`",
@@ -329,17 +333,21 @@ fn greedy_decode(
 
     if let Some(decoder_with_past) = decoder_with_past {
         match greedy_decode_with_past(
-            decoder,
-            decoder_with_past,
-            model_repo_id,
-            kv_cache_profile.expect("checked above"),
-            warned_optional_unknown_inputs,
-            warnings,
-            config,
-            encoder_hidden_states,
+            GreedyDecodeCommon {
+                decoder,
+                model_repo_id,
+                warned_optional_unknown_inputs,
+                warnings,
+                config,
+                encoder_hidden_states,
+                max_new_tokens,
+                should_cancel,
+            },
+            GreedyDecodeWithPastCtx {
+                decoder_with_past,
+                kv_cache_profile: kv_cache_profile.expect("checked above"),
+            },
             decoder_input_ids.clone(),
-            max_new_tokens,
-            should_cancel,
         ) {
             Ok(tokens) => {
                 return Ok(GreedyDecodeResult {
@@ -433,18 +441,25 @@ fn greedy_decode_no_cache(
 }
 
 fn greedy_decode_with_past(
-    decoder: &mut Session,
-    decoder_with_past: &mut Session,
-    model_repo_id: &str,
-    kv_cache_profile: WhisperModelProfile,
-    warned_optional_unknown_inputs: &mut bool,
-    warnings: &mut Vec<String>,
-    config: &WhisperConfig,
-    encoder_hidden_states: &DynValue,
+    common: GreedyDecodeCommon<'_>,
+    ctx: GreedyDecodeWithPastCtx<'_>,
     decoder_input_ids: Vec<i64>,
-    max_new_tokens: usize,
-    should_cancel: Option<&(dyn Fn() -> bool + Send + Sync)>,
 ) -> AppResult<Vec<i64>> {
+    let GreedyDecodeWithPastCtx {
+        decoder_with_past,
+        kv_cache_profile,
+    } = ctx;
+    let GreedyDecodeCommon {
+        decoder,
+        model_repo_id,
+        warned_optional_unknown_inputs,
+        warnings,
+        config,
+        encoder_hidden_states,
+        max_new_tokens,
+        should_cancel,
+    } = common;
+
     if max_new_tokens == 0 {
         return Ok(Vec::new());
     }
@@ -697,8 +712,7 @@ fn is_supported_required_extra_input(kv_cache_profile: WhisperModelProfile, name
     kv_cache_profile
         .kv_cache
         .supported_required_extra_inputs
-        .iter()
-        .any(|supported| *supported == name)
+        .contains(&name)
 }
 
 fn next_token_from_outputs(outputs: &ort::session::SessionOutputs<'_>) -> AppResult<i64> {

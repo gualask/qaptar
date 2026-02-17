@@ -121,11 +121,35 @@ impl<'a> Recorder<'a> {
         packet: &TimestampedCapturePacket,
         mic_mix_active: bool,
     ) -> Result<(), String> {
+        const SILENT_EPSILON: f32 = 1e-6;
+
         self.last_render_packet_at = Instant::now();
         self.diagnostics.render_samples = self
             .diagnostics
             .render_samples
             .saturating_add(packet.samples.len());
+        self.total_render_samples = self
+            .total_render_samples
+            .saturating_add(packet.samples.len());
+        let packet_peak_abs = packet
+            .samples
+            .iter()
+            .map(|v| v.abs())
+            .fold(0.0f32, f32::max);
+        self.diagnostics.render_peak_abs_max =
+            self.diagnostics.render_peak_abs_max.max(packet_peak_abs);
+        let packet_non_silent = packet
+            .samples
+            .iter()
+            .filter(|v| v.abs() > SILENT_EPSILON)
+            .count();
+        self.diagnostics.render_non_silent_samples = self
+            .diagnostics
+            .render_non_silent_samples
+            .saturating_add(packet_non_silent);
+        self.total_render_non_silent_samples = self
+            .total_render_non_silent_samples
+            .saturating_add(packet_non_silent);
         self.diagnostics.queue_high_water_samples = self
             .diagnostics
             .queue_high_water_samples

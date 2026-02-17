@@ -36,5 +36,6 @@ pub fn is_supported_transcription_model(repo_id: &str, revision: Option<&str>) -
 fn model_kind_label(kind: TranscriptionModelKind) -> &'static str {
     match kind {
         TranscriptionModelKind::Whisper => "whisper",
+        TranscriptionModelKind::ParakeetTdt => "parakeet_tdt",
     }
 }

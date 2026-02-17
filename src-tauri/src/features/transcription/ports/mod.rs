@@ -6,7 +6,7 @@ pub use engine::{
 };
 pub use model_resolver::{
     ModelDownloadProgress, ModelResolverPort, ResolvedModel, ResolvedModelKind,
-    ResolvedWhisperModel,
+    ResolvedParakeetTdtModel, ResolvedWhisperModel,
 };
 
 use std::sync::Arc;

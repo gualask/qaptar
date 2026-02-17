@@ -9,7 +9,6 @@ import {
 
 import {
   parseRedoChunkIndex,
-  parseStartFromChunk,
   prepareRunMutationInput,
 } from "./transcriptionLogic";
 import {
@@ -55,14 +54,14 @@ export function useTranscriptionRunActions(opts: Options) {
     clearLiveChunks();
     setResumeRedoError(null);
 
-    const prepared = prepareRunMutationInput(resumeRedo.runStatePath, resumeRedo.overridesJson);
+    const prepared = prepareRunMutationInput(resumeRedo.runStatePath);
     if (!prepared.ok) {
       setResumeRedoError(prepared.error);
       return null;
     }
 
     return prepared.value;
-  }, [clearLiveChunks, resumeRedo.overridesJson, resumeRedo.runStatePath, setResumeRedoError]);
+  }, [clearLiveChunks, resumeRedo.runStatePath, setResumeRedoError]);
 
   const start = useCallback(async () => {
     clearLiveChunks();
@@ -85,22 +84,17 @@ export function useTranscriptionRunActions(opts: Options) {
     const prepared = buildRunMutationInput();
     if (!prepared) return;
 
-    const startFromChunk = parseStartFromChunk(resumeRedo.startFromChunk);
-    if (!startFromChunk.ok) {
-      setResumeRedoError(startFromChunk.error);
-      return;
-    }
-
     await safeInvoke("transcription_resume", () =>
       transcriptionResume({
         run_state_path: prepared.runPath,
-        overrides: prepared.overrides,
-        start_from_chunk: startFromChunk.value,
+        // TODO: reintroduce overrides with redesigned UX.
+        overrides: {},
+        start_from_chunk: null,
       }),
     );
 
     await refreshAfterRunMutation(prepared.runPath);
-  }, [buildRunMutationInput, refreshAfterRunMutation, resumeRedo.startFromChunk, safeInvoke, setResumeRedoError]);
+  }, [buildRunMutationInput, refreshAfterRunMutation, safeInvoke]);
 
   const redoChunk = useCallback(async () => {
     const prepared = buildRunMutationInput();
@@ -116,7 +110,8 @@ export function useTranscriptionRunActions(opts: Options) {
       transcriptionRedoChunk({
         run_state_path: prepared.runPath,
         chunk_index: chunkIndex.value,
-        overrides: prepared.overrides,
+        // TODO: reintroduce overrides with redesigned UX.
+        overrides: {},
       }),
     );
 

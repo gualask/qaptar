@@ -19,8 +19,8 @@ use crate::shared::logging::LogLevel;
 use super::TranscriptionService;
 
 const SAMPLE_RATE_HZ: u32 = 16_000;
-const CHUNK_LEN_S: f32 = 30.0;
-const OVERLAP_S: f32 = 3.0;
+const DEFAULT_CHUNK_LEN_S: f32 = 30.0;
+const DEFAULT_OVERLAP_S: f32 = 3.0;
 const KV_CACHE_UI_WARNING: &str =
     "KV cache issue detected: using fallback decode. Enable log mode to see detailed diagnostics.";
 const TRANSCRIPTION_DEBUG_COMPONENT: &str = "transcription";
@@ -38,11 +38,25 @@ pub(super) struct WorkerPorts {
     pub engine: Arc<dyn TranscriptionEnginePort>,
 }
 
+struct RunStartNewArgs<'a> {
+    wav_path: PathBuf,
+    run_state_path: PathBuf,
+    base_options: TranscriptionOptions,
+    chunk_len_s: f32,
+    overlap_s: f32,
+    callbacks: WorkerCallbacks,
+    ports: WorkerPorts,
+    stop: &'a Arc<AtomicBool>,
+    stop_honored: &'a Arc<AtomicBool>,
+}
+
 pub(super) enum RunWorkerMode {
     StartNew {
         wav_path: PathBuf,
         run_state_path: PathBuf,
         base_options: TranscriptionOptions,
+        chunk_len_s: f32,
+        overlap_s: f32,
     },
     Resume {
         run_state_path: PathBuf,
@@ -93,15 +107,19 @@ pub(super) fn run_worker(
             wav_path,
             run_state_path,
             base_options,
-        } => run_start_new(
+            chunk_len_s,
+            overlap_s,
+        } => run_start_new(RunStartNewArgs {
             wav_path,
             run_state_path,
             base_options,
+            chunk_len_s,
+            overlap_s,
             callbacks,
             ports,
             stop,
             stop_honored,
-        ),
+        }),
         RunWorkerMode::Resume {
             run_state_path,
             overrides,
@@ -185,15 +203,18 @@ pub(super) fn finalize_job(
     }
 }
 
-fn run_start_new(
-    wav_path: PathBuf,
-    run_state_path: PathBuf,
-    base_options: TranscriptionOptions,
-    callbacks: WorkerCallbacks,
-    ports: WorkerPorts,
-    stop: &Arc<AtomicBool>,
-    stop_honored: &Arc<AtomicBool>,
-) -> AppResult<Transcript> {
+fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
+    let RunStartNewArgs {
+        wav_path,
+        run_state_path,
+        base_options,
+        chunk_len_s,
+        overlap_s,
+        callbacks,
+        ports,
+        stop,
+        stop_honored,
+    } = args;
     if let Some(cb) = callbacks.on_started {
         cb(wav_path.clone());
     }
@@ -223,19 +244,45 @@ fn run_start_new(
             ),
             None,
         );
+        if crate::shared::diagnostic::debug_log::is_enabled() {
+            let stats = compute_audio_stats(&audio);
+            cb(
+                LogLevel::Info,
+                format!(
+                    "Audio stats (mono 16kHz): peak_abs={:.4}, rms={:.4}, mean={:.5}",
+                    stats.peak_abs, stats.rms, stats.mean
+                ),
+                None,
+            );
+        }
     }
 
     let wav_meta = wav_ref_for_path(&wav_path)?;
+    let chunk_len_s = if chunk_len_s.is_finite() && chunk_len_s > 0.0 {
+        chunk_len_s
+    } else {
+        DEFAULT_CHUNK_LEN_S
+    };
+    let overlap_s = if overlap_s.is_finite() && overlap_s >= 0.0 {
+        overlap_s
+    } else {
+        DEFAULT_OVERLAP_S
+    };
+    let overlap_s = if overlap_s < chunk_len_s {
+        overlap_s
+    } else {
+        DEFAULT_OVERLAP_S.min((chunk_len_s - 0.1).max(0.0))
+    };
     let chunking = TranscriptionRunChunking {
         sample_rate_hz: SAMPLE_RATE_HZ,
-        chunk_len_s: CHUNK_LEN_S,
-        overlap_s: OVERLAP_S,
+        chunk_len_s,
+        overlap_s,
     };
     let plan = crate::features::transcription::usecases::compute_chunk_plan(
         audio.len(),
         SAMPLE_RATE_HZ,
-        CHUNK_LEN_S,
-        OVERLAP_S,
+        chunk_len_s,
+        overlap_s,
     )?;
     let mut run_state = crate::features::transcription::usecases::new_run_state(
         wav_meta,
@@ -261,6 +308,43 @@ fn run_start_new(
         stop,
         stop_honored,
     })
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AudioStats {
+    peak_abs: f32,
+    rms: f32,
+    mean: f32,
+}
+
+fn compute_audio_stats(audio: &[f32]) -> AudioStats {
+    if audio.is_empty() {
+        return AudioStats {
+            peak_abs: 0.0,
+            rms: 0.0,
+            mean: 0.0,
+        };
+    }
+
+    let mut peak_abs = 0.0f32;
+    let mut sum = 0.0f64;
+    let mut sum_sq = 0.0f64;
+    for &x in audio {
+        let ax = x.abs();
+        if ax > peak_abs {
+            peak_abs = ax;
+        }
+        sum += x as f64;
+        sum_sq += (x as f64) * (x as f64);
+    }
+    let n = audio.len() as f64;
+    let mean = (sum / n) as f32;
+    let rms = (sum_sq / n).sqrt() as f32;
+    AudioStats {
+        peak_abs,
+        rms,
+        mean,
+    }
 }
 
 fn run_resume(
@@ -485,6 +569,18 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
                 Err(e) => {
                     chunk.status = ChunkStatus::Error;
                     let msg = e.to_string();
+                    if let Some(cb) = args.on_log {
+                        cb(
+                            LogLevel::Error,
+                            format!(
+                                "Chunk {}/{} failed: {}",
+                                (i as u32).saturating_add(1),
+                                total_chunks,
+                                msg
+                            ),
+                            None,
+                        );
+                    }
                     chunk.error = Some(msg.clone());
                     chunk.result = None;
                     error_for_chunk_event = Some((chunk.index, chunk.status, msg));
@@ -711,6 +807,8 @@ mod tests {
             language: Some("it".to_string()),
             return_timestamps: false,
             max_new_tokens: 256,
+            cpu_threads: 0,
+            parakeet_tdt: Default::default(),
         }
     }
 

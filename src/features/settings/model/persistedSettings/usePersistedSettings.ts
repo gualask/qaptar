@@ -32,6 +32,14 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
   const [transcriptionModelRevision, setTranscriptionModelRevision] = useState<string>("");
   const [transcriptionLanguage, setTranscriptionLanguage] = useState<string>("");
   const [transcriptionReturnTimestamps, setTranscriptionReturnTimestamps] = useState<boolean>(false);
+  const [transcriptionCpuThreads, setTranscriptionCpuThreads] = useState<number>(0);
+  const [transcriptionChunkLenS, setTranscriptionChunkLenS] = useState<number>(30);
+  const [transcriptionOverlapS, setTranscriptionOverlapS] = useState<number>(3);
+  const [parakeetSkipLowLevelEnabled, setParakeetSkipLowLevelEnabled] = useState<boolean>(false);
+  const [parakeetSkipLowLevelRmsThreshold, setParakeetSkipLowLevelRmsThreshold] = useState<number>(0.004);
+  const [parakeetSkipLowLevelPeakAbsThreshold, setParakeetSkipLowLevelPeakAbsThreshold] = useState<number>(0.02);
+  const [parakeetDropPunctOnly, setParakeetDropPunctOnly] = useState<boolean>(true);
+  const [parakeetEncoderBackend, setParakeetEncoderBackend] = useState<"auto" | "cpu_only">("auto");
 
   const applySettings = useCallback((settings: AppSettings) => {
     if (isAudioProfileId(settings.profile)) {
@@ -55,6 +63,21 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
     setTranscriptionModelRevision(typeof td?.model_revision === "string" ? td.model_revision : "");
     setTranscriptionLanguage(typeof td?.language === "string" ? td.language : "");
     setTranscriptionReturnTimestamps(!!td?.return_timestamps);
+    setTranscriptionCpuThreads(typeof td?.cpu_threads === "number" ? td.cpu_threads : 0);
+    setTranscriptionChunkLenS(typeof td?.chunk_len_s === "number" ? td.chunk_len_s : 30);
+    setTranscriptionOverlapS(typeof td?.overlap_s === "number" ? td.overlap_s : 3);
+    const p = td?.parakeet_tdt;
+    setParakeetSkipLowLevelEnabled(!!p?.skip_low_level_enabled);
+    setParakeetSkipLowLevelRmsThreshold(
+      typeof p?.skip_low_level_rms_threshold === "number" ? p.skip_low_level_rms_threshold : 0.004,
+    );
+    setParakeetSkipLowLevelPeakAbsThreshold(
+      typeof p?.skip_low_level_peak_abs_threshold === "number"
+        ? p.skip_low_level_peak_abs_threshold
+        : 0.02,
+    );
+    setParakeetDropPunctOnly(p?.drop_punct_only !== false);
+    setParakeetEncoderBackend(p?.encoder_backend === "cpu_only" ? "cpu_only" : "auto");
   }, []);
 
   const reloadSettings = useCallback(async () => {
@@ -131,16 +154,44 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
       modelRevision: string;
       language: string;
       returnTimestamps: boolean;
+      cpuThreads: number;
+      chunkLenS: number;
+      overlapS: number;
+      parakeetTdt: {
+        skipLowLevelEnabled: boolean;
+        skipLowLevelRmsThreshold: number;
+        skipLowLevelPeakAbsThreshold: number;
+        dropPunctOnly: boolean;
+        encoderBackend: "auto" | "cpu_only";
+      };
     }) => {
       setTranscriptionModelRepoId(next.modelRepoId);
       setTranscriptionModelRevision(next.modelRevision);
       setTranscriptionLanguage(next.language);
       setTranscriptionReturnTimestamps(next.returnTimestamps);
+      setTranscriptionCpuThreads(next.cpuThreads);
+      setTranscriptionChunkLenS(next.chunkLenS);
+      setTranscriptionOverlapS(next.overlapS);
+      setParakeetSkipLowLevelEnabled(next.parakeetTdt.skipLowLevelEnabled);
+      setParakeetSkipLowLevelRmsThreshold(next.parakeetTdt.skipLowLevelRmsThreshold);
+      setParakeetSkipLowLevelPeakAbsThreshold(next.parakeetTdt.skipLowLevelPeakAbsThreshold);
+      setParakeetDropPunctOnly(next.parakeetTdt.dropPunctOnly);
+      setParakeetEncoderBackend(next.parakeetTdt.encoderBackend);
       await persistTranscriptionDefaults({
         model_repo_id: next.modelRepoId,
         model_revision: next.modelRevision.trim() ? next.modelRevision : null,
         language: next.language.trim() ? next.language : null,
         return_timestamps: next.returnTimestamps,
+        cpu_threads: next.cpuThreads,
+        chunk_len_s: next.chunkLenS,
+        overlap_s: next.overlapS,
+        parakeet_tdt: {
+          skip_low_level_enabled: next.parakeetTdt.skipLowLevelEnabled,
+          skip_low_level_rms_threshold: next.parakeetTdt.skipLowLevelRmsThreshold,
+          skip_low_level_peak_abs_threshold: next.parakeetTdt.skipLowLevelPeakAbsThreshold,
+          drop_punct_only: next.parakeetTdt.dropPunctOnly,
+          encoder_backend: next.parakeetTdt.encoderBackend,
+        },
       });
     },
     [persistTranscriptionDefaults],
@@ -166,6 +217,16 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
       modelRevision: transcriptionModelRevision,
       language: transcriptionLanguage,
       returnTimestamps: transcriptionReturnTimestamps,
+      cpuThreads: transcriptionCpuThreads,
+      chunkLenS: transcriptionChunkLenS,
+      overlapS: transcriptionOverlapS,
+      parakeetTdt: {
+        skipLowLevelEnabled: parakeetSkipLowLevelEnabled,
+        skipLowLevelRmsThreshold: parakeetSkipLowLevelRmsThreshold,
+        skipLowLevelPeakAbsThreshold: parakeetSkipLowLevelPeakAbsThreshold,
+        dropPunctOnly: parakeetDropPunctOnly,
+        encoderBackend: parakeetEncoderBackend,
+      },
     },
     setPersistedProfile,
     setPersistedMicMode,

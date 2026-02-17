@@ -23,7 +23,6 @@ export function useTranscriptionRuns(opts: Options) {
 
   const [runStatePath, setRunStatePath] = useState<string | null>(null);
   const [runSummary, setRunSummary] = useState<RunStateSummary | null>(null);
-  const [runsQuery, setRunsQuery] = useState<string>("");
   const [runs, setRuns] = useState<RunListItem[]>([]);
   const [resumeRedo, setResumeRedo] = useState<ResumeRedoDraft>(DEFAULT_RESUME_REDO);
   const [resumeRedoError, setResumeRedoError] = useState<string | null>(null);
@@ -32,7 +31,13 @@ export function useTranscriptionRuns(opts: Options) {
 
   const syncRunStatePath = useCallback((path: string | null) => {
     setRunStatePath(path);
-    setResumeRedo((current) => ({ ...current, runStatePath: path ?? "" }));
+    if (!path) {
+      setResumeRedo(DEFAULT_RESUME_REDO);
+      setRunSummary(null);
+      setResumeRedoError(null);
+      return;
+    }
+    setResumeRedo((current) => ({ ...current, runStatePath: path }));
   }, []);
 
   const refreshRunSummary = useCallback(async (path: string | null) => {
@@ -52,7 +57,6 @@ export function useTranscriptionRuns(opts: Options) {
   const refreshRuns = useCallback(async () => {
     const response = await safeInvoke("transcription_list_runs", () =>
       transcriptionListRuns({
-        query: runsQuery.trim() ? runsQuery.trim() : null,
         limit: RUNS_LIMIT,
       }),
     );
@@ -68,13 +72,21 @@ export function useTranscriptionRuns(opts: Options) {
     lastSkippedCorruptedRunsRef.current = response.skipped_corrupted;
 
     setRuns(response.items.map(mapRunListItem));
-  }, [appendUiError, runsQuery, safeInvoke]);
+  }, [appendUiError, safeInvoke]);
 
   const selectRun = useCallback(
     async (path: string) => {
-      syncRunStatePath(path);
+      const trimmedPath = path.trim();
+      if (!trimmedPath) {
+        syncRunStatePath(null);
+        setRunSummary(null);
+        setResumeRedoError(null);
+        return;
+      }
+      setRunStatePath(trimmedPath);
+      setResumeRedo({ ...DEFAULT_RESUME_REDO, runStatePath: trimmedPath });
       setResumeRedoError(null);
-      await refreshRunSummary(path);
+      await refreshRunSummary(trimmedPath);
     },
     [refreshRunSummary, setResumeRedoError, syncRunStatePath],
   );
@@ -100,12 +112,10 @@ export function useTranscriptionRuns(opts: Options) {
   return {
     runStatePath,
     runSummary,
-    runsQuery,
     runs,
     resumeRedo,
     resumeRedoError,
     setRunSummary,
-    setRunsQuery,
     setResumeRedo,
     setResumeRedoError,
     syncRunStatePath,

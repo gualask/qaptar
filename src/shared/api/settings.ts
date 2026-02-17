@@ -39,6 +39,16 @@ export function settingsSetTranscriptionDefaults(args: {
   model_revision: string | null;
   language: string | null;
   return_timestamps: boolean;
+  cpu_threads: number;
+  chunk_len_s: number;
+  overlap_s: number;
+  parakeet_tdt: {
+    skip_low_level_enabled: boolean;
+    skip_low_level_rms_threshold: number;
+    skip_low_level_peak_abs_threshold: number;
+    drop_punct_only: boolean;
+    encoder_backend: "auto" | "cpu_only";
+  };
 }) {
   return invoke("settings_set_transcription_defaults", { args });
 }

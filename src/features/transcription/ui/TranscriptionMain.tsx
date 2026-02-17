@@ -1,19 +1,21 @@
 import { useMemo, useState } from "react";
 import {
-  Copy,
-  ExternalLink,
   FileAudio,
-  FileText,
-  Folder,
+  FolderPlus,
+  FolderOpen,
   Play,
+  RefreshCw,
   RotateCcw,
   Settings2,
   Square,
+  Trash2,
+  X,
 } from "lucide-react";
 
 import { cx } from "@/shared/cx";
 import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
+import { DropdownSelect } from "@/shared/ui/DropdownSelect";
 import { LogsPanel } from "@/shared/ui/LogsPanel";
 import { Panel } from "@/shared/ui/Panel";
 import type { RunListItem } from "@/features/transcription/model/transcriptionTypes";
@@ -25,24 +27,8 @@ import type {
   TranscriptionState,
 } from "@/types";
 import { LivePreviewPanel } from "./LivePreviewPanel";
-import { RecentRunsPanel } from "./RecentRunsPanel";
 
-function statusLabel(state: TranscriptionState | null) {
-  if (!state) return { label: "Loading…", color: "text-slate-400" };
-  switch (state.type) {
-    case "Idle":
-      return { label: "Idle", color: "text-slate-400" };
-    case "Running":
-      if (state.cancel_requested) return { label: "Cancelling…", color: "text-amber-300" };
-      return { label: "Running", color: "text-emerald-400" };
-    case "Completed":
-      return { label: "Completed", color: "text-emerald-400" };
-    case "Cancelled":
-      return { label: "Cancelled", color: "text-slate-400" };
-    case "Error":
-      return { label: "Error", color: "text-rose-400" };
-  }
-}
+const NONE_RUN_ID = "__none__";
 
 function effectiveProgress(state: TranscriptionState | null, progress: TranscriptionProgress | null) {
   if (state?.type === "Running") return progress ?? state.progress;
@@ -53,11 +39,9 @@ export type TranscriptionMainData = {
   state: TranscriptionState | null;
   progress: TranscriptionProgress | null;
   runStatePath: string | null;
-  finalTxtPath: string | null;
   recordingState: RecordingState | null;
   logs: LogEntry[];
   canStart: boolean;
-  hasExistingRun: boolean;
   selectedWavPath: string | null;
   liveChunks: TranscriptionChunkEvent[];
   runSummary: {
@@ -67,13 +51,10 @@ export type TranscriptionMainData = {
     pendingChunks: number;
     chunks: { index: number; status: "pending" | "done" | "error"; error: string | null }[];
   } | null;
-  runsQuery: string;
   runs: RunListItem[];
   resumeRedo: {
     runStatePath: string;
-    startFromChunk: string;
     redoChunkIndex: string;
-    overridesJson: string;
   };
   resumeRedoError: string | null;
 };
@@ -84,26 +65,20 @@ export type TranscriptionMainActions = {
   onChooseInputWav: () => void;
   onClearInputWav: () => void;
   onStopRecording: () => void;
-  onCopyRunStatePath: () => void;
-  onOpenRunState: () => void;
-  onOpenFinalTxt: () => void;
-  onOpenRunsDir: () => void;
-  onReleaseResources: () => void;
+  onClearSelectedRun: () => void;
+  onOpenOutputDir: () => void;
   onChooseRunState: () => void;
   onClearLogs: () => void;
   onChangeResumeRedo: (next: TranscriptionMainData["resumeRedo"]) => void;
   onResume: () => void;
   onRedoChunk: () => void;
-  onChangeRunsQuery: (next: string) => void;
   onRefreshRuns: () => void;
   onSelectRun: (runStatePath: string) => void;
   onDeleteRun: (runStatePath: string) => void;
-  onCleanOldRuns: () => void;
 };
 
 type ConfirmState =
   | { kind: "none" }
-  | { kind: "clean-old-runs" }
   | { kind: "delete-run"; runStatePath: string; wavPath: string };
 
 function currentRunInputPath(state: TranscriptionState | null): string | null {
@@ -125,20 +100,33 @@ export function TranscriptionMain(props: {
   actions: TranscriptionMainActions;
 }) {
   const [confirmState, setConfirmState] = useState<ConfirmState>({ kind: "none" });
+  const [chunkFilter, setChunkFilter] = useState<"all" | "pending" | "done" | "error">("all");
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
 
-  const status = useMemo(() => statusLabel(props.data.state), [props.data.state]);
   const progress = useMemo(
     () => effectiveProgress(props.data.state, props.data.progress),
     [props.data.progress, props.data.state],
   );
   const isRunning = props.data.state?.type === "Running";
+  const hasTranscriptionError = props.data.state?.type === "Error";
+  const transcriptionErrorMessage =
+    props.data.state?.type === "Error" ? props.data.state.message : null;
   const cancelRequested = props.data.state?.type === "Running" && props.data.state.cancel_requested;
-  const hasSelectedRun = props.data.resumeRedo.runStatePath.trim().length > 0;
-  const isPreparingFirstChunk =
-    isRunning &&
-    !cancelRequested &&
-    (progress?.done_chunks ?? 0) === 0 &&
-    props.data.liveChunks.length === 0;
+  const selectedRunStatePath = (props.data.runStatePath ?? "").trim();
+  const hasSelectedRun = selectedRunStatePath.length > 0;
+  const selectedRedoIndex = useMemo(() => {
+    const raw = props.data.resumeRedo.redoChunkIndex.trim();
+    if (!raw) return null;
+    const parsed = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) return null;
+    return parsed;
+  }, [props.data.resumeRedo.redoChunkIndex]);
+
+  const visibleChunks = useMemo(() => {
+    const chunks = props.data.runSummary?.chunks ?? [];
+    if (chunkFilter === "all") return chunks;
+    return chunks.filter((c) => c.status === chunkFilter);
+  }, [chunkFilter, props.data.runSummary]);
 
   const recordingBusy =
     props.data.recordingState?.type === "Recording" || props.data.recordingState?.type === "Starting";
@@ -146,55 +134,99 @@ export function TranscriptionMain(props: {
   const selectedInputPath = props.data.selectedWavPath?.trim() ?? "";
   const runInputPath = useMemo(() => currentRunInputPath(props.data.state), [props.data.state]);
 
-  const headerHint = useMemo(() => {
-    if (isRunning) {
-      if (isPreparingFirstChunk) {
-        return "Preparing model and first chunk... this can take up to about a minute on first run.";
-      }
-      return "Transcription is running. Monitor progress, live preview, and logs below.";
-    }
-    if (props.data.canStart) {
-      return "Ready. Press Start to transcribe the selected WAV.";
-    }
-    return "Choose an input WAV below to start a new run.";
-  }, [isPreparingFirstChunk, isRunning, props.data.canStart]);
-
   const closeConfirmDialog = () => setConfirmState({ kind: "none" });
 
   const onConfirmDialog = () => {
-    if (confirmState.kind === "clean-old-runs") {
-      props.actions.onCleanOldRuns();
-      closeConfirmDialog();
-      return;
-    }
     if (confirmState.kind === "delete-run") {
       props.actions.onDeleteRun(confirmState.runStatePath);
       closeConfirmDialog();
     }
   };
 
+  const selectRunFromUi = (runStatePath: string) => {
+    props.actions.onSelectRun(runStatePath);
+  };
+
+  const runOptions = useMemo(() => {
+    const toName = (path: string) => {
+      const parts = path.replace(/\\/g, "/").split("/");
+      return parts[parts.length - 1] || path;
+    };
+    return props.data.runs.map((r) => {
+      const wavName = r.wavPath.replace(/\\/g, "/").split("/").pop() || r.wavPath;
+      const status = `${r.doneChunks}/${r.totalChunks}`;
+      return {
+        id: r.runStatePath,
+        label: `${wavName} (${status})`,
+        sublabel: toName(r.runStatePath),
+      };
+    });
+  }, [props.data.runs]);
+
   return (
     <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
-      <header className="p-6 pb-3 shrink-0">
-        <div className="flex items-center justify-between gap-6 mb-4">
-          <div>
-            <h2 className="text-xl font-bold mb-1 flex items-center gap-2">
-              <FileText className="h-5 w-5 text-emerald-400" />
-              Transcription
-            </h2>
-            <div className="flex items-center gap-2 text-sm text-slate-500">
-              <span
-                className={cx(
-                  "inline-block w-2 h-2 rounded-full shadow-[0_0_10px_rgba(16,185,129,0.9)]",
-                  isRunning ? "bg-emerald-400 animate-pulse" : "bg-slate-600",
-                )}
-              />
-              Status: <span className={status.color}>{status.label}</span>
-            </div>
-            <div className="mt-1 text-xs text-slate-600">{headerHint}</div>
+      <header className="p-5 pb-2 shrink-0">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <Panel className="px-4 py-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-800 text-slate-400 border border-slate-700">
+                    <FileAudio className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate font-mono text-xs text-slate-300">
+                      {selectedInputPath || "(no file selected)"}
+                    </div>
+                    {runInputPath && runInputPath !== selectedInputPath ? (
+                      <div className="truncate text-[10px] text-slate-500">Current run: {runInputPath}</div>
+                    ) : (
+                      <div className="truncate text-[10px] text-slate-500">Input WAV</div>
+                    )}
+                    <div className="truncate text-[10px] text-slate-600">
+                      Output files are saved next to this WAV file.
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={props.actions.onChooseInputWav}
+                    disabled={isRunning}
+                  >
+                    <Settings2 className="h-4 w-4" />
+                    Change
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={props.actions.onClearInputWav}
+                    disabled={isRunning || selectedInputPath.length === 0}
+                  >
+                    <X className="h-4 w-4" />
+                    Clear
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={props.actions.onOpenOutputDir}
+                    disabled={!hasSelectedRun && selectedInputPath.length === 0}
+                    title="Open output WAV folder"
+                  >
+                    <FolderOpen className="h-4 w-4" />
+                    Output Folder
+                  </Button>
+                </div>
+              </div>
+            </Panel>
           </div>
 
-          <div className="flex flex-col items-end gap-2">
+          <div className="shrink-0 flex flex-col items-end gap-2 pt-1">
             <Button
               type="button"
               variant={isRunning ? "danger" : "primary"}
@@ -205,51 +237,65 @@ export function TranscriptionMain(props: {
               {isRunning ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4" />}
               {isRunning ? (cancelRequested ? "Cancelling…" : "Cancel") : "Start"}
             </Button>
-            {!isRunning && !props.data.canStart ? (
-              <div className="text-[11px] text-slate-500">Select an input WAV to start a new run.</div>
-            ) : null}
           </div>
         </div>
 
-        <Panel className="px-4 py-2.5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-800 text-slate-400 border border-slate-700">
-                <FileAudio className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="truncate font-mono text-xs text-slate-300">
-                  {selectedInputPath || "(no file selected)"}
-                </div>
-                {runInputPath && runInputPath !== selectedInputPath ? (
-                  <div className="truncate text-[10px] text-slate-500">Current run: {runInputPath}</div>
-                ) : (
-                  <div className="truncate text-[10px] text-slate-500">Input WAV</div>
-                )}
-              </div>
+        <Panel className="px-4 py-2.5 mt-2">
+          <div className="min-w-0">
+            <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
+              Selected run
             </div>
-
-            <div className="flex shrink-0 gap-2">
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <div className="min-w-[260px] max-w-[520px] flex-1">
+                <DropdownSelect
+                  placeholder="(none)"
+                  disabled={isRunning}
+                  searchable={false}
+                  items={[
+                    { id: NONE_RUN_ID, label: "(none)", sublabel: "No run selected" },
+                    ...runOptions,
+                  ]}
+                  valueId={props.data.runStatePath?.trim() || NONE_RUN_ID}
+                  onChange={(nextId) => {
+                    if (nextId === NONE_RUN_ID) {
+                      props.actions.onClearSelectedRun();
+                      return;
+                    }
+                    selectRunFromUi(nextId);
+                  }}
+                  onOpen={props.actions.onRefreshRuns}
+                />
+              </div>
               <Button
                 type="button"
-                variant="secondary"
-                size="sm"
-                onClick={props.actions.onChooseInputWav}
-                disabled={isRunning}
-              >
-                <Settings2 className="h-4 w-4" />
-                Change
-              </Button>
-              <Button
-                type="button"
+                size="icon"
                 variant="ghost"
-                size="sm"
-                onClick={props.actions.onClearInputWav}
-                disabled={isRunning || selectedInputPath.length === 0}
+                onClick={props.actions.onRefreshRuns}
+                title="Refresh runs"
               >
-                Clear
+                <RefreshCw className="h-4 w-4" />
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={props.actions.onChooseRunState}
+                disabled={isRunning}
+                title="Import run state JSON"
+              >
+                <FolderPlus className="h-4 w-4" />
+                Import
               </Button>
             </div>
+            {props.data.runStatePath ? (
+              <div className="mt-1 text-[10px] text-slate-600 break-words">
+                {props.data.runStatePath}
+              </div>
+            ) : (
+              <div className="mt-1 text-[10px] text-slate-600">
+                Pick a previous run to resume/redo. This also loads its WAV into Input.
+              </div>
+            )}
           </div>
         </Panel>
 
@@ -262,13 +308,14 @@ export function TranscriptionMain(props: {
               </div>
             </div>
             <Button type="button" size="sm" variant="secondary" onClick={props.actions.onStopRecording}>
+              <Square className="h-4 w-4" />
               Stop recording
             </Button>
           </div>
         ) : null}
       </header>
 
-      <div className="px-6 pb-6 flex-1 min-h-0 flex flex-col gap-4 overflow-hidden">
+      <div className="px-5 pb-5 flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
         <div className="flex-1 min-h-0 overflow-y-auto pr-1">
           {progress ? (
             <div className="rounded-2xl border border-slate-800 bg-slate-950/40 p-4 mb-5">
@@ -295,292 +342,147 @@ export function TranscriptionMain(props: {
             </div>
           ) : null}
 
-          {props.data.state?.type === "Error" ? (
+          {hasTranscriptionError ? (
             <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 mb-5">
               <div className="text-sm font-semibold text-rose-200 mb-1">Transcription error</div>
-              <div className="text-xs text-rose-200/70 break-words">{props.data.state.message}</div>
+              <div className="text-xs text-rose-200/70 break-words">{transcriptionErrorMessage}</div>
             </div>
           ) : null}
 
-          <details className="rounded-2xl border border-slate-800 bg-slate-950/30 mb-5">
+          <details
+            className="rounded-2xl border border-slate-800 bg-slate-950/30 mb-5"
+            open={advancedOpen}
+            onToggle={(e) => setAdvancedOpen((e.currentTarget as HTMLDetailsElement).open)}
+          >
             <summary className="cursor-pointer select-none px-4 py-3">
               <div className="text-sm font-semibold text-slate-200">Advanced tools</div>
               <div className="text-xs text-slate-500 mt-1">
-                Run selection, recovery, and maintenance.
+                Recovery and maintenance.
               </div>
             </summary>
 
             <div className="px-4 pb-4 space-y-5 border-t border-slate-800/80 pt-4">
-              <div className="rounded-2xl border border-slate-800 bg-slate-950/40 p-4">
-                <div className="text-sm font-semibold text-slate-200">Selected run</div>
-                {props.data.runStatePath ? (
-                  <>
-                    <div className="mt-2 text-xs text-slate-500 break-words">
-                      File: <span className="text-slate-300">{props.data.runStatePath}</span>
-                    </div>
-                    {props.data.runSummary ? (
-                      <div className="mt-2 text-xs text-slate-500">
-                        Progress:{" "}
-                        <span className="text-slate-300 font-mono tabular-nums">
-                          {props.data.runSummary.doneChunks}/{props.data.runSummary.totalChunks}
-                        </span>
-                        {" · "}
-                        Pending:{" "}
-                        <span className="text-amber-200 font-mono tabular-nums">
-                          {props.data.runSummary.pendingChunks}
-                        </span>
-                        {" · "}
-                        Errors:{" "}
-                        <span className="text-rose-200 font-mono tabular-nums">
-                          {props.data.runSummary.errorChunks}
-                        </span>
-                      </div>
-                    ) : null}
-                  </>
-                ) : (
-                  <div className="mt-2 text-xs text-slate-500">
-                    No run selected yet. Select one from Recent runs.
+              <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0 text-xs text-slate-500">
+                    Resume processes pending chunks. For redo, click a chunk below to select it.
                   </div>
-                )}
-
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <Button type="button" size="sm" variant="secondary" onClick={props.actions.onOpenRunsDir}>
-                    <Folder className="h-4 w-4" />
-                    Open runs folder
-                  </Button>
-                  <Button type="button" size="sm" variant="secondary" onClick={props.actions.onReleaseResources}>
-                    Release model memory
-                  </Button>
+                  <div className="shrink-0 flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={props.actions.onResume}
+                      disabled={isRunning || !hasSelectedRun}
+                      title="Resume pending chunks"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      Resume
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={props.actions.onRedoChunk}
+                      disabled={isRunning || !hasSelectedRun || selectedRedoIndex === null}
+                      title="Redo selected chunk"
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      Redo
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="danger"
+                      onClick={() =>
+                        setConfirmState({
+                          kind: "delete-run",
+                          runStatePath: selectedRunStatePath,
+                          wavPath: selectedRunStatePath,
+                        })
+                      }
+                      disabled={isRunning || !hasSelectedRun}
+                      title="Delete selected run"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      Delete
+                    </Button>
+                  </div>
                 </div>
-              </div>
 
-              <RecentRunsPanel
-                runsQuery={props.data.runsQuery}
-                runs={props.data.runs}
-                selectedRunStatePath={props.data.runStatePath}
-                isRunning={isRunning}
-                onChangeRunsQuery={props.actions.onChangeRunsQuery}
-                onRefreshRuns={props.actions.onRefreshRuns}
-                onRequestCleanOldRuns={() => setConfirmState({ kind: "clean-old-runs" })}
-                onSelectRun={props.actions.onSelectRun}
-                onRequestDeleteRun={(runStatePath, wavPath) =>
-                  setConfirmState({
-                    kind: "delete-run",
-                    runStatePath,
-                    wavPath,
-                  })
-                }
-              />
-
-              <div className="rounded-2xl border border-slate-800 bg-slate-950/40 p-4">
-                <div className="text-sm font-semibold text-slate-200 mb-3">Run recovery</div>
-
-                <div className="space-y-3">
-                  {props.data.runSummary ? (
-                    <div className="rounded-xl border border-slate-800 bg-slate-950/30 p-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="text-xs font-semibold text-slate-200">Chunks</div>
-                        <div className="text-[10px] font-mono tabular-nums text-slate-500">
-                          {props.data.runSummary.doneChunks}/{props.data.runSummary.totalChunks} done ·{" "}
-                          {props.data.runSummary.pendingChunks} pending · {props.data.runSummary.errorChunks} error
-                        </div>
-                      </div>
-                      <div className="mt-3 grid grid-cols-6 gap-2">
-                        {props.data.runSummary.chunks.slice(0, 24).map((c) => (
-                          <button
-                            key={c.index}
-                            type="button"
-                            disabled={isRunning || (c.status !== "done" && c.status !== "error")}
-                            onClick={() =>
-                              props.actions.onChangeResumeRedo({
-                                ...props.data.resumeRedo,
-                                redoChunkIndex: String(c.index),
-                              })
-                            }
-                            className={cx(
-                              "px-2 py-1 rounded-lg text-[10px] font-mono tabular-nums border transition",
-                              c.status === "done"
-                                ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/15"
-                                : c.status === "error"
-                                  ? "border-rose-500/20 bg-rose-500/10 text-rose-200 hover:bg-rose-500/15"
-                                  : "border-slate-800 bg-slate-900/30 text-slate-500 cursor-default",
-                              isRunning && "opacity-60 cursor-not-allowed",
-                            )}
-                            title={c.error ?? undefined}
-                          >
-                            {c.index}
-                          </button>
-                        ))}
-                      </div>
-                      {props.data.runSummary.totalChunks > 24 ? (
-                        <div className="mt-2 text-[10px] text-slate-600">Showing first 24 chunks.</div>
-                      ) : null}
+              {!props.data.runSummary ? (
+                <div className="text-xs text-slate-500">
+                  {hasSelectedRun
+                    ? "Selected run details are unavailable. Try selecting the run again."
+                    : "No run selected. Use Selected run above to enable recovery actions."}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/30 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-slate-200">Chunks</div>
+                    <div className="text-[10px] font-mono tabular-nums text-slate-500">
+                      {props.data.runSummary.doneChunks}/{props.data.runSummary.totalChunks} done ·{" "}
+                      {props.data.runSummary.pendingChunks} pending · {props.data.runSummary.errorChunks} error
                     </div>
-                  ) : (
-                    <div className="text-xs text-slate-500">
-                      {hasSelectedRun
-                        ? "Selected run details are unavailable. Try selecting the run again."
-                        : "No run selected. Select a run in Recent runs to enable recovery actions."}
-                    </div>
-                  )}
+                  </div>
 
-                  {props.data.resumeRedoError ? (
-                    <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-                      {props.data.resumeRedoError}
-                    </div>
-                  ) : null}
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-xl border border-slate-800 bg-slate-950/30 p-3">
-                      <div className="text-xs font-semibold text-slate-200 mb-2">Resume</div>
-                      <Button
+                  <div className="mt-3 flex items-center gap-2">
+                    {(["all", "error", "pending", "done"] as const).map((k) => (
+                      <button
+                        key={k}
                         type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={props.actions.onResume}
-                        disabled={isRunning || !hasSelectedRun}
+                        disabled={isRunning}
+                        onClick={() => setChunkFilter(k)}
+                        className={cx(
+                          "px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-[0.12em] border",
+                          chunkFilter === k
+                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                            : "border-slate-800 bg-slate-900/30 text-slate-500 hover:bg-slate-900/40",
+                          isRunning && "opacity-60 cursor-not-allowed",
+                        )}
                       >
-                        <RotateCcw className="h-4 w-4" />
-                        Resume pending
-                      </Button>
-                    </div>
+                        {k}
+                      </button>
+                    ))}
+                  </div>
 
-                    <div className="rounded-xl border border-slate-800 bg-slate-950/30 p-3">
-                      <div className="text-xs font-semibold text-slate-200 mb-2">Redo chunk</div>
-                      <div className="flex items-center gap-2 mb-3">
-                        <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
-                          Chunk index
-                        </div>
-                        <input
-                          value={props.data.resumeRedo.redoChunkIndex}
-                          onChange={(e) =>
-                            props.actions.onChangeResumeRedo({
-                              ...props.data.resumeRedo,
-                              redoChunkIndex: e.currentTarget.value,
-                            })
-                          }
+                  <div className="mt-3 max-h-44 overflow-auto pr-1">
+                    <div className="flex flex-wrap gap-2">
+                      {visibleChunks.map((c) => (
+                        <button
+                          key={c.index}
+                          type="button"
                           disabled={isRunning || !hasSelectedRun}
-                          className={cx(
-                            "ml-auto w-24 px-3 py-2 rounded-xl text-xs font-mono tabular-nums",
-                            "bg-slate-900/40 border border-slate-800 text-white placeholder:text-slate-600",
-                            "focus:ring-2 focus:ring-emerald-400/70 focus:border-transparent transition-all outline-none",
-                          )}
-                        />
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={props.actions.onRedoChunk}
-                        disabled={isRunning || !hasSelectedRun}
-                      >
-                        Redo
-                      </Button>
-                    </div>
-                  </div>
-
-                  {!hasSelectedRun ? (
-                    <div className="text-xs text-slate-500">
-                      Select a run in Recent runs (or choose one manually) to enable Resume and Redo.
-                    </div>
-                  ) : null}
-
-                  <div className="rounded-xl border border-slate-800 bg-slate-950/20 p-3">
-                    <div className="text-xs font-semibold text-slate-300">Run options</div>
-                    <div className="mt-3 space-y-3">
-                      <div className="flex items-center gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={props.actions.onChooseRunState}
-                          disabled={isRunning}
-                        >
-                          Choose run…
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={props.actions.onOpenRunState}
-                          disabled={isRunning}
-                          title="Open run state JSON"
-                        >
-                          <ExternalLink className="h-4 w-4" />
-                          Open
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={props.actions.onCopyRunStatePath}
-                          disabled={!props.data.runStatePath}
-                          title="Copy run state path"
-                        >
-                          <Copy className="h-4 w-4" />
-                          Copy
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          disabled={props.data.state?.type !== "Completed"}
-                          onClick={props.actions.onOpenFinalTxt}
-                          title="Open final transcript file"
-                        >
-                          <ExternalLink className="h-4 w-4" />
-                          TXT
-                        </Button>
-                      </div>
-
-                      <div>
-                        <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600 mb-1">
-                          Start from chunk (resume)
-                        </div>
-                        <input
-                          value={props.data.resumeRedo.startFromChunk}
-                          onChange={(e) =>
+                          onClick={() =>
                             props.actions.onChangeResumeRedo({
                               ...props.data.resumeRedo,
-                              startFromChunk: e.currentTarget.value,
+                              redoChunkIndex: String(c.index),
                             })
                           }
-                          placeholder="(empty)"
                           className={cx(
-                            "block w-40 px-3 py-2 rounded-xl text-xs font-mono tabular-nums",
-                            "bg-slate-900/40 border border-slate-800 text-white placeholder:text-slate-600",
-                            "focus:ring-2 focus:ring-emerald-400/70 focus:border-transparent transition-all outline-none",
+                            "px-2 py-1 rounded-lg text-[10px] font-mono tabular-nums border transition",
+                            c.status === "done"
+                              ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/15"
+                              : c.status === "error"
+                                ? "border-rose-500/20 bg-rose-500/10 text-rose-200 hover:bg-rose-500/15"
+                                : "border-amber-500/20 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15",
+                            selectedRedoIndex === c.index && "ring-2 ring-emerald-400/60",
+                            isRunning && "opacity-60 cursor-not-allowed",
                           )}
-                        />
-                      </div>
-
-                      <div>
-                        <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600 mb-1">
-                          Overrides (JSON object)
-                        </div>
-                        <textarea
-                          value={props.data.resumeRedo.overridesJson}
-                          onChange={(e) =>
-                            props.actions.onChangeResumeRedo({
-                              ...props.data.resumeRedo,
-                              overridesJson: e.currentTarget.value,
-                            })
-                          }
-                          rows={4}
-                          className={cx(
-                            "block w-full px-3 py-2 rounded-xl text-xs font-mono",
-                            "bg-slate-900/40 border border-slate-800 text-white placeholder:text-slate-600",
-                            "focus:ring-2 focus:ring-emerald-400/70 focus:border-transparent transition-all outline-none",
-                          )}
-                        />
-                        <div className="mt-1 text-[10px] text-slate-600">
-                          Example: {"{ \"vad_enabled\": true, \"vad_threshold\": 0.55 }"}
-                        </div>
-                      </div>
+                          title={c.error ?? undefined}
+                        >
+                          {c.index}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 </div>
-              </div>
+              )}
+
+              {props.data.resumeRedoError ? (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  {props.data.resumeRedoError}
+                </div>
+              ) : null}
             </div>
           </details>
         </div>
@@ -597,17 +499,13 @@ export function TranscriptionMain(props: {
 
       <ConfirmDialog
         open={confirmState.kind !== "none"}
-        title={confirmState.kind === "clean-old-runs" ? "Clean old runs?" : "Delete selected run?"}
-        description={
-          confirmState.kind === "clean-old-runs"
-            ? "This keeps the 8 most recent runs and deletes the rest."
-            : "This deletes the run-state JSON and final transcript file, if present."
-        }
+        title="Delete selected run?"
+        description="This deletes the run-state JSON and final transcript file, if present."
         details={
           confirmState.kind === "delete-run" ? <div className="break-words">{confirmState.wavPath}</div> : undefined
         }
         cancelLabel="Cancel"
-        confirmLabel={confirmState.kind === "clean-old-runs" ? "Clean old" : "Delete run"}
+        confirmLabel="Delete run"
         confirmVariant="danger"
         onConfirm={onConfirmDialog}
         onCancel={closeConfirmDialog}

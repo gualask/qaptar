@@ -22,6 +22,8 @@ impl TranscriptionService {
             wav_path,
             run_state_path,
             options,
+            chunk_len_s,
+            overlap_s,
             on_started,
             on_progress,
             on_model_download,
@@ -52,6 +54,8 @@ impl TranscriptionService {
             wav_path,
             run_state_path: run_state_path.clone(),
             base_options: options,
+            chunk_len_s,
+            overlap_s,
         };
         let callbacks = WorkerCallbacks {
             on_started,

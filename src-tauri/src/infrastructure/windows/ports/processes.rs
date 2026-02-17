@@ -14,6 +14,7 @@ impl ProcessesPort for WindowsProcessesPort {
             .into_iter()
             .map(|p| ProcessInfo {
                 pid: p.pid,
+                parent_pid: p.parent_pid,
                 name: p.name,
                 exe_path: p.exe_path,
             })

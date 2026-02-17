@@ -1,11 +1,18 @@
+import { ArrowDown } from "lucide-react";
+
 import { Button } from "@/shared/ui/Button";
 import { Panel } from "@/shared/ui/Panel";
 import type { TranscriptionChunkEvent } from "@/types";
 import { useLivePreviewAutoFollow } from "./useLivePreviewAutoFollow";
 
-function chunkPreview(text: string) {
+function chunkPreview(status: TranscriptionChunkEvent["status"], text: string) {
+  const s = String(status ?? "");
   const t = (text ?? "").trim();
-  if (!t) return "(empty)";
+  if (!t) {
+    if (s === "pending") return "…";
+    if (s === "done") return "Silence/noise";
+    return "(empty)";
+  }
   const oneLine = t.replace(/\s+/g, " ");
   return oneLine.length > 240 ? `${oneLine.slice(0, 240)}…` : oneLine;
 }
@@ -28,6 +35,7 @@ export function LivePreviewPanel(props: { chunks: TranscriptionChunkEvent[] }) {
           </div>
           {!autoFollow ? (
             <Button type="button" size="sm" variant="ghost" onClick={jumpToLatest}>
+              <ArrowDown className="h-4 w-4" />
               Jump to latest
             </Button>
           ) : null}
@@ -41,9 +49,9 @@ export function LivePreviewPanel(props: { chunks: TranscriptionChunkEvent[] }) {
                 chunk {c.chunk_index} • {String(c.status).toUpperCase()}
               </div>
               {String(c.status) === "error" ? (
-                <div className="mt-1 text-rose-200/80 break-words">{c.error ?? "(error)"}</div>
+                <div className="mt-1 text-slate-400 break-words">Failed</div>
               ) : (
-                <div className="mt-1 text-slate-200 break-words">{chunkPreview(c.text)}</div>
+                <div className="mt-1 text-slate-200 break-words">{chunkPreview(c.status, c.text)}</div>
               )}
             </div>
           ))}

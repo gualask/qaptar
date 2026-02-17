@@ -4,20 +4,27 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { transcriptionGetRunsDir } from "@/shared/api";
 
-import { withFinalTxtExtension } from "./transcriptionTypes";
-
 type SafeInvoke = <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
 
 type Options = {
   safeInvoke: SafeInvoke;
-  runStatePath: string | null;
-  resumeRedoRunStatePath: string;
+  outputWavPath: string | null;
   setWavPath: (path: string | null) => void;
-  syncRunStatePath: (path: string | null) => void;
+  onSelectRunPath: (path: string) => Promise<void> | void;
 };
 
+function parentDirPath(path: string): string | null {
+  const trimmed = path.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return null;
+  const lastSlash = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  if (lastSlash < 0) return null;
+  if (lastSlash === 0) return trimmed.slice(0, 1);
+  if (lastSlash === 2 && /^[A-Za-z]:[\\/]/.test(trimmed)) return trimmed.slice(0, 3);
+  return trimmed.slice(0, lastSlash);
+}
+
 export function useTranscriptionFileActions(opts: Options) {
-  const { safeInvoke, runStatePath, resumeRedoRunStatePath, setWavPath, syncRunStatePath } = opts;
+  const { safeInvoke, outputWavPath, setWavPath, onSelectRunPath } = opts;
 
   const openPathSafely = useCallback(
     async (path: string) => {
@@ -40,38 +47,27 @@ export function useTranscriptionFileActions(opts: Options) {
   }, [setWavPath]);
 
   const chooseRunState = useCallback(async () => {
+    const runsDirPath = await safeInvoke("transcription_get_runs_dir", transcriptionGetRunsDir);
     const selected = await openDialog({
       directory: false,
       multiple: false,
       title: "Choose transcription run state",
       filters: [{ name: "Run state JSON", extensions: ["json"] }],
+      defaultPath: runsDirPath ?? undefined,
     });
     if (typeof selected !== "string") return;
-    syncRunStatePath(selected);
-  }, [syncRunStatePath]);
+    await onSelectRunPath(selected);
+  }, [onSelectRunPath, safeInvoke]);
 
-  const openRunState = useCallback(async () => {
-    const runPath = resumeRedoRunStatePath.trim() || runStatePath?.trim() || "";
-    await openPathSafely(runPath);
-  }, [openPathSafely, resumeRedoRunStatePath, runStatePath]);
-
-  const openFinalTxt = useCallback(async () => {
-    const runPath = resumeRedoRunStatePath.trim() || runStatePath?.trim() || "";
-    if (!runPath) return;
-    await openPathSafely(withFinalTxtExtension(runPath));
-  }, [openPathSafely, resumeRedoRunStatePath, runStatePath]);
-
-  const openRunsDir = useCallback(async () => {
-    const runsDirPath = await safeInvoke("transcription_get_runs_dir", transcriptionGetRunsDir);
-    if (!runsDirPath) return;
-    await openPathSafely(runsDirPath);
-  }, [openPathSafely, safeInvoke]);
+  const openOutputDir = useCallback(async () => {
+    const outputDirPath = parentDirPath(outputWavPath ?? "");
+    if (!outputDirPath) return;
+    await openPathSafely(outputDirPath);
+  }, [openPathSafely, outputWavPath]);
 
   return {
     chooseWav,
     chooseRunState,
-    openRunState,
-    openFinalTxt,
-    openRunsDir,
+    openOutputDir,
   };
 }

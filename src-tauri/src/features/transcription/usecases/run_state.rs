@@ -23,6 +23,24 @@ pub fn validate_override_patch(patch: &TranscriptionOptionsPatch) -> AppResult<(
             "override patch max_new_tokens must be > 0",
         ));
     }
+    if let Some(parakeet) = patch.parakeet_tdt.as_ref() {
+        if let Some(skip) = parakeet.skip_low_level.as_ref() {
+            if let Some(v) = skip.rms_threshold {
+                if !v.is_finite() || v < 0.0 {
+                    return Err(AppError::invalid_input(
+                        "override patch parakeet_tdt.skip_low_level.rms_threshold must be >= 0",
+                    ));
+                }
+            }
+            if let Some(v) = skip.peak_abs_threshold {
+                if !v.is_finite() || v < 0.0 {
+                    return Err(AppError::invalid_input(
+                        "override patch parakeet_tdt.skip_low_level.peak_abs_threshold must be >= 0",
+                    ));
+                }
+            }
+        }
+    }
     Ok(())
 }
 
@@ -53,6 +71,26 @@ pub fn apply_options_patch(
 
     if let Some(max_new_tokens) = patch.max_new_tokens {
         out.max_new_tokens = max_new_tokens;
+    }
+
+    if let Some(parakeet_patch) = patch.parakeet_tdt.as_ref() {
+        if let Some(skip_patch) = parakeet_patch.skip_low_level.as_ref() {
+            if let Some(enabled) = skip_patch.enabled {
+                out.parakeet_tdt.skip_low_level.enabled = enabled;
+            }
+            if let Some(v) = skip_patch.rms_threshold {
+                out.parakeet_tdt.skip_low_level.rms_threshold = v.max(0.0);
+            }
+            if let Some(v) = skip_patch.peak_abs_threshold {
+                out.parakeet_tdt.skip_low_level.peak_abs_threshold = v.max(0.0);
+            }
+        }
+        if let Some(v) = parakeet_patch.drop_punct_only {
+            out.parakeet_tdt.drop_punct_only = v;
+        }
+        if let Some(v) = parakeet_patch.encoder_backend {
+            out.parakeet_tdt.encoder_backend = v;
+        }
     }
 
     if out.max_new_tokens == 0 {
@@ -358,6 +396,8 @@ mod tests {
             language: Some("it".to_string()),
             return_timestamps: false,
             max_new_tokens: 256,
+            cpu_threads: 0,
+            parakeet_tdt: Default::default(),
         }
     }
 
@@ -406,6 +446,7 @@ mod tests {
                 language: Some(None),
                 return_timestamps: Some(true),
                 max_new_tokens: Some(128),
+                parakeet_tdt: None,
             },
         )
         .unwrap();

@@ -4,9 +4,12 @@ use hf_hub::api::sync::ApiBuilder;
 use hf_hub::api::Progress as HfProgress;
 use hf_hub::{Cache, Repo, RepoType};
 
-use crate::features::transcription::domain::ModelRef;
+use crate::features::transcription::domain::{
+    lookup_supported_transcription_model, ModelRef, TranscriptionModelKind,
+};
 use crate::features::transcription::ports::{
-    ModelDownloadProgress, ModelResolverPort, ResolvedModel, ResolvedWhisperModel,
+    ModelDownloadProgress, ModelResolverPort, ResolvedModel, ResolvedParakeetTdtModel,
+    ResolvedWhisperModel,
 };
 use crate::shared::error::{AppError, AppResult};
 
@@ -16,6 +19,10 @@ const DECODER_WITH_PAST_ONNX: &str = "onnx/decoder_with_past_model.onnx";
 const CONFIG_JSON: &str = "config.json";
 const TOKENIZER_JSON: &str = "tokenizer.json";
 const TOKENIZER_CONFIG_JSON: &str = "tokenizer_config.json";
+const PARAKEET_TDT_ENCODER_ONNX: &str = "encoder-model.onnx";
+const PARAKEET_TDT_ENCODER_ONNX_DATA: &str = "encoder-model.onnx.data";
+const PARAKEET_TDT_DECODER_JOINT_ONNX: &str = "decoder_joint-model.onnx";
+const PARAKEET_TDT_VOCAB_TXT: &str = "vocab.txt";
 
 pub struct HfHubModelResolver {
     api: hf_hub::api::sync::Api,
@@ -34,6 +41,33 @@ impl HfHubModelResolver {
 
 impl ModelResolverPort for HfHubModelResolver {
     fn resolve_model(
+        &self,
+        model: &ModelRef,
+        on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
+    ) -> AppResult<ResolvedModel> {
+        let def = lookup_supported_transcription_model(&model.repo_id, model.revision.as_deref())
+            .ok_or_else(|| {
+            AppError::invalid_input(format!(
+                "unsupported transcription model: {}{}",
+                model.repo_id,
+                model
+                    .revision
+                    .as_deref()
+                    .map(|r| format!("@{r}"))
+                    .unwrap_or_default()
+            ))
+        })?;
+        match def.kind {
+            TranscriptionModelKind::Whisper => self.resolve_whisper_model(model, on_progress),
+            TranscriptionModelKind::ParakeetTdt => {
+                self.resolve_parakeet_tdt_model(model, on_progress)
+            }
+        }
+    }
+}
+
+impl HfHubModelResolver {
+    fn resolve_whisper_model(
         &self,
         model: &ModelRef,
         on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
@@ -77,6 +111,43 @@ impl ModelResolverPort for HfHubModelResolver {
             config_json_path,
             tokenizer_json_path,
             tokenizer_config_json_path,
+        }))
+    }
+
+    fn resolve_parakeet_tdt_model(
+        &self,
+        model: &ModelRef,
+        on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
+    ) -> AppResult<ResolvedModel> {
+        let revision = model.revision.clone().unwrap_or_else(|| "main".to_string());
+
+        let repo = Repo::with_revision(model.repo_id.clone(), RepoType::Model, revision.clone());
+        let cache_repo = self.cache.repo(repo.clone());
+        let api_repo = self.api.repo(repo);
+        let required = |filename: &str| {
+            get_or_download_artifact(&cache_repo, &api_repo, filename, true, on_progress).and_then(
+                |path| {
+                    path.ok_or_else(|| {
+                        AppError::infrastructure(
+                            "hf-hub download",
+                            format!("missing required artifact `{filename}`"),
+                        )
+                    })
+                },
+            )
+        };
+
+        let encoder_model_path = required(PARAKEET_TDT_ENCODER_ONNX)?;
+        let _encoder_model_data_path = required(PARAKEET_TDT_ENCODER_ONNX_DATA)?;
+        let decoder_joint_model_path = required(PARAKEET_TDT_DECODER_JOINT_ONNX)?;
+        let vocab_txt_path = required(PARAKEET_TDT_VOCAB_TXT)?;
+
+        Ok(ResolvedModel::ParakeetTdt(ResolvedParakeetTdtModel {
+            repo_id: model.repo_id.clone(),
+            revision,
+            encoder_model_path,
+            decoder_joint_model_path,
+            vocab_txt_path,
         }))
     }
 }

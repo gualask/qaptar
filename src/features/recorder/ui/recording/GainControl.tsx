@@ -96,6 +96,7 @@ export function GainControl(props: {
         onClick={() => props.onChangeGainDb(0)}
         className="w-full"
       >
+        <RotateCcw className="h-4 w-4" />
         Reset
       </Button>
     </div>

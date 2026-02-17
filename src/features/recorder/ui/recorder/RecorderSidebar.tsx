@@ -1,10 +1,9 @@
-import { Bug } from "lucide-react";
-
 import type {
   RecorderScreenActions,
   RecorderScreenData,
   RecorderScreenSettings,
 } from "@/features/recorder/ui/RecorderScreen";
+import { RotateCcw, Wrench } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { Section } from "@/shared/ui/Section";
 import { MicRow } from "@/features/recorder/ui/recording/MicRow";
@@ -39,16 +38,8 @@ export function RecorderSidebar(props: {
 
       <Section title="Tools">
         <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant={props.settings.debugLogEnabled ? "secondary" : "ghost"}
-            onClick={() => props.actions.onToggleDebugLog(!props.settings.debugLogEnabled)}
-          >
-            <Bug className="h-4 w-4" />
-            Debug log: {props.settings.debugLogEnabled ? "On" : "Off"}
-          </Button>
           <Button type="button" size="sm" variant="secondary" onClick={props.actions.onRepairWav}>
+            <Wrench className="h-4 w-4" />
             Repair WAV…
           </Button>
           {props.data.recordingState?.type === "Error" ? (
@@ -58,6 +49,7 @@ export function RecorderSidebar(props: {
               variant="secondary"
               onClick={props.actions.onResetRecording}
             >
+              <RotateCcw className="h-4 w-4" />
               Reset Error
             </Button>
           ) : null}

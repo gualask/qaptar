@@ -1,5 +1,3 @@
-import { useMemo } from "react";
-
 import type {
   RecorderScreenActions,
   RecorderScreenData,
@@ -7,14 +5,6 @@ import type {
 } from "@/features/recorder/ui/RecorderScreen";
 import { useRecordingTimer } from "./useRecordingTimer";
 import { isStartDisabled } from "@/shared/recordingUi";
-
-function statusLabel(state: RecorderScreenData["recordingState"]) {
-  if (!state) return { label: "Loading…", color: "text-slate-400" };
-  if (state.type === "Idle") return { label: "Idle", color: "text-slate-400" };
-  if (state.type === "Starting") return { label: "Starting…", color: "text-emerald-300" };
-  if (state.type === "Recording") return { label: "Recording", color: "text-emerald-400" };
-  return { label: "Error", color: "text-red-400" };
-}
 
 export function useRecorderWorkspaceHeaderModel(props: {
   settings: RecorderScreenSettings;
@@ -27,7 +17,6 @@ export function useRecorderWorkspaceHeaderModel(props: {
     props.data.recordingState?.type === "Starting";
 
   const timer = useRecordingTimer(isRecording);
-  const status = useMemo(() => statusLabel(props.data.recordingState), [props.data.recordingState]);
 
   const startDisabled = isStartDisabled({
     isWindows: props.settings.isWindows,
@@ -39,7 +28,6 @@ export function useRecorderWorkspaceHeaderModel(props: {
     isRecording,
     isBusy,
     timerLabel: isRecording ? timer.label : "00:00:00",
-    status,
     startDisabled: isBusy ? false : startDisabled,
     onPrimaryClick: isBusy ? props.actions.onStop : props.actions.onStart,
     primaryLabel: isBusy ? "Stop" : "Start",

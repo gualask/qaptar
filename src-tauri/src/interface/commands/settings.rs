@@ -1,6 +1,5 @@
 use super::common::parse_profile;
-use crate::shared::settings_service::{AppSettings, SettingsService};
-use serde::Deserialize;
+use crate::shared::settings_service::{AppSettings, SettingsService, TranscriptionDefaults};
 
 #[tauri::command]
 pub fn settings_get(service: tauri::State<'_, SettingsService>) -> AppSettings {
@@ -75,25 +74,12 @@ pub fn settings_set_render_device_id(
         .map_err(|e| e.to_string())
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct SettingsSetTranscriptionDefaultsArgs {
-    pub model_repo_id: String,
-    pub model_revision: Option<String>,
-    pub language: Option<String>,
-    pub return_timestamps: bool,
-}
-
 #[tauri::command]
 pub fn settings_set_transcription_defaults(
     settings: tauri::State<'_, SettingsService>,
-    args: SettingsSetTranscriptionDefaultsArgs,
+    args: TranscriptionDefaults,
 ) -> std::result::Result<(), String> {
     settings
-        .set_transcription_defaults(
-            args.model_repo_id,
-            args.model_revision,
-            args.language,
-            args.return_timestamps,
-        )
+        .set_transcription_defaults(args)
         .map_err(|e| e.to_string())
 }

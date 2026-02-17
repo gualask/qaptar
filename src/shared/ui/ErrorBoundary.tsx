@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type PropsWithChildren } from "react";
+import { RefreshCw, RotateCcw } from "lucide-react";
 
 import { Button } from "./Button";
 import { Panel } from "./Panel";
@@ -32,9 +33,11 @@ export class ErrorBoundary extends Component<
           </pre>
           <div className="mt-4 flex gap-2">
             <Button type="button" variant="secondary" size="sm" onClick={() => this.setState({ error: null })}>
+              <RotateCcw className="h-4 w-4" />
               Try to recover
             </Button>
             <Button type="button" variant="secondary" size="sm" onClick={() => window.location.reload()}>
+              <RefreshCw className="h-4 w-4" />
               Reload
             </Button>
           </div>

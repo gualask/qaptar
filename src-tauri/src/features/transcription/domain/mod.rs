@@ -29,7 +29,7 @@ pub struct ModelRefPatch {
     pub revision: Option<Option<String>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct TranscriptionOptions {
     pub model: ModelRef,
@@ -37,19 +37,103 @@ pub struct TranscriptionOptions {
     pub return_timestamps: bool,
     #[serde(default = "default_max_new_tokens")]
     pub max_new_tokens: usize,
+    /// Best-effort CPU limit for ORT sessions. 0 means "ORT default".
+    #[serde(default)]
+    pub cpu_threads: u16,
+    #[serde(default)]
+    pub parakeet_tdt: ParakeetTdtTuning,
 }
 
 fn default_max_new_tokens() -> usize {
     256
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct TranscriptionOptionsPatch {
     pub model: Option<ModelRefPatch>,
     pub language: Option<Option<String>>,
     pub return_timestamps: Option<bool>,
     pub max_new_tokens: Option<usize>,
+    pub parakeet_tdt: Option<ParakeetTdtTuningPatch>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ParakeetTdtTuning {
+    #[serde(default)]
+    pub skip_low_level: SkipLowLevelAudio,
+    #[serde(default = "default_drop_punct_only")]
+    pub drop_punct_only: bool,
+    #[serde(default)]
+    pub encoder_backend: ParakeetEncoderBackend,
+}
+
+fn default_drop_punct_only() -> bool {
+    true
+}
+
+impl Default for ParakeetTdtTuning {
+    fn default() -> Self {
+        Self {
+            skip_low_level: SkipLowLevelAudio::default(),
+            drop_punct_only: default_drop_punct_only(),
+            encoder_backend: ParakeetEncoderBackend::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ParakeetTdtTuningPatch {
+    pub skip_low_level: Option<SkipLowLevelAudioPatch>,
+    pub drop_punct_only: Option<bool>,
+    pub encoder_backend: Option<ParakeetEncoderBackend>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ParakeetEncoderBackend {
+    #[default]
+    Auto,
+    CpuOnly,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SkipLowLevelAudio {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_rms_threshold")]
+    pub rms_threshold: f32,
+    #[serde(default = "default_peak_abs_threshold")]
+    pub peak_abs_threshold: f32,
+}
+
+fn default_rms_threshold() -> f32 {
+    0.004
+}
+
+fn default_peak_abs_threshold() -> f32 {
+    0.02
+}
+
+impl Default for SkipLowLevelAudio {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            rms_threshold: default_rms_threshold(),
+            peak_abs_threshold: default_peak_abs_threshold(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SkipLowLevelAudioPatch {
+    pub enabled: Option<bool>,
+    pub rms_threshold: Option<f32>,
+    pub peak_abs_threshold: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

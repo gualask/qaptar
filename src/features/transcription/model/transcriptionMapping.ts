@@ -25,7 +25,6 @@ export function mapRunListItem(item: TranscriptionRunListItem): RunListItem {
   return {
     runStatePath: item.run_state_path,
     wavPath: item.wav_path,
-    fileModifiedUnixMs: item.file_modified_unix_ms,
     modelRepoId: item.model_repo_id,
     modelRevision: item.model_revision,
     language: item.language,

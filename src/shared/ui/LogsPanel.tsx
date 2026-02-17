@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 
 import type { LogEntry } from "@/types";
 import { Button } from "@/shared/ui/Button";
@@ -48,6 +49,7 @@ export function LogsPanel(props: {
             onClick={props.onClear}
             disabled={props.logs.length === 0}
           >
+            <X className="h-4 w-4" />
             Clear
           </Button>
         ) : null}
@@ -84,4 +86,3 @@ export function LogsPanel(props: {
     </div>
   );
 }
-

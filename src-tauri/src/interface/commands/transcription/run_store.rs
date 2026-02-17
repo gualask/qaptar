@@ -8,8 +8,6 @@ use crate::shared::error::{AppError, AppResult};
 pub struct TranscriptionRunListItem {
     pub run_state_path: String,
     pub wav_path: String,
-    pub created_unix_ms: u64,
-    pub file_modified_unix_ms: u64,
     pub model_repo_id: Option<String>,
     pub model_revision: Option<String>,
     pub language: Option<String>,
@@ -28,7 +26,6 @@ pub struct TranscriptionRunListResponse {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct TranscriptionListRunsArgs {
-    pub query: Option<String>,
     pub limit: Option<u32>,
 }
 
@@ -49,12 +46,7 @@ pub fn transcription_list_runs(
 ) -> std::result::Result<TranscriptionRunListResponse, String> {
     let runs_dir = transcription_runs_dir(&app)?;
 
-    list_runs_in_dir(
-        &runs_dir,
-        args.query.as_deref(),
-        args.limit.unwrap_or(8).min(50),
-    )
-    .map_err(|e| e.to_string())
+    list_runs_in_dir(&runs_dir, args.limit.unwrap_or(8).min(50)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -95,7 +87,6 @@ fn transcription_runs_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, 
 
 fn list_runs_in_dir(
     runs_dir: &std::path::Path,
-    query: Option<&str>,
     limit: u32,
 ) -> AppResult<TranscriptionRunListResponse> {
     if limit == 0 {
@@ -111,17 +102,13 @@ fn list_runs_in_dir(
         });
     }
 
-    let query = query
-        .map(|q| q.trim().to_lowercase())
-        .filter(|q| !q.is_empty());
-
     let entries = read_run_state_entries_sorted(runs_dir)?;
 
     let mut out: Vec<TranscriptionRunListItem> = Vec::new();
     let mut skipped_corrupted: u32 = 0;
     let want = limit as usize;
 
-    for (path, modified_ms) in entries {
+    for (path, _) in entries {
         if out.len() >= want {
             break;
         }
@@ -134,29 +121,13 @@ fn list_runs_in_dir(
             }
         };
 
-        if let Some(q) = query.as_ref() {
-            if !matches_query(&state, q) {
-                continue;
-            }
-        }
-
-        out.push(map_run_list_item(&path, modified_ms, state));
+        out.push(map_run_list_item(&path, state));
     }
 
     Ok(TranscriptionRunListResponse {
         items: out,
         skipped_corrupted,
     })
-}
-
-fn matches_query(
-    state: &crate::features::transcription::domain::TranscriptionRunState,
-    query: &str,
-) -> bool {
-    let q = query.to_lowercase();
-    let wav_path = state.wav.path.to_lowercase();
-    let model_repo_id = state.base_options.model.repo_id.to_lowercase();
-    wav_path.contains(&q) || model_repo_id.contains(&q)
 }
 
 fn summarize_chunk_counts(
@@ -178,15 +149,12 @@ fn summarize_chunk_counts(
 
 fn map_run_list_item(
     path: &std::path::Path,
-    modified_ms: u64,
     state: crate::features::transcription::domain::TranscriptionRunState,
 ) -> TranscriptionRunListItem {
     let (total, done, pending, error) = summarize_chunk_counts(&state.chunks);
     TranscriptionRunListItem {
         run_state_path: path.display().to_string(),
         wav_path: state.wav.path,
-        created_unix_ms: state.created_unix_ms,
-        file_modified_unix_ms: modified_ms,
         model_repo_id: Some(state.base_options.model.repo_id),
         model_revision: state.base_options.model.revision,
         language: state.base_options.language,
@@ -292,6 +260,8 @@ mod tests {
             language: Some("it".to_string()),
             return_timestamps: true,
             max_new_tokens: 256,
+            cpu_threads: 0,
+            parakeet_tdt: Default::default(),
         };
         let chunks = statuses
             .iter()
@@ -327,18 +297,6 @@ mod tests {
     }
 
     #[test]
-    fn matches_query_checks_wav_and_model() {
-        let state = build_state(
-            "C:\\audio\\meeting.wav",
-            "onnx-community/whisper-tiny-ONNX",
-            &[ChunkStatus::Pending],
-        );
-        assert!(matches_query(&state, "meeting"));
-        assert!(matches_query(&state, "whisper-tiny"));
-        assert!(!matches_query(&state, "not-found"));
-    }
-
-    #[test]
     fn summarize_chunk_counts_returns_expected_totals() {
         let state = build_state(
             "C:\\audio\\meeting.wav",
@@ -364,9 +322,8 @@ mod tests {
             "onnx-community/whisper-tiny-ONNX",
             &[ChunkStatus::Done, ChunkStatus::Pending],
         );
-        let item = map_run_list_item(std::path::Path::new("C:\\runs\\state.json"), 456, state);
+        let item = map_run_list_item(std::path::Path::new("C:\\runs\\state.json"), state);
         assert_eq!(item.run_state_path, "C:\\runs\\state.json");
-        assert_eq!(item.file_modified_unix_ms, 456);
         assert_eq!(
             item.model_repo_id.as_deref(),
             Some("onnx-community/whisper-tiny-ONNX")

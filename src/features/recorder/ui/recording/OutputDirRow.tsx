@@ -1,4 +1,4 @@
-import { FolderOpen, Settings2 } from "lucide-react";
+import { ExternalLink, FolderOpen, Settings2, X } from "lucide-react";
 
 import { Button } from "@/shared/ui/Button";
 import { Panel } from "@/shared/ui/Panel";
@@ -44,9 +44,11 @@ export function OutputDirRow(props: {
             onClick={props.onOpenOutputDir}
             disabled={!!props.outputDirResolveError}
           >
+            <ExternalLink className="h-4 w-4" />
             Open
           </Button>
           <Button type="button" variant="ghost" size="sm" onClick={props.onClearOutputDir}>
+            <X className="h-4 w-4" />
             Reset
           </Button>
         </div>
