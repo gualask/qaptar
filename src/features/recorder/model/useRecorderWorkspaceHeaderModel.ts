@@ -37,7 +37,6 @@ export function useRecorderWorkspaceHeaderModel(props: {
       effectiveOutputDir: props.settings.effectiveOutputDir,
       outputDirResolveError: props.settings.outputDirResolveError,
       onChooseOutputDir: props.actions.onChooseOutputDir,
-      onClearOutputDir: props.actions.onClearOutputDir,
       onOpenOutputDir: props.actions.onOpenOutputDir,
     },
   };

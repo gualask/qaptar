@@ -39,7 +39,7 @@ export function RecorderSidebar(props: {
       <Section title="Tools">
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="secondary" onClick={props.actions.onRepairWav}>
-            <Wrench className="h-4 w-4" />
+            <Wrench className="h-3.5 w-3.5" />
             Repair WAV…
           </Button>
           {props.data.recordingState?.type === "Error" ? (
@@ -49,8 +49,8 @@ export function RecorderSidebar(props: {
               variant="secondary"
               onClick={props.actions.onResetRecording}
             >
-              <RotateCcw className="h-4 w-4" />
-              Reset Error
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset error
             </Button>
           ) : null}
         </div>

@@ -44,7 +44,6 @@ export type RecorderScreenActions = {
   onChangeGainsDb: (next: { renderGainDb: number; micGainDb: number }) => void;
   onChangeRenderDeviceId: (next: string | null) => void;
   onChooseOutputDir: () => void;
-  onClearOutputDir: () => void;
   onOpenOutputDir: () => void;
   onToggleDebugLog: (enabled: boolean) => void;
   onStart: () => void;

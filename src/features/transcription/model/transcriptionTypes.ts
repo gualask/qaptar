@@ -34,12 +34,6 @@ export type TranscriptionDefaults = {
     encoderBackend: "auto" | "cpu_only";
   };
 };
-
-export type ResumeRedoDraft = {
-  runStatePath: string;
-  redoChunkIndex: string;
-};
-
 export type ChunkUiStatus = "pending" | "done" | "error";
 
 export type RunStateSummary = {
@@ -48,7 +42,7 @@ export type RunStateSummary = {
   doneChunks: number;
   errorChunks: number;
   pendingChunks: number;
-  chunks: { index: number; status: ChunkUiStatus; error: string | null }[];
+  chunks: { index: number; status: ChunkUiStatus; text: string; error: string | null }[];
 };
 
 export type RunListItem = {
@@ -75,12 +69,7 @@ export type SupportedTranscriptionModel = {
 
 export const DEFAULT_MODEL_REPO_ID = "onnx-community/whisper-tiny-ONNX";
 export const RUNS_LIMIT = 8;
-export const LIVE_CHUNKS_LIMIT = 200;
-
-export const DEFAULT_RESUME_REDO: ResumeRedoDraft = {
-  runStatePath: "",
-  redoChunkIndex: "",
-};
+export const LIVE_CHUNKS_LIMIT = 10_000;
 
 function trimToNull(value: string): string | null {
   const trimmed = value.trim();

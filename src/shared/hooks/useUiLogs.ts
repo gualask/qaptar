@@ -2,25 +2,45 @@ import { useCallback, useState } from "react";
 
 import type { LogEntry } from "@/types";
 
-export function useUiLogs() {
-  const [uiLogs, setUiLogs] = useState<LogEntry[]>([]);
+export type UiLogScope = "app" | "recording" | "transcription";
 
-  const appendUiLog = useCallback((entry: LogEntry) => {
-    setUiLogs((prev) => [...prev, entry]);
+type ScopedLogEntry = {
+  scope: UiLogScope;
+  entry: LogEntry;
+};
+
+export function useUiLogs() {
+  const [uiLogs, setUiLogs] = useState<ScopedLogEntry[]>([]);
+
+  const appendUiLog = useCallback((entry: LogEntry, scope: UiLogScope = "app") => {
+    setUiLogs((prev) => [...prev, { scope, entry }]);
   }, []);
 
   const appendUiWarn = useCallback(
-    (message: string) => {
-      appendUiLog({ ts_ms: Date.now(), level: "warn", message, path: null });
+    (message: string, scope: UiLogScope = "app") => {
+      appendUiLog({ ts_ms: Date.now(), level: "warn", message, path: null }, scope);
     },
     [appendUiLog],
   );
 
-  const appendUiError = useCallback((message: string) => {
-    appendUiLog({ ts_ms: Date.now(), level: "error", message, path: null });
+  const appendUiError = useCallback((message: string, scope: UiLogScope = "app") => {
+    appendUiLog({ ts_ms: Date.now(), level: "error", message, path: null }, scope);
   }, [appendUiLog]);
 
-  const clearUiLogs = useCallback(() => setUiLogs([]), []);
+  const clearUiLogs = useCallback((scope?: UiLogScope) => {
+    setUiLogs((prev) => (scope ? prev.filter((item) => item.scope !== scope) : []));
+  }, []);
 
-  return { uiLogs, appendUiLog, appendUiWarn, appendUiError, clearUiLogs };
+  const getUiLogs = useCallback(
+    (scope?: UiLogScope) =>
+      (scope ? uiLogs.filter((item) => item.scope === scope) : uiLogs).map((item) => item.entry),
+    [uiLogs],
+  );
+
+  return {
+    getUiLogs,
+    appendUiWarn,
+    appendUiError,
+    clearUiLogs,
+  };
 }

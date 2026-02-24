@@ -22,7 +22,7 @@ use crate::interface::commands::settings::{
 use crate::interface::commands::transcription::{
     transcription_cancel, transcription_clean_old_runs, transcription_clear_logs,
     transcription_compute_run_state_path, transcription_delete_run, transcription_get_logs,
-    transcription_get_run_state_summary, transcription_get_runs_dir, transcription_get_state,
+    transcription_get_run_chunks, transcription_get_runs_dir, transcription_get_state,
     transcription_list_runs, transcription_list_supported_models, transcription_redo_chunk,
     transcription_release_resources, transcription_resume, transcription_start,
 };
@@ -79,7 +79,7 @@ pub fn run() {
             transcription_get_logs,
             transcription_clear_logs,
             transcription_compute_run_state_path,
-            transcription_get_run_state_summary,
+            transcription_get_run_chunks,
             transcription_list_runs,
             transcription_clean_old_runs,
             transcription_delete_run,

@@ -7,24 +7,15 @@ import {
   transcriptionStart,
 } from "@/shared/api";
 
-import {
-  parseRedoChunkIndex,
-  prepareRunMutationInput,
-} from "./transcriptionLogic";
-import {
-  startArgsFromDraft,
-  type ResumeRedoDraft,
-  type TranscriptionConfigDraft,
-} from "./transcriptionTypes";
+import { startArgsFromDraft, type TranscriptionConfigDraft } from "./transcriptionTypes";
 
 type SafeInvoke = <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
 
 type Options = {
   safeInvoke: SafeInvoke;
   draft: TranscriptionConfigDraft;
-  resumeRedo: ResumeRedoDraft;
+  runStatePath: string | null;
   clearLiveChunks: () => void;
-  setResumeRedoError: (message: string | null) => void;
   syncRunStatePath: (path: string | null) => void;
   refreshRunSummary: (path: string | null) => Promise<void>;
   refreshRuns: () => Promise<void>;
@@ -34,9 +25,8 @@ export function useTranscriptionRunActions(opts: Options) {
   const {
     safeInvoke,
     draft,
-    resumeRedo,
+    runStatePath,
     clearLiveChunks,
-    setResumeRedoError,
     syncRunStatePath,
     refreshRunSummary,
     refreshRuns,
@@ -50,18 +40,16 @@ export function useTranscriptionRunActions(opts: Options) {
     [refreshRunSummary, refreshRuns],
   );
 
+  const getSelectedRunPath = useCallback(() => {
+    return (runStatePath ?? "").trim();
+  }, [runStatePath]);
+
   const buildRunMutationInput = useCallback(() => {
     clearLiveChunks();
-    setResumeRedoError(null);
-
-    const prepared = prepareRunMutationInput(resumeRedo.runStatePath);
-    if (!prepared.ok) {
-      setResumeRedoError(prepared.error);
-      return null;
-    }
-
-    return prepared.value;
-  }, [clearLiveChunks, resumeRedo.runStatePath, setResumeRedoError]);
+    const selectedRunPath = getSelectedRunPath();
+    if (!selectedRunPath) return null;
+    return { runPath: selectedRunPath };
+  }, [clearLiveChunks, getSelectedRunPath]);
 
   const start = useCallback(async () => {
     clearLiveChunks();
@@ -96,32 +84,27 @@ export function useTranscriptionRunActions(opts: Options) {
     await refreshAfterRunMutation(prepared.runPath);
   }, [buildRunMutationInput, refreshAfterRunMutation, safeInvoke]);
 
-  const redoChunk = useCallback(async () => {
+  const redoChunkAt = useCallback(async (chunkIndex: number) => {
+    if (!Number.isFinite(chunkIndex) || chunkIndex < 0) return;
     const prepared = buildRunMutationInput();
     if (!prepared) return;
-
-    const chunkIndex = parseRedoChunkIndex(resumeRedo.redoChunkIndex);
-    if (!chunkIndex.ok) {
-      setResumeRedoError(chunkIndex.error);
-      return;
-    }
 
     await safeInvoke("transcription_redo_chunk", () =>
       transcriptionRedoChunk({
         run_state_path: prepared.runPath,
-        chunk_index: chunkIndex.value,
+        chunk_index: Math.trunc(chunkIndex),
         // TODO: reintroduce overrides with redesigned UX.
         overrides: {},
       }),
     );
 
     await refreshAfterRunMutation(prepared.runPath);
-  }, [buildRunMutationInput, refreshAfterRunMutation, resumeRedo.redoChunkIndex, safeInvoke, setResumeRedoError]);
+  }, [buildRunMutationInput, refreshAfterRunMutation, safeInvoke]);
 
   return {
     start,
     cancel,
     resume,
-    redoChunk,
+    redoChunkAt,
   };
 }

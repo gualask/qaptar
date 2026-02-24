@@ -126,11 +126,6 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
     await persistOutputDir(selected);
   }, [persistOutputDir]);
 
-  const clearOutputDir = useCallback(async () => {
-    setOutputDir("");
-    await persistOutputDir(null);
-  }, [persistOutputDir]);
-
   const setPersistedGainsDb = useCallback(
     async (next: { renderGainDb: number; micGainDb: number }) => {
       setRenderGainDb(next.renderGainDb);
@@ -232,7 +227,6 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
     setPersistedMicMode,
     setPersistedCaptureMode,
     chooseOutputDir,
-    clearOutputDir,
     setPersistedGainsDb,
     setPersistedRenderDeviceId,
     setPersistedTranscriptionDefaults,

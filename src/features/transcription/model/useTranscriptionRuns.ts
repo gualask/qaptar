@@ -3,12 +3,12 @@ import { useCallback, useRef, useState } from "react";
 import {
   transcriptionCleanOldRuns,
   transcriptionDeleteRun,
-  transcriptionGetRunStateSummary,
+  transcriptionGetRunChunks,
   transcriptionListRuns,
 } from "@/shared/api";
 
-import { mapRunListItem, mapRunSummary } from "./transcriptionMapping";
-import { DEFAULT_RESUME_REDO, RUNS_LIMIT, type ResumeRedoDraft, type RunListItem, type RunStateSummary } from "./transcriptionTypes";
+import { mapRunChunksResponse, mapRunListItem } from "./transcriptionMapping";
+import { RUNS_LIMIT, type RunListItem, type RunStateSummary } from "./transcriptionTypes";
 
 type SafeInvoke = <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
 
@@ -24,20 +24,14 @@ export function useTranscriptionRuns(opts: Options) {
   const [runStatePath, setRunStatePath] = useState<string | null>(null);
   const [runSummary, setRunSummary] = useState<RunStateSummary | null>(null);
   const [runs, setRuns] = useState<RunListItem[]>([]);
-  const [resumeRedo, setResumeRedo] = useState<ResumeRedoDraft>(DEFAULT_RESUME_REDO);
-  const [resumeRedoError, setResumeRedoError] = useState<string | null>(null);
 
   const lastSkippedCorruptedRunsRef = useRef<number>(0);
 
   const syncRunStatePath = useCallback((path: string | null) => {
     setRunStatePath(path);
     if (!path) {
-      setResumeRedo(DEFAULT_RESUME_REDO);
       setRunSummary(null);
-      setResumeRedoError(null);
-      return;
     }
-    setResumeRedo((current) => ({ ...current, runStatePath: path }));
   }, []);
 
   const refreshRunSummary = useCallback(async (path: string | null) => {
@@ -47,8 +41,8 @@ export function useTranscriptionRuns(opts: Options) {
       return;
     }
     try {
-      const summary = await transcriptionGetRunStateSummary(trimmedPath);
-      setRunSummary(mapRunSummary(summary));
+      const summary = await transcriptionGetRunChunks(trimmedPath);
+      setRunSummary(mapRunChunksResponse(summary));
     } catch {
       setRunSummary(null);
     }
@@ -80,15 +74,12 @@ export function useTranscriptionRuns(opts: Options) {
       if (!trimmedPath) {
         syncRunStatePath(null);
         setRunSummary(null);
-        setResumeRedoError(null);
         return;
       }
       setRunStatePath(trimmedPath);
-      setResumeRedo({ ...DEFAULT_RESUME_REDO, runStatePath: trimmedPath });
-      setResumeRedoError(null);
       await refreshRunSummary(trimmedPath);
     },
-    [refreshRunSummary, setResumeRedoError, syncRunStatePath],
+    [refreshRunSummary, syncRunStatePath],
   );
 
   const deleteRun = useCallback(
@@ -97,11 +88,10 @@ export function useTranscriptionRuns(opts: Options) {
       if (runStatePath?.trim() === path.trim()) {
         syncRunStatePath(null);
         setRunSummary(null);
-        setResumeRedoError(null);
       }
       await refreshRuns();
     },
-    [refreshRuns, runStatePath, safeInvoke, setResumeRedoError, syncRunStatePath],
+    [refreshRuns, runStatePath, safeInvoke, syncRunStatePath],
   );
 
   const cleanOldRuns = useCallback(async () => {
@@ -113,11 +103,7 @@ export function useTranscriptionRuns(opts: Options) {
     runStatePath,
     runSummary,
     runs,
-    resumeRedo,
-    resumeRedoError,
     setRunSummary,
-    setResumeRedo,
-    setResumeRedoError,
     syncRunStatePath,
     refreshRunSummary,
     refreshRuns,

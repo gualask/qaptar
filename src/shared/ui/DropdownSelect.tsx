@@ -11,6 +11,9 @@ export function DropdownSelect(props: {
   label?: string;
   placeholder?: string;
   disabled?: boolean;
+  title?: string;
+  size?: "sm" | "md";
+  showSelectedSublabel?: boolean;
   searchable?: boolean;
   searchPlaceholder?: string;
   items: DropdownSelectItem[];
@@ -20,6 +23,8 @@ export function DropdownSelect(props: {
   onOpen?: () => void;
 }) {
   const placeholder = props.placeholder ?? "(select)";
+  const size = props.size ?? "md";
+  const showSelectedSublabel = props.showSelectedSublabel ?? true;
   const searchable = props.searchable ?? props.items.length > 8;
 
   const model = useDropdownSelectModel({
@@ -36,7 +41,7 @@ export function DropdownSelect(props: {
   const { setActiveId, setQuery, toggleOpen } = model.actions;
 
   return (
-    <div className="w-full min-w-0 space-y-2" ref={rootRef}>
+    <div className={cx("w-full min-w-0", size === "sm" ? "space-y-1.5" : "space-y-2")} ref={rootRef}>
       {props.label ? (
         <div className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-500">
           {props.label}
@@ -47,10 +52,12 @@ export function DropdownSelect(props: {
         <button
           type="button"
           disabled={props.disabled}
+          title={props.title}
           aria-expanded={open}
           onClick={toggleOpen}
           className={cx(
-            "w-full rounded-xl bg-slate-900/60 border border-slate-800 px-3 py-2 text-sm text-slate-100 text-left",
+            "w-full rounded-xl bg-slate-900/60 border border-slate-800 text-slate-100 text-left",
+            size === "sm" ? "px-3 py-1.5 text-xs" : "px-3 py-2 text-sm",
             "focus:outline-none focus:ring-2 focus:ring-emerald-500/60",
             "transition-colors hover:bg-slate-900/80 hover:border-slate-700",
             "disabled:opacity-50 disabled:cursor-not-allowed",
@@ -59,15 +66,15 @@ export function DropdownSelect(props: {
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="truncate">{selected ? selected.label : placeholder}</div>
-              {selected?.sublabel ? (
-                <div className="mt-0.5 truncate text-[10px] text-slate-500">
+              {showSelectedSublabel && selected?.sublabel ? (
+                <div className={cx("truncate text-[10px] text-slate-500", size === "sm" ? "mt-0" : "mt-0.5")}>
                   {selected.sublabel}
                 </div>
               ) : null}
             </div>
             <ChevronDown
               className={cx(
-                "h-4 w-4 text-slate-400 transition-transform",
+                size === "sm" ? "h-3.5 w-3.5 text-slate-400 transition-transform" : "h-4 w-4 text-slate-400 transition-transform",
                 open && "rotate-180",
               )}
             />

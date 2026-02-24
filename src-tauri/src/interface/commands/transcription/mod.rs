@@ -6,8 +6,8 @@ mod logs;
 mod redo;
 mod resources;
 mod resume;
+mod run_chunks;
 mod run_state_path;
-mod run_state_summary;
 mod run_store;
 mod start;
 mod supported_models;
@@ -22,7 +22,7 @@ pub use resources::{
     transcription_release_resources,
 };
 pub use resume::transcription_resume;
-pub use run_state_summary::transcription_get_run_state_summary;
+pub use run_chunks::transcription_get_run_chunks;
 pub use run_store::transcription_clean_old_runs;
 pub use run_store::{transcription_delete_run, transcription_list_runs};
 pub use start::transcription_start;

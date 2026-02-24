@@ -54,9 +54,11 @@ export function RecorderMainPanels(props: {
       </div>
 
       <LogsPanel
-        title="System Trace"
+        title="System trace"
         logs={props.data.logs}
         onClear={props.actions.onClearLogs}
+        collapsible
+        defaultCollapsed={false}
       />
     </section>
   );

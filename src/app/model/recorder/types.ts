@@ -24,7 +24,6 @@ export type RecorderSettingsModel = {
   setPersistedGainsDb: (next: { renderGainDb: number; micGainDb: number }) => Promise<void>;
   setPersistedRenderDeviceId: (next: string | null) => Promise<void>;
   chooseOutputDir: () => Promise<void>;
-  clearOutputDir: () => Promise<void>;
 };
 
 export type OutputDirModel = {

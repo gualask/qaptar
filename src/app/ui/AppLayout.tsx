@@ -74,7 +74,7 @@ export function AppLayout(props: {
             onClick={() => props.onToggleDebugLog(!props.debugLogEnabled)}
             className="w-full mb-2"
           >
-            <Bug className="h-4 w-4" />
+            <Bug className="h-3.5 w-3.5" />
             Debug log: {props.debugLogEnabled ? "On" : "Off"}
           </Button>
           <Button
@@ -84,11 +84,11 @@ export function AppLayout(props: {
             onClick={props.onResetSettings}
             className="w-full mb-2"
           >
-            <RotateCcw className="h-4 w-4" />
+            <RotateCcw className="h-3.5 w-3.5" />
             Reset settings
           </Button>
           <Button type="button" size="sm" variant="ghost" onClick={props.onQuit} className="w-full">
-            <Power className="h-4 w-4" />
+            <Power className="h-3.5 w-3.5" />
             Quit
           </Button>
         </div>

@@ -35,7 +35,6 @@ export function createRecorderScreenActions(params: {
     onChangeGainsDb: (next) => void settings.setPersistedGainsDb(next),
     onChangeRenderDeviceId: (next) => void settings.setPersistedRenderDeviceId(next),
     onChooseOutputDir: () => void settings.chooseOutputDir(),
-    onClearOutputDir: () => void settings.clearOutputDir(),
     onOpenOutputDir: () => void outputDir.openResolvedDir(),
     onToggleDebugLog: (enabled) => {
       setDebugLogEnabled(enabled);

@@ -17,12 +17,14 @@ export function useBackendLogs(
 
   const loadLogs = useCallback(async () => {
     const next = await safeInvoke(`${opts.eventName}.get_logs`, opts.getLogs);
-    if (next) setBackendLogs(next);
+    if (next !== null) setBackendLogs(next);
   }, [opts.eventName, opts.getLogs, safeInvoke]);
 
   const clearLogs = useCallback(async () => {
     if (!opts.clearLogs) return;
-    if (!(await safeInvoke(`${opts.eventName}.clear_logs`, opts.clearLogs))) return;
+    const cleared = await safeInvoke(`${opts.eventName}.clear_logs`, opts.clearLogs);
+    if (cleared === null) return;
+    setBackendLogs([]);
     await loadLogs();
   }, [loadLogs, opts.clearLogs, opts.eventName, safeInvoke]);
 

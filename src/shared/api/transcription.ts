@@ -63,25 +63,24 @@ export function transcriptionStart(args: TranscriptionStartArgs) {
   return invoke<string>("transcription_start", { args });
 }
 
-export type TranscriptionChunkSummary = {
-  index: number;
+export type TranscriptionRunChunkItem = {
+  chunk_index: number;
   status: "pending" | "done" | "error";
-  has_result: boolean;
+  text: string;
   error: string | null;
 };
 
-export type TranscriptionRunStateSummary = {
+export type TranscriptionRunChunksResponse = {
   wav_path: string;
-  schema_version: number;
   total_chunks: number;
   done_chunks: number;
-  error_chunks: number;
   pending_chunks: number;
-  chunks: TranscriptionChunkSummary[];
+  error_chunks: number;
+  chunks: TranscriptionRunChunkItem[];
 };
 
-export function transcriptionGetRunStateSummary(runStatePath: string) {
-  return invoke<TranscriptionRunStateSummary>("transcription_get_run_state_summary", {
+export function transcriptionGetRunChunks(runStatePath: string) {
+  return invoke<TranscriptionRunChunksResponse>("transcription_get_run_chunks", {
     args: { run_state_path: runStatePath },
   });
 }
