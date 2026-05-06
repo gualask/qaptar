@@ -1,8 +1,23 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useReducer } from 'react';
 
 import { APP_EVENTS, appQuit } from '@/shared/api';
 import { useTauriEvent } from '@/shared/hooks/useTauriEvent';
+
+type QuitPhase = 'idle' | 'confirming' | 'quitting';
+
+type QuitAction = { type: 'requestQuit' } | { type: 'cancelAndQuit' } | { type: 'keepRunning' };
+
+function reducer(_phase: QuitPhase, action: QuitAction): QuitPhase {
+    switch (action.type) {
+        case 'requestQuit':
+            return 'confirming';
+        case 'cancelAndQuit':
+            return 'quitting';
+        case 'keepRunning':
+            return 'idle';
+    }
+}
 
 export function useQuitFlow(params: {
     appBusy: boolean;
@@ -21,41 +36,38 @@ export function useQuitFlow(params: {
         cancelTranscription,
     } = params;
 
-    const [quitOpen, setQuitOpen] = useState(false);
-    const [quitPending, setQuitPending] = useState(false);
+    const [phase, dispatch] = useReducer(reducer, 'idle');
 
     useTauriEvent(APP_EVENTS.quitRequested, () => {
         if (!appBusy) {
             void appQuit().catch((e) => appendUiError(`quit failed: ${String(e)}`));
             return;
         }
-        setQuitOpen(true);
+        dispatch({ type: 'requestQuit' });
     });
 
     useEffect(() => {
-        if (!quitPending) return;
+        if (phase !== 'quitting') return;
         if (appBusy) return;
         void appQuit().catch((e) => appendUiError(`quit failed: ${String(e)}`));
-    }, [appendUiError, appBusy, quitPending]);
+    }, [appendUiError, appBusy, phase]);
 
     const requestQuit = useCallback(() => {
         if (appBusy) {
-            setQuitOpen(true);
+            dispatch({ type: 'requestQuit' });
             return;
         }
         void appQuit().catch((e) => appendUiError(`quit failed: ${String(e)}`));
     }, [appBusy, appendUiError]);
 
     const cancelAndQuit = useCallback(() => {
-        setQuitPending(true);
-        setQuitOpen(true);
+        dispatch({ type: 'cancelAndQuit' });
         if (recordingBusy) void stopRecording();
         if (transcriptionBusy) void cancelTranscription();
     }, [cancelTranscription, recordingBusy, stopRecording, transcriptionBusy]);
 
     const keepRunning = useCallback(() => {
-        setQuitOpen(false);
-        setQuitPending(false);
+        dispatch({ type: 'keepRunning' });
         const win = getCurrentWindow();
         void win.hide().catch(() => {});
     }, []);
@@ -63,8 +75,8 @@ export function useQuitFlow(params: {
     return {
         requestQuit,
         quitDialog: {
-            open: quitOpen,
-            quitting: quitPending,
+            open: phase !== 'idle',
+            quitting: phase === 'quitting',
             busy: {
                 recording: recordingBusy,
                 transcription: transcriptionBusy,
@@ -72,7 +84,6 @@ export function useQuitFlow(params: {
             actions: {
                 cancelAndQuit,
                 keepRunning,
-                close: () => setQuitOpen(false),
             },
         },
     };

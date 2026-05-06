@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { TRANSCRIPTION_EVENTS } from '@/shared/api';
 import { useTauriEvent } from '@/shared/hooks/useTauriEvent';
 import type {
@@ -10,11 +10,59 @@ import type {
 import { appendLiveChunk } from './transcriptionLogic';
 import { LIVE_CHUNKS_LIMIT } from './transcriptionTypes';
 
+type EventsState = {
+    state: TranscriptionState | null;
+    progress: TranscriptionProgress | null;
+    modelDownload: ModelDownloadProgress | null;
+    liveChunks: TranscriptionChunkEvent[];
+};
+
+type EventsAction =
+    | { type: 'state'; payload: TranscriptionState }
+    | { type: 'progress'; payload: TranscriptionProgress }
+    | { type: 'modelDownload'; payload: ModelDownloadProgress | null }
+    | { type: 'chunk'; payload: TranscriptionChunkEvent }
+    | { type: 'clearLiveChunks' };
+
+const INITIAL_STATE: EventsState = {
+    state: null,
+    progress: null,
+    modelDownload: null,
+    liveChunks: [],
+};
+
+function reducer(state: EventsState, action: EventsAction): EventsState {
+    switch (action.type) {
+        case 'state': {
+            const next = action.payload;
+            const isTerminal =
+                next.type === 'Completed' || next.type === 'Cancelled' || next.type === 'Error';
+            return {
+                ...state,
+                state: next,
+                progress: next.type === 'Running' ? next.progress : state.progress,
+                modelDownload: isTerminal ? null : state.modelDownload,
+            };
+        }
+        case 'progress':
+            return { ...state, progress: action.payload };
+        case 'modelDownload':
+            return { ...state, modelDownload: action.payload };
+        case 'chunk':
+            return {
+                ...state,
+                liveChunks: appendLiveChunk(state.liveChunks, action.payload, LIVE_CHUNKS_LIMIT),
+            };
+        case 'clearLiveChunks':
+            return { ...state, liveChunks: [] };
+    }
+}
+
 export function useTranscriptionEvents() {
-    const [state, setState] = useState<TranscriptionState | null>(null);
-    const [progress, setProgress] = useState<TranscriptionProgress | null>(null);
-    const [modelDownload, setModelDownload] = useState<ModelDownloadProgress | null>(null);
-    const [liveChunks, setLiveChunks] = useState<TranscriptionChunkEvent[]>([]);
+    const [{ state, progress, modelDownload, liveChunks }, dispatch] = useReducer(
+        reducer,
+        INITIAL_STATE,
+    );
     const clearModelDownloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const clearModelDownloadTimer = useCallback(() => {
@@ -31,37 +79,39 @@ export function useTranscriptionEvents() {
     }, [clearModelDownloadTimer]);
 
     useTauriEvent<TranscriptionState>(TRANSCRIPTION_EVENTS.state, (nextState) => {
-        setState(nextState);
-        if (nextState.type === 'Running') setProgress(nextState.progress);
-        if (
+        const isTerminal =
             nextState.type === 'Completed' ||
             nextState.type === 'Cancelled' ||
-            nextState.type === 'Error'
-        ) {
-            clearModelDownloadTimer();
-            setModelDownload(null);
-        }
+            nextState.type === 'Error';
+        if (isTerminal) clearModelDownloadTimer();
+        dispatch({ type: 'state', payload: nextState });
     });
 
-    useTauriEvent<TranscriptionProgress>(TRANSCRIPTION_EVENTS.progress, setProgress);
+    useTauriEvent<TranscriptionProgress>(TRANSCRIPTION_EVENTS.progress, (payload) =>
+        dispatch({ type: 'progress', payload }),
+    );
     useTauriEvent<ModelDownloadProgress>(TRANSCRIPTION_EVENTS.modelDownload, (nextDownload) => {
         clearModelDownloadTimer();
-        setModelDownload(nextDownload);
+        dispatch({ type: 'modelDownload', payload: nextDownload });
 
         // Keep the "100%" state visible briefly, then hide it to avoid stale UI.
         if (nextDownload.done) {
             clearModelDownloadTimerRef.current = setTimeout(() => {
-                setModelDownload(null);
+                dispatch({ type: 'modelDownload', payload: null });
                 clearModelDownloadTimerRef.current = null;
             }, 1500);
         }
     });
-    useTauriEvent<TranscriptionChunkEvent>(TRANSCRIPTION_EVENTS.chunk, (chunkEvent) => {
-        setLiveChunks((current) => appendLiveChunk(current, chunkEvent, LIVE_CHUNKS_LIMIT));
-    });
+    useTauriEvent<TranscriptionChunkEvent>(TRANSCRIPTION_EVENTS.chunk, (payload) =>
+        dispatch({ type: 'chunk', payload }),
+    );
+
+    const setState = useCallback((nextState: TranscriptionState) => {
+        dispatch({ type: 'state', payload: nextState });
+    }, []);
 
     const clearLiveChunks = useCallback(() => {
-        setLiveChunks([]);
+        dispatch({ type: 'clearLiveChunks' });
     }, []);
 
     return {
