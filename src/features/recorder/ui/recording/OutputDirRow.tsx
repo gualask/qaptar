@@ -1,49 +1,53 @@
-import { ExternalLink, FolderOpen, Settings2 } from "lucide-react";
-
-import { Button } from "@/shared/ui/Button";
-import { splitPathForDisplay } from "@/shared/pathDisplay";
-import { PathInputCard } from "@/shared/ui/PathInputCard";
+import { ExternalLink, FolderOpen, Settings2 } from 'lucide-react';
+import { splitPathForDisplay } from '@/shared/pathDisplay';
+import { Button } from '@/shared/ui/Button';
+import { PathInputCard } from '@/shared/ui/PathInputCard';
 
 export function OutputDirRow(props: {
-  outputDir: string;
-  effectiveOutputDir: string;
-  outputDirResolveError: string;
-  onChooseOutputDir: () => void;
-  onOpenOutputDir: () => void;
+    outputDir: string;
+    effectiveOutputDir: string;
+    outputDirResolveError: string;
+    onChooseOutputDir: () => void;
+    onOpenOutputDir: () => void;
 }) {
-  const pathForDisplay =
-    props.effectiveOutputDir.trim() !== ""
-      ? props.effectiveOutputDir
-      : props.outputDir.trim() !== ""
-        ? props.outputDir
-        : "";
-  const split = splitPathForDisplay(pathForDisplay, "(default)");
-  const secondaryPath = props.outputDirResolveError ? "(path unavailable)" : split.parent;
+    const pathForDisplay =
+        props.effectiveOutputDir.trim() !== ''
+            ? props.effectiveOutputDir
+            : props.outputDir.trim() !== ''
+              ? props.outputDir
+              : '';
+    const split = splitPathForDisplay(pathForDisplay, '(default)');
+    const secondaryPath = props.outputDirResolveError ? '(path unavailable)' : split.parent;
 
-  return (
-    <PathInputCard
-      icon={<FolderOpen className="h-4 w-4" />}
-      primaryText={split.name}
-      secondaryText={secondaryPath}
-      actions={
-        <>
-          <Button type="button" variant="secondary" size="sm" onClick={props.onChooseOutputDir}>
-            <Settings2 className="h-3.5 w-3.5" />
-            Change
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={props.onOpenOutputDir}
-            disabled={!!props.outputDirResolveError}
-            title="Open folder"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            Open
-          </Button>
-        </>
-      }
-    />
-  );
+    return (
+        <PathInputCard
+            icon={<FolderOpen className="h-4 w-4" />}
+            primaryText={split.name}
+            secondaryText={secondaryPath}
+            actions={
+                <>
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={props.onChooseOutputDir}
+                    >
+                        <Settings2 className="h-3.5 w-3.5" />
+                        Change
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={props.onOpenOutputDir}
+                        disabled={!!props.outputDirResolveError}
+                        title="Open folder"
+                    >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Open
+                    </Button>
+                </>
+            }
+        />
+    );
 }

@@ -1,54 +1,54 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from '@tauri-apps/api/core';
 
-import type { AppSettings, CaptureMode, MicModeId, AudioProfileId } from "@/types";
+import type { AppSettings, AudioProfileId, CaptureMode, MicModeId } from '@/types';
 
 export function settingsGet() {
-  return invoke<AppSettings>("settings_get");
+    return invoke<AppSettings>('settings_get');
 }
 
 export function settingsReset() {
-  return invoke<AppSettings>("settings_reset");
+    return invoke<AppSettings>('settings_reset');
 }
 
 export function settingsSetProfile(profile: AudioProfileId) {
-  return invoke("settings_set_profile", { profile });
+    return invoke('settings_set_profile', { profile });
 }
 
 export function settingsSetMicMode(micMode: MicModeId) {
-  return invoke("settings_set_mic_mode", { micMode });
+    return invoke('settings_set_mic_mode', { micMode });
 }
 
 export function settingsSetOutputDir(outputDir: string | null) {
-  return invoke("settings_set_output_dir", { outputDir });
+    return invoke('settings_set_output_dir', { outputDir });
 }
 
 export function settingsSetCaptureMode(mode: CaptureMode) {
-  return invoke("settings_set_capture_mode", { mode });
+    return invoke('settings_set_capture_mode', { mode });
 }
 
 export function settingsSetGainsDb(renderGainDb: number, micGainDb: number) {
-  return invoke("settings_set_gains_db", { renderGainDb, micGainDb });
+    return invoke('settings_set_gains_db', { renderGainDb, micGainDb });
 }
 
 export function settingsSetRenderDeviceId(renderDeviceId: string | null) {
-  return invoke("settings_set_render_device_id", { renderDeviceId });
+    return invoke('settings_set_render_device_id', { renderDeviceId });
 }
 
 export function settingsSetTranscriptionDefaults(args: {
-  model_repo_id: string;
-  model_revision: string | null;
-  language: string | null;
-  return_timestamps: boolean;
-  cpu_threads: number;
-  chunk_len_s: number;
-  overlap_s: number;
-  parakeet_tdt: {
-    skip_low_level_enabled: boolean;
-    skip_low_level_rms_threshold: number;
-    skip_low_level_peak_abs_threshold: number;
-    drop_punct_only: boolean;
-    encoder_backend: "auto" | "cpu_only";
-  };
+    model_repo_id: string;
+    model_revision: string | null;
+    language: string | null;
+    return_timestamps: boolean;
+    cpu_threads: number;
+    chunk_len_s: number;
+    overlap_s: number;
+    parakeet_tdt: {
+        skip_low_level_enabled: boolean;
+        skip_low_level_rms_threshold: number;
+        skip_low_level_peak_abs_threshold: number;
+        drop_punct_only: boolean;
+        encoder_backend: 'auto' | 'cpu_only';
+    };
 }) {
-  return invoke("settings_set_transcription_defaults", { args });
+    return invoke('settings_set_transcription_defaults', { args });
 }

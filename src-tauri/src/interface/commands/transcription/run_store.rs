@@ -102,6 +102,7 @@ fn list_runs_in_dir(
         });
     }
 
+    crate::features::transcription::usecases::recover_orphan_bak_files_in_dir(runs_dir);
     let entries = read_run_state_entries_sorted(runs_dir)?;
 
     let mut out: Vec<TranscriptionRunListItem> = Vec::new();
@@ -171,6 +172,7 @@ fn clean_old_runs_in_dir(runs_dir: &std::path::Path, keep: u32) -> AppResult<u32
         return Ok(0);
     }
 
+    crate::features::transcription::usecases::recover_orphan_bak_files_in_dir(runs_dir);
     let entries = read_run_state_entries_sorted(runs_dir)?;
 
     let keep = keep as usize;
@@ -211,7 +213,7 @@ fn read_run_state_entries_sorted(
         entries.push((path, modified_ms));
     }
 
-    entries.sort_by(|a, b| b.1.cmp(&a.1));
+    entries.sort_by_key(|b| std::cmp::Reverse(b.1));
     Ok(entries)
 }
 

@@ -1,7 +1,7 @@
 export type DropdownSelectItem = {
-  id: string;
-  label: string;
-  sublabel?: string | null;
-  searchText?: string;
-  disabled?: boolean;
+    id: string;
+    label: string;
+    sublabel?: string | null;
+    searchText?: string;
+    disabled?: boolean;
 };

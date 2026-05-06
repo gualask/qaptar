@@ -1,80 +1,79 @@
-import { useEffect, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { useEffect, useState } from 'react';
 
 async function computeUiActive(win: ReturnType<typeof getCurrentWindow>) {
-  const visible = await win.isVisible().catch(() => true);
-  const minimized = await win.isMinimized().catch(() => false);
-  const docVisible = document.visibilityState !== "hidden";
-  return visible && !minimized && docVisible;
+    const visible = await win.isVisible().catch(() => true);
+    const minimized = await win.isMinimized().catch(() => false);
+    const docVisible = document.visibilityState !== 'hidden';
+    return visible && !minimized && docVisible;
 }
 
 export function useUiActive(args: { pollWhileRecording: boolean }) {
-  const [uiActive, setUiActive] = useState(true);
+    const [uiActive, setUiActive] = useState(true);
 
-  useEffect(() => {
-    let disposed = false;
-    const win = getCurrentWindow();
+    useEffect(() => {
+        let disposed = false;
+        const win = getCurrentWindow();
 
-    async function refresh() {
-      const next = await computeUiActive(win);
-      if (!disposed) setUiActive(next);
-    }
+        async function refresh() {
+            const next = await computeUiActive(win);
+            if (!disposed) setUiActive(next);
+        }
 
-    void refresh();
-
-    const unlistenAll: Array<() => void> = [];
-    void (async () => {
-      const off = await win.onFocusChanged(() => {
         void refresh();
-      });
-      if (disposed) {
-        off();
-        return;
-      }
-      unlistenAll.push(off);
-    })();
 
-    void (async () => {
-      const off = await win.onResized(() => {
-        void refresh();
-      });
-      if (disposed) {
-        off();
-        return;
-      }
-      unlistenAll.push(off);
-    })();
+        const unlistenAll: Array<() => void> = [];
+        void (async () => {
+            const off = await win.onFocusChanged(() => {
+                void refresh();
+            });
+            if (disposed) {
+                off();
+                return;
+            }
+            unlistenAll.push(off);
+        })();
 
-    const onVisibility = () => {
-      void refresh();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
+        void (async () => {
+            const off = await win.onResized(() => {
+                void refresh();
+            });
+            if (disposed) {
+                off();
+                return;
+            }
+            unlistenAll.push(off);
+        })();
 
-    return () => {
-      disposed = true;
-      document.removeEventListener("visibilitychange", onVisibility);
-      for (const off of unlistenAll) off();
-    };
-  }, []);
+        const onVisibility = () => {
+            void refresh();
+        };
+        document.addEventListener('visibilitychange', onVisibility);
 
-  useEffect(() => {
-    if (!args.pollWhileRecording) return;
-    const win = getCurrentWindow();
-    let disposed = false;
+        return () => {
+            disposed = true;
+            document.removeEventListener('visibilitychange', onVisibility);
+            for (const off of unlistenAll) off();
+        };
+    }, []);
 
-    const id = window.setInterval(() => {
-      void (async () => {
-        const next = await computeUiActive(win);
-        if (!disposed) setUiActive(next);
-      })();
-    }, 1000);
+    useEffect(() => {
+        if (!args.pollWhileRecording) return;
+        const win = getCurrentWindow();
+        let disposed = false;
 
-    return () => {
-      disposed = true;
-      window.clearInterval(id);
-    };
-  }, [args.pollWhileRecording]);
+        const id = window.setInterval(() => {
+            void (async () => {
+                const next = await computeUiActive(win);
+                if (!disposed) setUiActive(next);
+            })();
+        }, 1000);
 
-  return uiActive;
+        return () => {
+            disposed = true;
+            window.clearInterval(id);
+        };
+    }, [args.pollWhileRecording]);
+
+    return uiActive;
 }
-

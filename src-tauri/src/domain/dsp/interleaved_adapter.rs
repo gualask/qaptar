@@ -18,7 +18,7 @@ impl<'a, T> InterleavedSliceAdapter<'a, T> {
     }
 }
 
-impl<'a, T> Adapter<'a, T> for InterleavedSliceAdapter<'a, T>
+unsafe impl<'a, T> Adapter<'a, T> for InterleavedSliceAdapter<'a, T>
 where
     T: Copy + 'a,
 {
@@ -54,7 +54,7 @@ impl<'a, T> InterleavedMutSliceAdapter<'a, T> {
     }
 }
 
-impl<'a, T> Adapter<'a, T> for InterleavedMutSliceAdapter<'a, T>
+unsafe impl<'a, T> Adapter<'a, T> for InterleavedMutSliceAdapter<'a, T>
 where
     T: Copy + 'a,
 {
@@ -72,7 +72,7 @@ where
     }
 }
 
-impl<'a, T> AdapterMut<'a, T> for InterleavedMutSliceAdapter<'a, T>
+unsafe impl<'a, T> AdapterMut<'a, T> for InterleavedMutSliceAdapter<'a, T>
 where
     T: Copy + 'a,
 {

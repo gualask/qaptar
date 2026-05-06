@@ -1,43 +1,43 @@
-import { Mic, Monitor } from "lucide-react";
+import { Mic, Monitor } from 'lucide-react';
 
-import type { LevelMeterSample } from "@/types";
-import { LedMeter } from "./LedMeter";
+import type { LevelMeterSample } from '@/types';
+import { LedMeter } from './LedMeter';
 
 export function VerticalMeters(props: {
-  outputSample: LevelMeterSample | null;
-  micSample: LevelMeterSample | null;
-  showMic: boolean;
-  renderGainDb: number;
-  micGainDb: number;
-  onChangeGainsDb: (next: { renderGainDb: number; micGainDb: number }) => void;
-  micLow?: boolean;
+    outputSample: LevelMeterSample | null;
+    micSample: LevelMeterSample | null;
+    showMic: boolean;
+    renderGainDb: number;
+    micGainDb: number;
+    onChangeGainsDb: (next: { renderGainDb: number; micGainDb: number }) => void;
+    micLow?: boolean;
 }) {
-  return (
-    <div className="flex gap-3 h-full min-w-0">
-      <LedMeter
-        icon={<Monitor className="h-5 w-5" />}
-        label="System"
-        accentClassName="text-emerald-400"
-        variant="system"
-        sample={props.outputSample}
-        gainDb={props.renderGainDb}
-        onChangeGainDb={(renderGainDb) =>
-          props.onChangeGainsDb({ renderGainDb, micGainDb: props.micGainDb })
-        }
-      />
-      <LedMeter
-        icon={<Mic className="h-5 w-5" />}
-        label="Mic"
-        accentClassName="text-fuchsia-400"
-        variant="mic"
-        sample={props.micSample}
-        warningLabel={props.micLow ? "Low" : undefined}
-        gainDb={props.micGainDb}
-        onChangeGainDb={(micGainDb) =>
-          props.onChangeGainsDb({ renderGainDb: props.renderGainDb, micGainDb })
-        }
-        disabled={!props.showMic}
-      />
-    </div>
-  );
+    return (
+        <div className="flex gap-3 h-full min-w-0">
+            <LedMeter
+                icon={<Monitor className="h-5 w-5" />}
+                label="System"
+                accentClassName="text-emerald-400"
+                variant="system"
+                sample={props.outputSample}
+                gainDb={props.renderGainDb}
+                onChangeGainDb={(renderGainDb) =>
+                    props.onChangeGainsDb({ renderGainDb, micGainDb: props.micGainDb })
+                }
+            />
+            <LedMeter
+                icon={<Mic className="h-5 w-5" />}
+                label="Mic"
+                accentClassName="text-fuchsia-400"
+                variant="mic"
+                sample={props.micSample}
+                warningLabel={props.micLow ? 'Low' : undefined}
+                gainDb={props.micGainDb}
+                onChangeGainDb={(micGainDb) =>
+                    props.onChangeGainsDb({ renderGainDb: props.renderGainDb, micGainDb })
+                }
+                disabled={!props.showMic}
+            />
+        </div>
+    );
 }

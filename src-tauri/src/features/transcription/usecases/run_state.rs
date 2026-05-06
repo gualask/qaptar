@@ -178,6 +178,9 @@ pub fn new_run_state(
 }
 
 pub fn load_run_state(path: &Path) -> AppResult<TranscriptionRunState> {
+    if !path.exists() {
+        try_recover_from_bak(path);
+    }
     let s =
         std::fs::read_to_string(path).map_err(|e| AppError::io_path("read run state", path, e))?;
     let state: TranscriptionRunState = serde_json::from_str(&s)
@@ -352,6 +355,40 @@ fn write_atomic(
     }
     let _ = std::fs::remove_file(&bak);
     Ok(())
+}
+
+/// If `path` is missing but its `.bak` sibling exists from an interrupted
+/// `write_atomic`, restore it by renaming `.bak` back to `path`.
+fn try_recover_from_bak(path: &Path) {
+    let bak = bak_sibling_path(path);
+    if bak.exists() && !path.exists() {
+        let _ = std::fs::rename(&bak, path);
+    }
+}
+
+/// Sweep a directory restoring orphan `*.json.bak` files left by interrupted
+/// atomic writes (i.e. the `.json` sibling does not exist).
+pub fn recover_orphan_bak_files_in_dir(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let bak_path = entry.path();
+        let Some(name) = bak_path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Some(stripped) = name.strip_suffix(".bak") else {
+            continue;
+        };
+        if !stripped.ends_with(".json") {
+            continue;
+        }
+        let mut target = bak_path.clone();
+        target.set_file_name(stripped);
+        if !target.exists() {
+            let _ = std::fs::rename(&bak_path, &target);
+        }
+    }
 }
 
 fn tmp_sibling_path(path: &Path) -> PathBuf {

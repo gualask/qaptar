@@ -11,8 +11,7 @@ use super::vocab::Vocabulary;
 use crate::infrastructure::transcription::ort_session::{
     create_cpu_session_builder_limited, create_default_session_builder_limited, load_session,
 };
-use ort::tensor::TensorElementType;
-use ort::value::ValueType;
+use ort::value::{TensorElementType, ValueType};
 
 pub(crate) fn load_model(
     model: &ResolvedParakeetTdtModel,

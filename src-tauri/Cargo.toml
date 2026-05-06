@@ -15,34 +15,34 @@ name = "qaptar_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.5.4", features = [] }
+tauri-build = { version = "2.6.0", features = [] }
 
 [dependencies]
-tauri = { version = "2.9.5", features = ["tray-icon", "image-ico"] }
-tauri-plugin-dialog = "2.6.0"
-tauri-plugin-opener = "2"
+tauri = { version = "2.11.0", features = ["tray-icon", "image-ico"] }
+tauri-plugin-dialog = "2.7.1"
+tauri-plugin-opener = "2.5.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rubato = { version = "1", default-features = false }
-anyhow = "1"
+rubato = { version = "2", default-features = false }
+anyhow = "1.0.102"
 thiserror = "2"
-hf-hub = "0.4.3"
+hf-hub = "0.5.0"
 # Disable default features to avoid C++ deps (notably `esaxx-rs`) which can break
 # cross-compilation via cargo-xwin when the available `clang-cl` is older than the
 # MSVC STL expectations. `tokenizers` requires either `onig` or `fancy-regex`;
 # we keep `onig` enabled (already widely available) and drop `esaxx_fast`.
-tokenizers = { version = "0.21.2", default-features = false, features = ["onig"] }
+tokenizers = { version = "0.23.1", default-features = false, features = ["onig"] }
 ndarray = "0.17"
 rustfft = "6.4.1"
-blake3 = "1.8.2"
+blake3 = "1.8.5"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_System_Variant", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_KernelStreaming", "Win32_Storage_FileSystem", "Win32_Devices_FunctionDiscovery", "Win32_UI_Shell_PropertiesSystem"] }
 windows-core = "0.62.2"
-ort = { version = "2.0.0-rc.11", features = ["directml"] }
+ort = { version = "2.0.0-rc.12", features = ["directml"] }
 
 [target.'cfg(not(windows))'.dependencies]
-ort = "2.0.0-rc.11"
+ort = "2.0.0-rc.12"
 
 [profile.dev]
 # Default dev debuginfo can be very large (especially for MSVC/PDB). `debug=1` keeps

@@ -177,7 +177,7 @@ fn get_or_download_artifact(
 
     match downloaded {
         Ok(path) => Ok(Some(path)),
-        Err(e) if !required => Ok(None),
+        Err(_) if !required => Ok(None),
         Err(e) => Err(e),
     }
 }
