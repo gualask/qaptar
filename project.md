@@ -3,9 +3,9 @@
 ## Overview
 **qaptar** is a lightweight desktop tray app built with **Tauri + Rust** that records audio in the background and writes it to disk as high-quality **WAV**.
 
-The primary goal is to generate audio files optimized for downstream transcription workflows (e.g. Whisper), while minimizing CPU usage and user interaction.
+The primary goal is to generate audio files optimized for downstream transcription workflows, while minimizing CPU usage and user interaction.
 
-Future work (planned): add **local transcription** (batch WAV → text/segments) as a separate feature slice inside the same Tauri app. See `plan.md` for the implementation plan and technical notes.
+Future work (planned): add **local transcription** (batch WAV → text/segments) as a separate feature slice inside the same Tauri app.
 
 ## Platform Scope (v1)
 qaptar aims for a consistent user experience across OSes, while using OS-specific audio backends.

@@ -40,14 +40,7 @@ impl TranscriptionEnginePort for OrtParakeetTdtEngine {
         &self,
         req: TranscriptionEngineRequest<'_>,
     ) -> AppResult<TranscriptionEngineResponse> {
-        let model = match req.model {
-            ResolvedModel::ParakeetTdt(model) => model,
-            _ => {
-                return Err(AppError::invalid_input(
-                    "Parakeet TDT engine received a non-Parakeet model",
-                ));
-            }
-        };
+        let ResolvedModel::ParakeetTdt(model) = req.model;
         if req
             .should_cancel
             .is_some_and(|should_cancel| should_cancel())

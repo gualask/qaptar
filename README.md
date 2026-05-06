@@ -20,7 +20,6 @@ Il progetto è in fase MVP: l’interfaccia è una **GUI/tray** con lista proces
 - Note architetturali (vertical slices + ports/adapters minimale): [docs/architecture.md](docs/architecture.md)
 - Pipeline recording Windows (WASAPI event-driven + sync/auto-healing): [docs/recording_event_sync.md](docs/recording_event_sync.md)
 - Logging tecnico e diagnostica sessione: [docs/logging.md](docs/logging.md)
-- Piano di implementazione trascrizione locale (Whisper via ORT, chunking, resume/redo, VAD): [plan.md](plan.md)
 
 ## Sviluppo (WIP)
 

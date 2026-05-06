@@ -40,7 +40,6 @@ Regola: una feature non importa i dettagli interni di un’altra feature. L’un
 Adapter e dettagli di piattaforma/IO, organizzati per OS/tecnologia quando serve riuso o raggruppamento.
 
 - `src-tauri/src/infrastructure/windows/recording/wasapi/`: WASAPI capture + plumbing (convenzione esistente)
-- `src-tauri/src/infrastructure/transcription/whispercpp/`: engine CPU baseline (cross-platform)
 - `src-tauri/src/infrastructure/windows/transcription/directml/`: engine DirectML (Windows-only, best-effort)
 - `src-tauri/src/infrastructure/transcription/model_store_fs/`: cache modelli su filesystem (app data dir), checksum, versioni
 - `src-tauri/src/infrastructure/formats/`: writer/reader (WAV già esistente; eventuali SRT/VTT/JSON se condivisi)
@@ -118,5 +117,4 @@ La parte Windows-only resta sotto `src-tauri/src/infrastructure/windows/**` (con
 ## Riferimenti
 
 - Specifica prodotto: [project.md](../project.md)
-- Piano trascrizione locale (Whisper via ORT): [plan.md](../plan.md)
 - Logging/diagnostica: [logging.md](./logging.md)

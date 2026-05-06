@@ -282,7 +282,7 @@ fn default_file() -> SettingsFile {
 
 fn default_transcription_defaults() -> TranscriptionDefaults {
     TranscriptionDefaults {
-        model_repo_id: "onnx-community/whisper-tiny-ONNX".to_string(),
+        model_repo_id: "istupakov/parakeet-tdt-0.6b-v3-onnx".to_string(),
         model_revision: None,
         language: None,
         return_timestamps: false,

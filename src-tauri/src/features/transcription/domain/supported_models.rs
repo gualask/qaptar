@@ -1,6 +1,5 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TranscriptionModelKind {
-    Whisper,
     ParakeetTdt,
 }
 
@@ -14,55 +13,7 @@ pub struct SupportedTranscriptionModelDef {
     pub kind: TranscriptionModelKind,
 }
 
-pub const SUPPORTED_TRANSCRIPTION_MODELS: [SupportedTranscriptionModelDef; 7] = [
-    SupportedTranscriptionModelDef {
-        id: "tiny",
-        label: "Tiny",
-        sublabel: "Fastest, lowest quality",
-        repo_id: "onnx-community/whisper-tiny-ONNX",
-        revision: None,
-        kind: TranscriptionModelKind::Whisper,
-    },
-    SupportedTranscriptionModelDef {
-        id: "base",
-        label: "Base",
-        sublabel: "Fast, balanced",
-        repo_id: "onnx-community/whisper-base-ONNX",
-        revision: None,
-        kind: TranscriptionModelKind::Whisper,
-    },
-    SupportedTranscriptionModelDef {
-        id: "small",
-        label: "Small",
-        sublabel: "Better quality, slower",
-        repo_id: "onnx-community/whisper-small-ONNX",
-        revision: None,
-        kind: TranscriptionModelKind::Whisper,
-    },
-    SupportedTranscriptionModelDef {
-        id: "small-ita",
-        label: "Small ITA",
-        sublabel: "Italian-specialized, moderate speed",
-        repo_id: "onnx-community/whisper-small-ita-ONNX",
-        revision: None,
-        kind: TranscriptionModelKind::Whisper,
-    },
-    SupportedTranscriptionModelDef {
-        id: "medium",
-        label: "Medium",
-        sublabel: "High quality, heavy on CPU",
-        repo_id: "onnx-community/whisper-medium-ONNX",
-        revision: None,
-        kind: TranscriptionModelKind::Whisper,
-    },
-    SupportedTranscriptionModelDef {
-        id: "large-v3",
-        label: "Large v3",
-        sublabel: "Best quality, very heavy",
-        repo_id: "onnx-community/whisper-large-v3-ONNX",
-        revision: None,
-        kind: TranscriptionModelKind::Whisper,
-    },
+pub const SUPPORTED_TRANSCRIPTION_MODELS: [SupportedTranscriptionModelDef; 1] = [
     SupportedTranscriptionModelDef {
         id: "parakeet-tdt",
         label: "Parakeet TDT",
@@ -126,16 +77,3 @@ pub fn is_supported_transcription_model(repo_id: &str, revision: Option<&str>) -
     lookup_supported_transcription_model(repo_id, revision).is_some()
 }
 
-pub type SupportedWhisperModelDef = SupportedTranscriptionModelDef;
-
-pub fn supported_whisper_models() -> &'static [SupportedWhisperModelDef] {
-    supported_transcription_models()
-}
-
-pub fn is_supported_whisper_repo_id(repo_id: &str) -> bool {
-    is_supported_transcription_repo_id(repo_id)
-}
-
-pub fn is_supported_whisper_model(repo_id: &str, revision: Option<&str>) -> bool {
-    is_supported_transcription_model(repo_id, revision)
-}

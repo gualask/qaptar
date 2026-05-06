@@ -7,7 +7,7 @@
 - riconoscere gli interlocutori
 
 ## Resampling backend (pluggable)
-- Verificare se il backend attuale (software) è sufficiente per la qualità Whisper e, se necessario, aggiungere un backend alternativo (mantenendo l’astrazione pluggable).
+- Verificare se il backend attuale (software) è sufficiente per la qualità di trascrizione e, se necessario, aggiungere un backend alternativo (mantenendo l’astrazione pluggable).
 
 
 

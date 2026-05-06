@@ -9,10 +9,8 @@ pub use run_state::{
 };
 pub use supported_models::{
     is_supported_transcription_model, is_supported_transcription_repo_id,
-    is_supported_whisper_model, is_supported_whisper_repo_id, lookup_supported_transcription_model,
-    lookup_supported_transcription_model_by_repo_id, supported_transcription_models,
-    supported_whisper_models, SupportedTranscriptionModelDef, SupportedWhisperModelDef,
-    TranscriptionModelKind,
+    lookup_supported_transcription_model, lookup_supported_transcription_model_by_repo_id,
+    supported_transcription_models, SupportedTranscriptionModelDef, TranscriptionModelKind,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -13,20 +13,7 @@ pub struct ResolveModelOptions {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolvedModelKind {
-    Whisper,
     ParakeetTdt,
-}
-
-#[derive(Debug, Clone)]
-pub struct ResolvedWhisperModel {
-    pub repo_id: String,
-    pub revision: String,
-    pub encoder_model_path: PathBuf,
-    pub decoder_model_path: PathBuf,
-    pub decoder_with_past_model_path: Option<PathBuf>,
-    pub config_json_path: PathBuf,
-    pub tokenizer_json_path: PathBuf,
-    pub tokenizer_config_json_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -40,28 +27,24 @@ pub struct ResolvedParakeetTdtModel {
 
 #[derive(Debug, Clone)]
 pub enum ResolvedModel {
-    Whisper(ResolvedWhisperModel),
     ParakeetTdt(ResolvedParakeetTdtModel),
 }
 
 impl ResolvedModel {
     pub fn kind(&self) -> ResolvedModelKind {
         match self {
-            Self::Whisper(_) => ResolvedModelKind::Whisper,
             Self::ParakeetTdt(_) => ResolvedModelKind::ParakeetTdt,
         }
     }
 
     pub fn repo_id(&self) -> &str {
         match self {
-            Self::Whisper(model) => &model.repo_id,
             Self::ParakeetTdt(model) => &model.repo_id,
         }
     }
 
     pub fn revision(&self) -> &str {
         match self {
-            Self::Whisper(model) => &model.revision,
             Self::ParakeetTdt(model) => &model.revision,
         }
     }

@@ -302,7 +302,7 @@ mod tests {
     fn summarize_chunk_counts_returns_expected_totals() {
         let state = build_state(
             "C:\\audio\\meeting.wav",
-            "onnx-community/whisper-tiny-ONNX",
+            "istupakov/parakeet-tdt-0.6b-v3-onnx",
             &[
                 ChunkStatus::Pending,
                 ChunkStatus::Done,
@@ -321,14 +321,14 @@ mod tests {
     fn map_run_list_item_maps_typed_fields() {
         let state = build_state(
             "C:\\audio\\meeting.wav",
-            "onnx-community/whisper-tiny-ONNX",
+            "istupakov/parakeet-tdt-0.6b-v3-onnx",
             &[ChunkStatus::Done, ChunkStatus::Pending],
         );
         let item = map_run_list_item(std::path::Path::new("C:\\runs\\state.json"), state);
         assert_eq!(item.run_state_path, "C:\\runs\\state.json");
         assert_eq!(
             item.model_repo_id.as_deref(),
-            Some("onnx-community/whisper-tiny-ONNX")
+            Some("istupakov/parakeet-tdt-0.6b-v3-onnx")
         );
         assert_eq!(item.language.as_deref(), Some("it"));
         assert!(item.return_timestamps);

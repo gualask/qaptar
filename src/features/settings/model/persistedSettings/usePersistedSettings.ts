@@ -27,7 +27,7 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
     const [micGainDb, setMicGainDb] = useState<number>(0);
     const [renderDeviceId, setRenderDeviceId] = useState<string | null>(null);
     const [transcriptionModelRepoId, setTranscriptionModelRepoId] = useState<string>(
-        'onnx-community/whisper-tiny-ONNX',
+        'istupakov/parakeet-tdt-0.6b-v3-onnx',
     );
     const [transcriptionModelRevision, setTranscriptionModelRevision] = useState<string>('');
     const [transcriptionLanguage, setTranscriptionLanguage] = useState<string>('');

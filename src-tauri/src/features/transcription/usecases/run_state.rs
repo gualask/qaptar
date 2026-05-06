@@ -427,7 +427,7 @@ mod tests {
     fn base_options() -> TranscriptionOptions {
         TranscriptionOptions {
             model: ModelRef {
-                repo_id: "onnx-community/whisper-tiny-ONNX".to_string(),
+                repo_id: "istupakov/parakeet-tdt-0.6b-v3-onnx".to_string(),
                 revision: Some("main".to_string()),
             },
             language: Some("it".to_string()),
@@ -537,7 +537,7 @@ mod tests {
         assert_eq!(loaded.chunks[0].status, ChunkStatus::Pending);
         assert_eq!(
             loaded.base_options.model.repo_id,
-            "onnx-community/whisper-tiny-ONNX"
+            "istupakov/parakeet-tdt-0.6b-v3-onnx"
         );
         assert_eq!(loaded.chunks[0].options_used, loaded.base_options);
     }

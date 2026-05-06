@@ -27,11 +27,6 @@ rubato = { version = "2", default-features = false }
 anyhow = "1.0.102"
 thiserror = "2"
 hf-hub = "0.5.0"
-# Disable default features to avoid C++ deps (notably `esaxx-rs`) which can break
-# cross-compilation via cargo-xwin when the available `clang-cl` is older than the
-# MSVC STL expectations. `tokenizers` requires either `onig` or `fancy-regex`;
-# we keep `onig` enabled (already widely available) and drop `esaxx_fast`.
-tokenizers = { version = "0.23.1", default-features = false, features = ["onig"] }
 ndarray = "0.17"
 rustfft = "6.4.1"
 blake3 = "1.8.5"

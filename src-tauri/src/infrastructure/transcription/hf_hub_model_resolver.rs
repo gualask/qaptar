@@ -10,16 +10,10 @@ use crate::features::transcription::domain::{
 };
 use crate::features::transcription::ports::{
     ModelDownloadProgress, ModelResolverPort, ResolveModelOptions, ResolvedModel,
-    ResolvedParakeetTdtModel, ResolvedWhisperModel,
+    ResolvedParakeetTdtModel,
 };
 use crate::shared::error::{AppError, AppResult};
 
-const ENCODER_ONNX: &str = "onnx/encoder_model.onnx";
-const DECODER_ONNX: &str = "onnx/decoder_model.onnx";
-const DECODER_WITH_PAST_ONNX: &str = "onnx/decoder_with_past_model.onnx";
-const CONFIG_JSON: &str = "config.json";
-const TOKENIZER_JSON: &str = "tokenizer.json";
-const TOKENIZER_CONFIG_JSON: &str = "tokenizer_config.json";
 const PARAKEET_TDT_ENCODER_FP32_ONNX: &str = "encoder-model.onnx";
 const PARAKEET_TDT_ENCODER_FP32_ONNX_DATA: &str = "encoder-model.onnx.data";
 const PARAKEET_TDT_ENCODER_INT8_ONNX: &str = "encoder-model.int8.onnx";
@@ -61,7 +55,6 @@ impl ModelResolverPort for HfHubModelResolver {
             ))
         })?;
         match def.kind {
-            TranscriptionModelKind::Whisper => self.resolve_whisper_model(model, on_progress),
             TranscriptionModelKind::ParakeetTdt => {
                 let precision = options
                     .parakeet_precision
@@ -73,53 +66,6 @@ impl ModelResolverPort for HfHubModelResolver {
 }
 
 impl HfHubModelResolver {
-    fn resolve_whisper_model(
-        &self,
-        model: &ModelRef,
-        on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
-    ) -> AppResult<ResolvedModel> {
-        let revision = model.revision.clone().unwrap_or_else(|| "main".to_string());
-
-        let repo = Repo::with_revision(model.repo_id.clone(), RepoType::Model, revision.clone());
-        let cache_repo = self.cache.repo(repo.clone());
-        let api_repo = self.api.repo(repo);
-        let required = |filename: &str| {
-            get_or_download_artifact(&cache_repo, &api_repo, filename, true, on_progress).and_then(
-                |path| {
-                    path.ok_or_else(|| {
-                        AppError::infrastructure(
-                            "hf-hub download",
-                            format!("missing required artifact `{filename}`"),
-                        )
-                    })
-                },
-            )
-        };
-        let optional = |filename: &str| {
-            get_or_download_artifact(&cache_repo, &api_repo, filename, false, on_progress)
-                .ok()
-                .flatten()
-        };
-
-        let encoder_model_path = required(ENCODER_ONNX)?;
-        let decoder_model_path = required(DECODER_ONNX)?;
-        let decoder_with_past_model_path = optional(DECODER_WITH_PAST_ONNX);
-        let config_json_path = required(CONFIG_JSON)?;
-        let tokenizer_json_path = required(TOKENIZER_JSON)?;
-        let tokenizer_config_json_path = optional(TOKENIZER_CONFIG_JSON);
-
-        Ok(ResolvedModel::Whisper(ResolvedWhisperModel {
-            repo_id: model.repo_id.clone(),
-            revision,
-            encoder_model_path,
-            decoder_model_path,
-            decoder_with_past_model_path,
-            config_json_path,
-            tokenizer_json_path,
-            tokenizer_config_json_path,
-        }))
-    }
-
     fn resolve_parakeet_tdt_model(
         &self,
         model: &ModelRef,

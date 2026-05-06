@@ -825,16 +825,16 @@ mod tests {
 
     #[test]
     fn ensure_model_not_overridden_accepts_same_model() {
-        let base = opts("onnx-community/whisper-tiny-ONNX", Some("main"));
-        let same = opts("onnx-community/whisper-tiny-ONNX", Some("main"));
+        let base = opts("istupakov/parakeet-tdt-0.6b-v3-onnx", Some("main"));
+        let same = opts("istupakov/parakeet-tdt-0.6b-v3-onnx", Some("main"));
         assert!(ensure_model_not_overridden(&base, &same).is_ok());
     }
 
     #[test]
     fn ensure_model_not_overridden_rejects_model_changes() {
-        let base = opts("onnx-community/whisper-tiny-ONNX", Some("main"));
-        let other_repo = opts("onnx-community/whisper-small-ONNX", Some("main"));
-        let other_rev = opts("onnx-community/whisper-tiny-ONNX", Some("v2"));
+        let base = opts("istupakov/parakeet-tdt-0.6b-v3-onnx", Some("main"));
+        let other_repo = opts("some-org/other-model-onnx", Some("main"));
+        let other_rev = opts("istupakov/parakeet-tdt-0.6b-v3-onnx", Some("v2"));
 
         assert!(ensure_model_not_overridden(&base, &other_repo).is_err());
         assert!(ensure_model_not_overridden(&base, &other_rev).is_err());
