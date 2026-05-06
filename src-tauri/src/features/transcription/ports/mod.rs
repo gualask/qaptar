@@ -5,8 +5,8 @@ pub use engine::{
     TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
 };
 pub use model_resolver::{
-    ModelDownloadProgress, ModelResolverPort, ResolvedModel, ResolvedModelKind,
-    ResolvedParakeetTdtModel, ResolvedWhisperModel,
+    ModelDownloadProgress, ModelDownloadProgressFn, ModelResolverPort, ResolveModelOptions,
+    ResolvedModel, ResolvedModelKind, ResolvedParakeetTdtModel, ResolvedWhisperModel,
 };
 
 use std::sync::Arc;

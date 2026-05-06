@@ -5,11 +5,12 @@ use hf_hub::api::Progress as HfProgress;
 use hf_hub::{Cache, Repo, RepoType};
 
 use crate::features::transcription::domain::{
-    lookup_supported_transcription_model, ModelRef, TranscriptionModelKind,
+    lookup_supported_transcription_model, ModelRef, ParakeetResolvedPrecision,
+    TranscriptionModelKind,
 };
 use crate::features::transcription::ports::{
-    ModelDownloadProgress, ModelResolverPort, ResolvedModel, ResolvedParakeetTdtModel,
-    ResolvedWhisperModel,
+    ModelDownloadProgress, ModelResolverPort, ResolveModelOptions, ResolvedModel,
+    ResolvedParakeetTdtModel, ResolvedWhisperModel,
 };
 use crate::shared::error::{AppError, AppResult};
 
@@ -19,8 +20,9 @@ const DECODER_WITH_PAST_ONNX: &str = "onnx/decoder_with_past_model.onnx";
 const CONFIG_JSON: &str = "config.json";
 const TOKENIZER_JSON: &str = "tokenizer.json";
 const TOKENIZER_CONFIG_JSON: &str = "tokenizer_config.json";
-const PARAKEET_TDT_ENCODER_ONNX: &str = "encoder-model.onnx";
-const PARAKEET_TDT_ENCODER_ONNX_DATA: &str = "encoder-model.onnx.data";
+const PARAKEET_TDT_ENCODER_FP32_ONNX: &str = "encoder-model.onnx";
+const PARAKEET_TDT_ENCODER_FP32_ONNX_DATA: &str = "encoder-model.onnx.data";
+const PARAKEET_TDT_ENCODER_INT8_ONNX: &str = "encoder-model.int8.onnx";
 const PARAKEET_TDT_DECODER_JOINT_ONNX: &str = "decoder_joint-model.onnx";
 const PARAKEET_TDT_VOCAB_TXT: &str = "vocab.txt";
 
@@ -43,6 +45,7 @@ impl ModelResolverPort for HfHubModelResolver {
     fn resolve_model(
         &self,
         model: &ModelRef,
+        options: ResolveModelOptions,
         on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
     ) -> AppResult<ResolvedModel> {
         let def = lookup_supported_transcription_model(&model.repo_id, model.revision.as_deref())
@@ -60,7 +63,10 @@ impl ModelResolverPort for HfHubModelResolver {
         match def.kind {
             TranscriptionModelKind::Whisper => self.resolve_whisper_model(model, on_progress),
             TranscriptionModelKind::ParakeetTdt => {
-                self.resolve_parakeet_tdt_model(model, on_progress)
+                let precision = options
+                    .parakeet_precision
+                    .unwrap_or(ParakeetResolvedPrecision::Quality);
+                self.resolve_parakeet_tdt_model(model, precision, on_progress)
             }
         }
     }
@@ -117,6 +123,7 @@ impl HfHubModelResolver {
     fn resolve_parakeet_tdt_model(
         &self,
         model: &ModelRef,
+        precision: ParakeetResolvedPrecision,
         on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
     ) -> AppResult<ResolvedModel> {
         let revision = model.revision.clone().unwrap_or_else(|| "main".to_string());
@@ -137,8 +144,14 @@ impl HfHubModelResolver {
             )
         };
 
-        let encoder_model_path = required(PARAKEET_TDT_ENCODER_ONNX)?;
-        let _encoder_model_data_path = required(PARAKEET_TDT_ENCODER_ONNX_DATA)?;
+        let encoder_model_path = match precision {
+            ParakeetResolvedPrecision::Quality => {
+                let path = required(PARAKEET_TDT_ENCODER_FP32_ONNX)?;
+                let _data = required(PARAKEET_TDT_ENCODER_FP32_ONNX_DATA)?;
+                path
+            }
+            ParakeetResolvedPrecision::Balanced => required(PARAKEET_TDT_ENCODER_INT8_ONNX)?,
+        };
         let decoder_joint_model_path = required(PARAKEET_TDT_DECODER_JOINT_ONNX)?;
         let vocab_txt_path = required(PARAKEET_TDT_VOCAB_TXT)?;
 

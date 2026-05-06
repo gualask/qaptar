@@ -89,6 +89,7 @@ export function useSettingsPersistence(appendUiError: (message: string) => void)
                 skip_low_level_peak_abs_threshold: number;
                 drop_punct_only: boolean;
                 encoder_backend: 'auto' | 'cpu_only';
+                precision_override: 'auto' | 'quality' | 'balanced';
             };
         }) => {
             return safeInvoke('settings_set_transcription_defaults', () =>

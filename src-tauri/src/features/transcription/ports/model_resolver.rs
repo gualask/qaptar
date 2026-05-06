@@ -2,8 +2,14 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::features::transcription::domain::ModelRef;
+use crate::features::transcription::domain::{ModelRef, ParakeetResolvedPrecision};
 use crate::shared::error::AppResult;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ResolveModelOptions {
+    /// When `None`, parakeet falls back to `Quality` (FP32 encoder).
+    pub parakeet_precision: Option<ParakeetResolvedPrecision>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolvedModelKind {
@@ -74,6 +80,9 @@ pub trait ModelResolverPort: Send + Sync {
     fn resolve_model(
         &self,
         model: &ModelRef,
-        on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
+        options: ResolveModelOptions,
+        on_progress: Option<&ModelDownloadProgressFn>,
     ) -> AppResult<ResolvedModel>;
 }
+
+pub type ModelDownloadProgressFn = dyn Fn(ModelDownloadProgress) + Send + Sync;

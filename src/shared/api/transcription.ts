@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 import type { LogEntry, ModelDownloadProgress, TranscriptionState } from '@/types';
+import type { HardwareCapabilities } from './system';
 
 export type TranscriptionStartArgs = {
     wav_path: string;
@@ -19,6 +20,7 @@ export type TranscriptionStartArgs = {
         };
         drop_punct_only: boolean;
         encoder_backend: 'auto' | 'cpu_only';
+        precision_override: 'auto' | 'quality' | 'balanced';
     } | null;
 };
 
@@ -40,8 +42,36 @@ export type TranscriptionOptionsPatch = {
         };
         drop_punct_only?: boolean;
         encoder_backend?: 'auto' | 'cpu_only';
+        precision_override?: 'auto' | 'quality' | 'balanced';
     };
 };
+
+export type ParakeetEncoderBackend = 'auto' | 'cpu_only';
+export type ParakeetPrecisionOverride = 'auto' | 'quality' | 'balanced';
+export type ParakeetResolvedPrecision = 'quality' | 'balanced';
+
+export type ParakeetChoiceReason =
+    | 'user_override_quality'
+    | 'user_override_balanced'
+    | 'apple_silicon_coreml'
+    | 'mac_intel_cpu'
+    | 'windows_cpu'
+    | 'linux_cpu'
+    | 'other_cpu'
+    | 'cpu_only_forced';
+
+export type ParakeetResolution = {
+    precision: ParakeetResolvedPrecision;
+    reason: ParakeetChoiceReason;
+    capabilities: HardwareCapabilities;
+};
+
+export function transcriptionResolveParakeetChoice(args: {
+    encoder_backend: ParakeetEncoderBackend;
+    precision_override: ParakeetPrecisionOverride;
+}) {
+    return invoke<ParakeetResolution>('transcription_resolve_parakeet_choice', { args });
+}
 
 export function transcriptionGetState() {
     return invoke<TranscriptionState>('transcription_get_state');

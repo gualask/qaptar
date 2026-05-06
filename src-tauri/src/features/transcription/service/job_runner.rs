@@ -463,8 +463,19 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
     )?;
     ensure_model_not_overridden(&base_options, &resume_options)?;
 
+    let caps = crate::infrastructure::system::hardware_detect::detect();
+    let parakeet_choice =
+        crate::infrastructure::transcription::parakeet_tdt::resolve_parakeet_choice(
+            base_options.parakeet_tdt.encoder_backend,
+            base_options.parakeet_tdt.precision_override,
+            &caps,
+        );
+    let resolve_options = crate::features::transcription::ports::ResolveModelOptions {
+        parakeet_precision: Some(parakeet_choice.precision),
+    };
     let resolved_model = args.model_resolver.resolve_model(
         &base_options.model,
+        resolve_options,
         args.on_model_download.map(|cb| {
             cb.as_ref()
                 as &(dyn Fn(crate::features::transcription::ports::ModelDownloadProgress)

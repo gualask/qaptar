@@ -3,5 +3,5 @@ mod ort_parakeet_tdt_engine;
 mod ort_session;
 pub mod ort_transcription_engine;
 pub mod ort_whisper_engine;
-mod parakeet_tdt;
+pub mod parakeet_tdt;
 mod whisper;

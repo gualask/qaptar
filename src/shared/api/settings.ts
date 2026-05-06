@@ -48,6 +48,7 @@ export function settingsSetTranscriptionDefaults(args: {
         skip_low_level_peak_abs_threshold: number;
         drop_punct_only: boolean;
         encoder_backend: 'auto' | 'cpu_only';
+        precision_override: 'auto' | 'quality' | 'balanced';
     };
 }) {
     return invoke('settings_set_transcription_defaults', { args });

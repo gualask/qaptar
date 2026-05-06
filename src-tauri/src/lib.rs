@@ -19,12 +19,14 @@ use crate::interface::commands::settings::{
     settings_set_mic_mode, settings_set_output_dir, settings_set_profile,
     settings_set_render_device_id, settings_set_transcription_defaults,
 };
+use crate::interface::commands::system::system_get_hardware_capabilities;
 use crate::interface::commands::transcription::{
     transcription_cancel, transcription_clean_old_runs, transcription_clear_logs,
     transcription_compute_run_state_path, transcription_delete_run, transcription_get_logs,
     transcription_get_run_chunks, transcription_get_runs_dir, transcription_get_state,
     transcription_list_runs, transcription_list_supported_models, transcription_redo_chunk,
-    transcription_release_resources, transcription_resume, transcription_start,
+    transcription_release_resources, transcription_resolve_parakeet_choice, transcription_resume,
+    transcription_start,
 };
 use crate::interface::commands::wav::wav_repair_in_place;
 use crate::interface::commands::windows::{
@@ -90,6 +92,8 @@ pub fn run() {
             transcription_get_runs_dir,
             transcription_list_supported_models,
             transcription_release_resources,
+            transcription_resolve_parakeet_choice,
+            system_get_hardware_capabilities,
             wav_repair_in_place
         ])
         .setup(|app| {

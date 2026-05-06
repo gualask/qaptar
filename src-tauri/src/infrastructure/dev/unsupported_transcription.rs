@@ -1,7 +1,7 @@
 use crate::features::transcription::domain::ModelRef;
 use crate::features::transcription::ports::{
-    ModelDownloadProgress, ModelResolverPort, ResolvedModel, TranscriptionEnginePort,
-    TranscriptionEngineRequest, TranscriptionEngineResponse,
+    ModelDownloadProgress, ModelResolverPort, ResolveModelOptions, ResolvedModel,
+    TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
 };
 use crate::shared::error::{AppError, AppResult};
 
@@ -34,6 +34,7 @@ impl ModelResolverPort for UnsupportedModelResolver {
     fn resolve_model(
         &self,
         _model: &ModelRef,
+        _options: ResolveModelOptions,
         _on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
     ) -> AppResult<ResolvedModel> {
         Err(AppError::infrastructure(

@@ -67,6 +67,8 @@ pub struct ParakeetTdtTuning {
     pub drop_punct_only: bool,
     #[serde(default)]
     pub encoder_backend: ParakeetEncoderBackend,
+    #[serde(default)]
+    pub precision_override: ParakeetPrecisionOverride,
 }
 
 fn default_drop_punct_only() -> bool {
@@ -79,6 +81,7 @@ impl Default for ParakeetTdtTuning {
             skip_low_level: SkipLowLevelAudio::default(),
             drop_punct_only: default_drop_punct_only(),
             encoder_backend: ParakeetEncoderBackend::default(),
+            precision_override: ParakeetPrecisionOverride::default(),
         }
     }
 }
@@ -89,6 +92,7 @@ pub struct ParakeetTdtTuningPatch {
     pub skip_low_level: Option<SkipLowLevelAudioPatch>,
     pub drop_punct_only: Option<bool>,
     pub encoder_backend: Option<ParakeetEncoderBackend>,
+    pub precision_override: Option<ParakeetPrecisionOverride>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -97,6 +101,27 @@ pub enum ParakeetEncoderBackend {
     #[default]
     Auto,
     CpuOnly,
+}
+
+/// User-facing override for the encoder precision selection.
+/// `Auto` lets the policy decide based on detected hardware.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ParakeetPrecisionOverride {
+    #[default]
+    Auto,
+    Quality,
+    Balanced,
+}
+
+/// Concrete precision after the policy resolves user intent + hardware.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ParakeetResolvedPrecision {
+    /// Encoder FP32, decoder_joint FP32.
+    Quality,
+    /// Encoder INT8, decoder_joint FP32.
+    Balanced,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

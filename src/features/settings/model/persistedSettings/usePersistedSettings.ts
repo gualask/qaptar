@@ -45,6 +45,9 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
     const [parakeetEncoderBackend, setParakeetEncoderBackend] = useState<'auto' | 'cpu_only'>(
         'auto',
     );
+    const [parakeetPrecisionOverride, setParakeetPrecisionOverride] = useState<
+        'auto' | 'quality' | 'balanced'
+    >('auto');
 
     const applySettings = useCallback((settings: AppSettings) => {
         if (isAudioProfileId(settings.profile)) {
@@ -87,6 +90,13 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
         );
         setParakeetDropPunctOnly(p?.drop_punct_only !== false);
         setParakeetEncoderBackend(p?.encoder_backend === 'cpu_only' ? 'cpu_only' : 'auto');
+        setParakeetPrecisionOverride(
+            p?.precision_override === 'quality'
+                ? 'quality'
+                : p?.precision_override === 'balanced'
+                  ? 'balanced'
+                  : 'auto',
+        );
     }, []);
 
     const reloadSettings = useCallback(async () => {
@@ -167,6 +177,7 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
                 skipLowLevelPeakAbsThreshold: number;
                 dropPunctOnly: boolean;
                 encoderBackend: 'auto' | 'cpu_only';
+                precisionOverride: 'auto' | 'quality' | 'balanced';
             };
         }) => {
             setTranscriptionModelRepoId(next.modelRepoId);
@@ -181,6 +192,7 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
             setParakeetSkipLowLevelPeakAbsThreshold(next.parakeetTdt.skipLowLevelPeakAbsThreshold);
             setParakeetDropPunctOnly(next.parakeetTdt.dropPunctOnly);
             setParakeetEncoderBackend(next.parakeetTdt.encoderBackend);
+            setParakeetPrecisionOverride(next.parakeetTdt.precisionOverride);
             await persistTranscriptionDefaults({
                 model_repo_id: next.modelRepoId,
                 model_revision: next.modelRevision.trim() ? next.modelRevision : null,
@@ -196,6 +208,7 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
                         next.parakeetTdt.skipLowLevelPeakAbsThreshold,
                     drop_punct_only: next.parakeetTdt.dropPunctOnly,
                     encoder_backend: next.parakeetTdt.encoderBackend,
+                    precision_override: next.parakeetTdt.precisionOverride,
                 },
             });
         },
@@ -231,6 +244,7 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
                 skipLowLevelPeakAbsThreshold: parakeetSkipLowLevelPeakAbsThreshold,
                 dropPunctOnly: parakeetDropPunctOnly,
                 encoderBackend: parakeetEncoderBackend,
+                precisionOverride: parakeetPrecisionOverride,
             },
         },
         setPersistedProfile,

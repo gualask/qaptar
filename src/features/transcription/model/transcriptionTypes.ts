@@ -15,6 +15,7 @@ export type TranscriptionConfigDraft = {
         skipLowLevelPeakAbsThreshold: number;
         dropPunctOnly: boolean;
         encoderBackend: 'auto' | 'cpu_only';
+        precisionOverride: 'auto' | 'quality' | 'balanced';
     };
 };
 
@@ -32,6 +33,7 @@ export type TranscriptionDefaults = {
         skipLowLevelPeakAbsThreshold: number;
         dropPunctOnly: boolean;
         encoderBackend: 'auto' | 'cpu_only';
+        precisionOverride: 'auto' | 'quality' | 'balanced';
     };
 };
 export type ChunkUiStatus = 'pending' | 'done' | 'error';
@@ -95,6 +97,7 @@ export function startArgsFromDraft(draft: TranscriptionConfigDraft): Transcripti
             },
             drop_punct_only: draft.parakeetTdt.dropPunctOnly,
             encoder_backend: draft.parakeetTdt.encoderBackend,
+            precision_override: draft.parakeetTdt.precisionOverride,
         },
     };
 }

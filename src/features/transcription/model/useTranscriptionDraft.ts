@@ -48,7 +48,8 @@ export function useTranscriptionDraft(opts: Options) {
             prev.parakeetTdt.skipLowLevelPeakAbsThreshold !==
                 next.parakeetTdt.skipLowLevelPeakAbsThreshold ||
             prev.parakeetTdt.dropPunctOnly !== next.parakeetTdt.dropPunctOnly ||
-            prev.parakeetTdt.encoderBackend !== next.parakeetTdt.encoderBackend
+            prev.parakeetTdt.encoderBackend !== next.parakeetTdt.encoderBackend ||
+            prev.parakeetTdt.precisionOverride !== next.parakeetTdt.precisionOverride
         ) {
             setDraft((current) => ({
                 ...current,
@@ -95,6 +96,7 @@ export function useTranscriptionDraft(opts: Options) {
         draft.parakeetTdt.skipLowLevelPeakAbsThreshold,
         draft.parakeetTdt.dropPunctOnly,
         draft.parakeetTdt.encoderBackend,
+        draft.parakeetTdt.precisionOverride,
         opts.persistDefaults,
         opts.persistEnabled,
         draft.parakeetTdt,

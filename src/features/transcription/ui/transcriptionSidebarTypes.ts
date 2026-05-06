@@ -17,6 +17,7 @@ export type TranscriptionSidebarData = {
         skipLowLevelPeakAbsThreshold: number;
         dropPunctOnly: boolean;
         encoderBackend: 'auto' | 'cpu_only';
+        precisionOverride: 'auto' | 'quality' | 'balanced';
     };
     modelDownload: ModelDownloadProgress | null;
     isRunning: boolean;

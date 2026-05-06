@@ -45,6 +45,7 @@ export type AppSettings = {
             skip_low_level_peak_abs_threshold: number;
             drop_punct_only: boolean;
             encoder_backend: 'auto' | 'cpu_only' | string;
+            precision_override: 'auto' | 'quality' | 'balanced' | string;
         };
     };
 };

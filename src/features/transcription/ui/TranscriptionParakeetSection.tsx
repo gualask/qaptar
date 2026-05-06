@@ -3,6 +3,10 @@ import { useMemo } from 'react';
 import { DropdownSelect } from '@/shared/ui/DropdownSelect';
 import { Section } from '@/shared/ui/Section';
 import { NumberSettingField } from './NumberSettingField';
+import {
+    describeReason,
+    useParakeetResolution,
+} from '@/features/transcription/model/useParakeetResolution';
 import type {
     TranscriptionSidebarActions,
     TranscriptionSidebarData,
@@ -12,14 +16,31 @@ export function TranscriptionParakeetSection(props: {
     data: TranscriptionSidebarData;
     actions: TranscriptionSidebarActions;
     visible: boolean;
+    onError?: (message: string) => void;
 }) {
     const encoderBackendItems = useMemo(
         () => [
-            { id: 'auto', label: 'Auto', sublabel: 'DirectML if available' },
+            { id: 'auto', label: 'Auto', sublabel: 'Hardware-accelerated when available' },
             { id: 'cpu_only', label: 'CPU only' },
         ],
         [],
     );
+
+    const precisionItems = useMemo(
+        () => [
+            { id: 'auto', label: 'Auto', sublabel: 'Decided from hardware' },
+            { id: 'quality', label: 'Quality', sublabel: 'FP32 encoder' },
+            { id: 'balanced', label: 'Balanced', sublabel: 'INT8 encoder · FP32 decoder' },
+        ],
+        [],
+    );
+
+    const resolution = useParakeetResolution({
+        enabled: props.visible,
+        encoderBackend: props.data.parakeetTdt.encoderBackend,
+        precisionOverride: props.data.parakeetTdt.precisionOverride,
+        onError: props.onError,
+    });
 
     if (!props.visible) return null;
 
@@ -117,6 +138,37 @@ export function TranscriptionParakeetSection(props: {
                                 })
                             }
                         />
+                    </div>
+                    {resolution ? (
+                        <div className="mt-2 text-[11px] text-slate-500">
+                            {describeReason(resolution)}
+                        </div>
+                    ) : null}
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
+                        Precision (advanced)
+                    </div>
+                    <div className="mt-1">
+                        <DropdownSelect
+                            searchable={false}
+                            items={precisionItems}
+                            valueId={props.data.parakeetTdt.precisionOverride}
+                            onChange={(nextId) =>
+                                props.actions.onChangeParakeetTdt({
+                                    precisionOverride:
+                                        nextId === 'quality'
+                                            ? 'quality'
+                                            : nextId === 'balanced'
+                                              ? 'balanced'
+                                              : 'auto',
+                                })
+                            }
+                        />
+                    </div>
+                    <div className="mt-1 text-[10px] text-slate-600">
+                        Force a precision regardless of detected hardware.
                     </div>
                 </div>
 
