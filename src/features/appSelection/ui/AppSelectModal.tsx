@@ -1,4 +1,4 @@
-import { Loader2, X } from 'lucide-react';
+import { IconLoader2, IconX } from '@tabler/icons-react';
 import { useAppSelectModal } from '@/features/appSelection/model/useAppSelectModal';
 import { cx } from '@/shared/cx';
 import type { AppSelector, RecordingState } from '@/types';
@@ -43,7 +43,7 @@ export function AppSelectModal(props: {
                                 'disabled:opacity-50 disabled:cursor-not-allowed',
                             )}
                         >
-                            <X className="h-5 w-5" />
+                            <IconX className="h-5 w-5" />
                         </button>
                     </div>
                 </div>
@@ -52,7 +52,7 @@ export function AppSelectModal(props: {
                     <div className="px-6 pb-6">
                         <div className="rounded-xl border border-white/10 bg-black/30 p-5">
                             <div className="flex items-center gap-3 text-slate-200">
-                                <Loader2 className="h-5 w-5 animate-spin text-emerald-300" />
+                                <IconLoader2 className="h-5 w-5 animate-spin text-emerald-300" />
                                 <div className="flex-1">
                                     <div className="font-semibold">Waiting for app audio…</div>
                                     <div className="text-xs text-slate-500 truncate">{label}</div>

@@ -1,4 +1,4 @@
-import { Play, Square } from 'lucide-react';
+import { IconPlayerPlay, IconPlayerStop } from '@tabler/icons-react';
 import { useRecorderWorkspaceHeaderModel } from '@/features/recorder/model/useRecorderWorkspaceHeaderModel';
 import type {
     RecorderScreenActions,
@@ -41,9 +41,9 @@ export function RecorderWorkspaceHeader(props: {
                             disabled={model.startDisabled}
                         >
                             {model.isBusy ? (
-                                <Square className="h-4 w-4" />
+                                <IconPlayerStop className="h-4 w-4" />
                             ) : (
-                                <Play className="h-4 w-4" />
+                                <IconPlayerPlay className="h-4 w-4" />
                             )}
                             {model.primaryLabel}
                         </Button>

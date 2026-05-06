@@ -1,4 +1,4 @@
-import { ExternalLink, FolderOpen, Settings2 } from 'lucide-react';
+import { IconExternalLink, IconFolderOpen, IconSettings } from '@tabler/icons-react';
 import { splitPathForDisplay } from '@/shared/pathDisplay';
 import { Button } from '@/shared/ui/Button';
 import { PathInputCard } from '@/shared/ui/PathInputCard';
@@ -21,7 +21,7 @@ export function OutputDirRow(props: {
 
     return (
         <PathInputCard
-            icon={<FolderOpen className="h-4 w-4" />}
+            icon={<IconFolderOpen className="h-4 w-4" />}
             primaryText={split.name}
             secondaryText={secondaryPath}
             actions={
@@ -32,7 +32,7 @@ export function OutputDirRow(props: {
                         size="sm"
                         onClick={props.onChooseOutputDir}
                     >
-                        <Settings2 className="h-3.5 w-3.5" />
+                        <IconSettings className="h-3.5 w-3.5" />
                         Change
                     </Button>
                     <Button
@@ -43,7 +43,7 @@ export function OutputDirRow(props: {
                         disabled={!!props.outputDirResolveError}
                         title="Open folder"
                     >
-                        <ExternalLink className="h-3.5 w-3.5" />
+                        <IconExternalLink className="h-3.5 w-3.5" />
                         Open
                     </Button>
                 </>

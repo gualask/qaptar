@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import { IconAlertTriangle } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 
 import { Button } from '@/shared/ui/Button';
@@ -54,7 +54,7 @@ export function ConfirmDialog(props: {
                             iconToneClass(tone),
                         ].join(' ')}
                     >
-                        {props.icon ?? <AlertTriangle className="h-5 w-5" />}
+                        {props.icon ?? <IconAlertTriangle className="h-5 w-5" />}
                     </div>
                     <div className="min-w-0">
                         <div className="text-base font-bold text-slate-100">{props.title}</div>

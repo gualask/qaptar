@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import { IconChevronDown, IconChevronUp, IconX } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/shared/ui/Button';
 import { Panel } from '@/shared/ui/Panel';
@@ -139,7 +139,7 @@ export function LogsPanel(props: LogsPanelProps) {
                             onClick={props.onClear}
                             disabled={!hasLogs}
                         >
-                            <X className="h-3.5 w-3.5" />
+                            <IconX className="h-3.5 w-3.5" />
                             Clear
                         </Button>
                     ) : null}
@@ -153,9 +153,9 @@ export function LogsPanel(props: LogsPanelProps) {
                             aria-label={collapsed ? 'Expand logs' : 'Collapse logs'}
                         >
                             {collapsed ? (
-                                <ChevronUp className="h-3.5 w-3.5" />
+                                <IconChevronUp className="h-3.5 w-3.5" />
                             ) : (
-                                <ChevronDown className="h-3.5 w-3.5" />
+                                <IconChevronDown className="h-3.5 w-3.5" />
                             )}
                         </Button>
                     ) : null}

@@ -1,4 +1,4 @@
-import { RefreshCw, RotateCcw } from 'lucide-react';
+import { IconRefresh, IconRotate } from '@tabler/icons-react';
 import { Component, type ErrorInfo, type PropsWithChildren } from 'react';
 
 import { Button } from './Button';
@@ -36,7 +36,7 @@ export class ErrorBoundary extends Component<
                             size="sm"
                             onClick={() => this.setState({ error: null })}
                         >
-                            <RotateCcw className="h-4 w-4" />
+                            <IconRotate className="h-4 w-4" />
                             Try to recover
                         </Button>
                         <Button
@@ -45,7 +45,7 @@ export class ErrorBoundary extends Component<
                             size="sm"
                             onClick={() => window.location.reload()}
                         >
-                            <RefreshCw className="h-4 w-4" />
+                            <IconRefresh className="h-4 w-4" />
                             Reload
                         </Button>
                     </div>

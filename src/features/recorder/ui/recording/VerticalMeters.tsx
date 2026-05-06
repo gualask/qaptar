@@ -1,4 +1,4 @@
-import { Mic, Monitor } from 'lucide-react';
+import { IconMicrophone, IconDeviceDesktop } from '@tabler/icons-react';
 
 import type { LevelMeterSample } from '@/types';
 import { LedMeter } from './LedMeter';
@@ -15,7 +15,7 @@ export function VerticalMeters(props: {
     return (
         <div className="flex gap-3 h-full min-w-0">
             <LedMeter
-                icon={<Monitor className="h-5 w-5" />}
+                icon={<IconDeviceDesktop className="h-5 w-5" />}
                 label="System"
                 accentClassName="text-emerald-400"
                 variant="system"
@@ -26,8 +26,8 @@ export function VerticalMeters(props: {
                 }
             />
             <LedMeter
-                icon={<Mic className="h-5 w-5" />}
-                label="Mic"
+                icon={<IconMicrophone className="h-5 w-5" />}
+                label="IconMicrophone"
                 accentClassName="text-fuchsia-400"
                 variant="mic"
                 sample={props.micSample}

@@ -1,4 +1,4 @@
-import { RotateCcw } from 'lucide-react';
+import { IconRotate } from '@tabler/icons-react';
 
 import { cx } from '@/shared/cx';
 import { Button } from '@/shared/ui/Button';
@@ -60,7 +60,7 @@ export function GainControl(props: {
                     title="Reset gain"
                     className="h-7 w-7"
                 >
-                    <RotateCcw className="h-3.5 w-3.5" />
+                    <IconRotate className="h-3.5 w-3.5" />
                 </Button>
             </div>
         );
@@ -101,7 +101,7 @@ export function GainControl(props: {
                 onClick={() => props.onChangeGainDb(0)}
                 className="w-full"
             >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <IconRotate className="h-3.5 w-3.5" />
                 Reset
             </Button>
         </div>

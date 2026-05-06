@@ -1,4 +1,4 @@
-import { RotateCcw } from 'lucide-react';
+import { IconRotate } from '@tabler/icons-react';
 import { useMemo } from 'react';
 import type { SupportedTranscriptionModel } from '@/features/transcription/model/transcriptionTypes';
 import { cx } from '@/shared/cx';
@@ -171,7 +171,7 @@ export function TranscriptionModelSection(props: {
                         title="Release model resources from memory"
                         className="w-full"
                     >
-                        <RotateCcw className="h-3.5 w-3.5" />
+                        <IconRotate className="h-3.5 w-3.5" />
                         Release model memory
                     </Button>
                 </div>

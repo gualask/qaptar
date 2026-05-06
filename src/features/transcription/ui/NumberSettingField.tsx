@@ -1,4 +1,4 @@
-import { CircleHelp } from 'lucide-react';
+import { IconHelpCircle } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 
 import { cx } from '@/shared/cx';
@@ -116,7 +116,7 @@ export function NumberSettingField(props: NumberSettingFieldProps) {
                                     className="ml-1.5 align-middle text-slate-500"
                                     title={props.tooltip}
                                 >
-                                    <CircleHelp className="inline-block h-3.5 w-3.5" />
+                                    <IconHelpCircle className="inline-block h-3.5 w-3.5" />
                                 </span>
                             ) : null}
                         </div>
@@ -150,7 +150,7 @@ export function NumberSettingField(props: NumberSettingFieldProps) {
                                 className="ml-1.5 align-middle text-slate-500"
                                 title={props.tooltip}
                             >
-                                <CircleHelp className="inline-block h-3.5 w-3.5" />
+                                <IconHelpCircle className="inline-block h-3.5 w-3.5" />
                             </span>
                         ) : null}
                     </div>

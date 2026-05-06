@@ -1,4 +1,4 @@
-import { FileText, FolderPlus, RefreshCw, Trash2 } from 'lucide-react';
+import { IconFileText, IconFolderPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { cx } from '@/shared/cx';
 import { Button } from '@/shared/ui/Button';
 import { DropdownSelect } from '@/shared/ui/DropdownSelect';
@@ -86,7 +86,7 @@ export function TranscriptionRunBar(props: {
                             title="Refresh history"
                             aria-label="Refresh history"
                         >
-                            <RefreshCw className="h-3.5 w-3.5" />
+                            <IconRefresh className="h-3.5 w-3.5" />
                         </Button>
                         <Button
                             type="button"
@@ -97,7 +97,7 @@ export function TranscriptionRunBar(props: {
                             title="Import run state (.json)"
                             aria-label="Import run state"
                         >
-                            <FolderPlus className="h-3.5 w-3.5" />
+                            <IconFolderPlus className="h-3.5 w-3.5" />
                         </Button>
                         <Button
                             type="button"
@@ -108,7 +108,7 @@ export function TranscriptionRunBar(props: {
                             title="Delete selected run"
                             aria-label="Delete selected run"
                         >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <IconTrash className="h-3.5 w-3.5" />
                         </Button>
                     </div>
 
@@ -122,7 +122,7 @@ export function TranscriptionRunBar(props: {
                             disabled={!props.canOpenRunTranscript}
                             title="Open selected run final transcript (.txt)"
                         >
-                            <FileText className="h-3.5 w-3.5" />
+                            <IconFileText className="h-3.5 w-3.5" />
                             Open transcript
                         </Button>
                     </div>

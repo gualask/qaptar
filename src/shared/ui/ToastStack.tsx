@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { IconX } from '@tabler/icons-react';
 import { cx } from '@/shared/cx';
 import type { Toast } from '@/shared/hooks/useToasts';
 import { Button } from './Button';
@@ -43,7 +43,7 @@ export function ToastStack(props: { toasts: Toast[]; onDismiss: (id: number) => 
                             variant="ghost"
                             onClick={() => props.onDismiss(t.id)}
                         >
-                            <X className="h-3.5 w-3.5" />
+                            <IconX className="h-3.5 w-3.5" />
                         </Button>
                     </div>
                 </div>

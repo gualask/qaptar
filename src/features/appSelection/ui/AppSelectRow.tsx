@@ -1,4 +1,4 @@
-import { AppWindow, CheckCircle2, Circle } from 'lucide-react';
+import { IconAppWindow, IconCircleCheck, IconCircle } from '@tabler/icons-react';
 import type { AppEntry } from '@/features/appSelection/appEntries';
 import { cx } from '@/shared/cx';
 
@@ -33,7 +33,7 @@ export function AppSelectRow(props: {
                         : 'bg-slate-900 text-slate-400',
                 )}
             >
-                <AppWindow className="h-5 w-5" />
+                <IconAppWindow className="h-5 w-5" />
             </div>
 
             <div className="flex flex-col justify-center flex-1 min-w-0 text-left">
@@ -58,9 +58,9 @@ export function AppSelectRow(props: {
 
             <div className="shrink-0">
                 {selected ? (
-                    <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                    <IconCircleCheck className="h-5 w-5 text-emerald-400" />
                 ) : (
-                    <Circle className="h-5 w-5 text-slate-700 opacity-0 group-hover:opacity-100 transition-opacity" />
+                    <IconCircle className="h-5 w-5 text-slate-700 opacity-0 group-hover:opacity-100 transition-opacity" />
                 )}
             </div>
         </button>

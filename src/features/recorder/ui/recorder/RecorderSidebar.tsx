@@ -1,4 +1,4 @@
-import { RotateCcw, Wrench } from 'lucide-react';
+import { IconRotate, IconTool } from '@tabler/icons-react';
 import type {
     RecorderScreenActions,
     RecorderScreenData,
@@ -50,7 +50,7 @@ export function RecorderSidebar(props: {
                         variant="secondary"
                         onClick={props.actions.onRepairWav}
                     >
-                        <Wrench className="h-3.5 w-3.5" />
+                        <IconTool className="h-3.5 w-3.5" />
                         Repair WAV…
                     </Button>
                     {props.data.recordingState?.type === 'Error' ? (
@@ -60,7 +60,7 @@ export function RecorderSidebar(props: {
                             variant="secondary"
                             onClick={props.actions.onResetRecording}
                         >
-                            <RotateCcw className="h-3.5 w-3.5" />
+                            <IconRotate className="h-3.5 w-3.5" />
                             Reset error
                         </Button>
                     ) : null}

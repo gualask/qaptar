@@ -1,4 +1,4 @@
-import { Bug, FileText, Mic, Power, RotateCcw } from 'lucide-react';
+import { IconBug, IconFileText, IconMicrophone, IconPower, IconRotate } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 
 import { cx } from '@/shared/cx';
@@ -11,7 +11,7 @@ function modeLabel(mode: AppMode) {
 }
 
 function modeIcon(mode: AppMode) {
-    return mode === 'record' ? <Mic className="h-5 w-5" /> : <FileText className="h-5 w-5" />;
+    return mode === 'record' ? <IconMicrophone className="h-5 w-5" /> : <IconFileText className="h-5 w-5" />;
 }
 
 export function AppLayout(props: {
@@ -76,7 +76,7 @@ export function AppLayout(props: {
                         onClick={() => props.onToggleDebugLog(!props.debugLogEnabled)}
                         className="w-full mb-2"
                     >
-                        <Bug className="h-3.5 w-3.5" />
+                        <IconBug className="h-3.5 w-3.5" />
                         Debug log: {props.debugLogEnabled ? 'On' : 'Off'}
                     </Button>
                     <Button
@@ -86,7 +86,7 @@ export function AppLayout(props: {
                         onClick={props.onResetSettings}
                         className="w-full mb-2"
                     >
-                        <RotateCcw className="h-3.5 w-3.5" />
+                        <IconRotate className="h-3.5 w-3.5" />
                         Reset settings
                     </Button>
                     <Button
@@ -96,7 +96,7 @@ export function AppLayout(props: {
                         onClick={props.onQuit}
                         className="w-full"
                     >
-                        <Power className="h-3.5 w-3.5" />
+                        <IconPower className="h-3.5 w-3.5" />
                         Quit
                     </Button>
                 </div>

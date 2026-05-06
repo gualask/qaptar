@@ -1,4 +1,4 @@
-import { ChevronDown, X } from 'lucide-react';
+import { IconChevronDown, IconX } from '@tabler/icons-react';
 
 import { cx } from '@/shared/cx';
 import { Button } from './Button';
@@ -82,7 +82,7 @@ export function DropdownSelect(props: {
                                 </div>
                             ) : null}
                         </div>
-                        <ChevronDown
+                        <IconChevronDown
                             className={cx(
                                 size === 'sm'
                                     ? 'h-3.5 w-3.5 text-slate-400 transition-transform'
@@ -106,7 +106,7 @@ export function DropdownSelect(props: {
                                     variant="ghost"
                                     onClick={props.onClear}
                                 >
-                                    <X className="h-4 w-4" />
+                                    <IconX className="h-4 w-4" />
                                     Clear
                                 </Button>
                             </div>

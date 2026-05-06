@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react';
+import { IconTrash } from '@tabler/icons-react';
 
 import { Button } from '@/shared/ui/Button';
 import { Section } from '@/shared/ui/Section';
@@ -33,7 +33,7 @@ export function TranscriptionMaintenanceSection(props: {
                         title="Delete older runs"
                         className="w-full"
                     >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <IconTrash className="h-3.5 w-3.5" />
                         Clean old runs
                     </Button>
                 </div>

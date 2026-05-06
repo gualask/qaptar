@@ -1,4 +1,4 @@
-import { ExternalLink, FileAudio, Play, Settings2, Square } from 'lucide-react';
+import { IconExternalLink, IconFileMusic, IconPlayerPlay, IconSettings, IconPlayerStop } from '@tabler/icons-react';
 import { splitPathForDisplay } from '@/shared/pathDisplay';
 import { Button } from '@/shared/ui/Button';
 import { PathInputCard } from '@/shared/ui/PathInputCard';
@@ -27,7 +27,7 @@ export function TranscriptionHeader(props: {
             <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
                     <PathInputCard
-                        icon={<FileAudio className="h-4 w-4" />}
+                        icon={<IconFileMusic className="h-4 w-4" />}
                         primaryText={splitInputPath.name}
                         secondaryText={splitInputPath.parent}
                         actions={
@@ -39,7 +39,7 @@ export function TranscriptionHeader(props: {
                                     onClick={props.onChooseInputWav}
                                     disabled={props.isRunning}
                                 >
-                                    <Settings2 className="h-3.5 w-3.5" />
+                                    <IconSettings className="h-3.5 w-3.5" />
                                     Change
                                 </Button>
                                 <Button
@@ -52,7 +52,7 @@ export function TranscriptionHeader(props: {
                                     }
                                     title="Open output folder"
                                 >
-                                    <ExternalLink className="h-3.5 w-3.5" />
+                                    <IconExternalLink className="h-3.5 w-3.5" />
                                     Output folder
                                 </Button>
                             </>
@@ -72,9 +72,9 @@ export function TranscriptionHeader(props: {
                         }
                     >
                         {props.isRunning ? (
-                            <Square className="h-4 w-4" />
+                            <IconPlayerStop className="h-4 w-4" />
                         ) : (
-                            <Play className="h-4 w-4" />
+                            <IconPlayerPlay className="h-4 w-4" />
                         )}
                         {props.isRunning
                             ? props.cancelRequested

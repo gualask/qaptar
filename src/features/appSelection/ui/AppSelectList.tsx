@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react';
+import { IconSearch } from '@tabler/icons-react';
 import { useAppSelectList } from '@/features/appSelection/model/useAppSelectList';
 import { cx } from '@/shared/cx';
 import type { AppSelector } from '@/types';
@@ -10,7 +10,7 @@ export function AppSelectList(props: {
 }) {
     const model = useAppSelectList(props);
 
-    const searchPlaceholder = 'Search by name or path…';
+    const searchPlaceholder = 'IconSearch by name or path…';
     const sel = props.selectedApp;
     const selectionExists = sel != null;
 
@@ -31,7 +31,7 @@ export function AppSelectList(props: {
 
                 <div className="relative group">
                     <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-emerald-400">
-                        <Search className="h-5 w-5" />
+                        <IconSearch className="h-5 w-5" />
                     </div>
                     <input
                         value={model.query}

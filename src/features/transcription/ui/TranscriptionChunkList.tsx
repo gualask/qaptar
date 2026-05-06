@@ -1,4 +1,4 @@
-import { RefreshCw } from 'lucide-react';
+import { IconRefresh } from '@tabler/icons-react';
 import { useState } from 'react';
 import type { ChunkUiStatus } from '@/features/transcription/model/transcriptionTypes';
 import { cx } from '@/shared/cx';
@@ -84,7 +84,7 @@ export function TranscriptionChunkList(props: {
                                     title="Redo this chunk"
                                     className="shrink-0"
                                 >
-                                    <RefreshCw className="h-3.5 w-3.5" />
+                                    <IconRefresh className="h-3.5 w-3.5" />
                                     Redo
                                 </Button>
                             </div>
