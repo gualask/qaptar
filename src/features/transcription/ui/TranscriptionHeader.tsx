@@ -1,4 +1,10 @@
-import { IconExternalLink, IconFileMusic, IconPlayerPlay, IconSettings, IconPlayerStop } from '@tabler/icons-react';
+import {
+    IconExternalLink,
+    IconFileMusic,
+    IconPlayerPlay,
+    IconPlayerStop,
+    IconSettings,
+} from '@tabler/icons-react';
 import { splitPathForDisplay } from '@/shared/pathDisplay';
 import { Button } from '@/shared/ui/Button';
 import { PathInputCard } from '@/shared/ui/PathInputCard';

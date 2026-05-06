@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
 import {
-    transcriptionResolveParakeetChoice,
     type ParakeetEncoderBackend,
     type ParakeetPrecisionOverride,
     type ParakeetResolution,
+    transcriptionResolveParakeetChoice,
 } from '@/shared/api/transcription';
 
 type Args = {

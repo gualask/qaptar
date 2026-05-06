@@ -11,7 +11,11 @@ function modeLabel(mode: AppMode) {
 }
 
 function modeIcon(mode: AppMode) {
-    return mode === 'record' ? <IconMicrophone className="h-5 w-5" /> : <IconFileText className="h-5 w-5" />;
+    return mode === 'record' ? (
+        <IconMicrophone className="h-5 w-5" />
+    ) : (
+        <IconFileText className="h-5 w-5" />
+    );
 }
 
 export function AppLayout(props: {

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { ChunkUiStatus, RunListItem } from '@/features/transcription/model/transcriptionTypes';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { LogsPanel } from '@/shared/ui/LogsPanel';
@@ -51,7 +51,7 @@ export type TranscriptionMainData = {
 
 export type TranscriptionMainActions = {
     onStart: () => Promise<void> | void;
-    onResume: () => Promise<void> | void;
+    onResume: () => Promise<'ok' | 'failed' | 'noop'>;
     onCancel: () => Promise<void> | void;
     onChooseInputWav: () => Promise<void> | void;
     onClearSelectedRun: () => Promise<void> | void;
@@ -140,13 +140,18 @@ export function TranscriptionMain(props: {
         onStart: props.actions.onStart,
     });
 
+    const [resumeFailedPath, setResumeFailedPath] = useState<string | null>(null);
+
     const handleStartOrResume = () => {
         if (isRunning) {
             void props.actions.onCancel();
             return;
         }
         if (hasPendingSelectedRun) {
-            void props.actions.onResume();
+            void (async () => {
+                const result = await props.actions.onResume();
+                if (result === 'failed') setResumeFailedPath(selectedRunPath);
+            })();
             return;
         }
         if (hasSelectedRun) {
@@ -154,6 +159,14 @@ export function TranscriptionMain(props: {
             return;
         }
         void props.actions.onStart();
+    };
+
+    const handleConfirmForceRestart = () => {
+        setResumeFailedPath(null);
+        void (async () => {
+            await props.actions.onClearSelectedRun();
+            await props.actions.onStart();
+        })();
     };
 
     return (
@@ -237,6 +250,22 @@ export function TranscriptionMain(props: {
                 disableCancelWhenPending
                 onConfirm={() => void confirmDialog.onConfirmDialog()}
                 onCancel={confirmDialog.closeConfirmDialog}
+            />
+
+            <ConfirmDialog
+                open={resumeFailedPath !== null}
+                title="Resume non recuperabile"
+                description="Il run state selezionato è mancante o corrotto e non è possibile riprendere la trascrizione. Vuoi scartarlo e avviare un nuovo run da zero con il file e la configurazione correnti?"
+                details={
+                    resumeFailedPath ? (
+                        <div className="break-words">{resumeFailedPath}</div>
+                    ) : undefined
+                }
+                cancelLabel="Annulla"
+                confirmLabel="Forza nuovo run"
+                confirmVariant="danger"
+                onConfirm={handleConfirmForceRestart}
+                onCancel={() => setResumeFailedPath(null)}
             />
         </div>
     );

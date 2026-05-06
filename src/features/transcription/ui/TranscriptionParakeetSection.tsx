@@ -1,12 +1,11 @@
 import { useMemo } from 'react';
-
-import { DropdownSelect } from '@/shared/ui/DropdownSelect';
-import { Section } from '@/shared/ui/Section';
-import { NumberSettingField } from './NumberSettingField';
 import {
     describeReason,
     useParakeetResolution,
 } from '@/features/transcription/model/useParakeetResolution';
+import { DropdownSelect } from '@/shared/ui/DropdownSelect';
+import { Section } from '@/shared/ui/Section';
+import { NumberSettingField } from './NumberSettingField';
 import type {
     TranscriptionSidebarActions,
     TranscriptionSidebarData,

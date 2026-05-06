@@ -68,11 +68,11 @@ export function useTranscriptionRunActions(opts: Options) {
         await safeInvoke('transcription_cancel', transcriptionCancel);
     }, [safeInvoke]);
 
-    const resume = useCallback(async () => {
+    const resume = useCallback(async (): Promise<'ok' | 'failed' | 'noop'> => {
         const prepared = buildRunMutationInput();
-        if (!prepared) return;
+        if (!prepared) return 'noop';
 
-        await safeInvoke('transcription_resume', () =>
+        const result = await safeInvoke('transcription_resume', () =>
             transcriptionResume({
                 run_state_path: prepared.runPath,
                 // TODO: reintroduce overrides with redesigned UX.
@@ -82,6 +82,7 @@ export function useTranscriptionRunActions(opts: Options) {
         );
 
         await refreshAfterRunMutation(prepared.runPath);
+        return result === null ? 'failed' : 'ok';
     }, [buildRunMutationInput, refreshAfterRunMutation, safeInvoke]);
 
     const redoChunkAt = useCallback(

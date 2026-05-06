@@ -1,4 +1,4 @@
-import { IconAppWindow, IconCircleCheck, IconCircle } from '@tabler/icons-react';
+import { IconAppWindow, IconCircle, IconCircleCheck } from '@tabler/icons-react';
 import type { AppEntry } from '@/features/appSelection/appEntries';
 import { cx } from '@/shared/cx';
 

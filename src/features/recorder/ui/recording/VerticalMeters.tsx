@@ -1,4 +1,4 @@
-import { IconMicrophone, IconDeviceDesktop } from '@tabler/icons-react';
+import { IconDeviceDesktop, IconMicrophone } from '@tabler/icons-react';
 
 import type { LevelMeterSample } from '@/types';
 import { LedMeter } from './LedMeter';

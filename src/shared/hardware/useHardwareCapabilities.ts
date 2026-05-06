@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import {
-    systemGetHardwareCapabilities,
-    type HardwareCapabilities,
-} from '@/shared/api/system';
+import { type HardwareCapabilities, systemGetHardwareCapabilities } from '@/shared/api/system';
 
 let cachedPromise: Promise<HardwareCapabilities> | null = null;
 

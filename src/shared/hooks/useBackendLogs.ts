@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSafeInvoke } from '@/shared/hooks/useSafeInvoke';
 import { useTauriEvent } from '@/shared/hooks/useTauriEvent';
 import type { LogEntry } from '@/types';
@@ -13,6 +13,7 @@ export function useBackendLogs(
 ) {
     const safeInvoke = useSafeInvoke(appendUiError);
     const [backendLogs, setBackendLogs] = useState<LogEntry[]>([]);
+    const clearedAtRef = useRef(0);
 
     const loadLogs = useCallback(async () => {
         const next = await safeInvoke(`${opts.eventName}.get_logs`, opts.getLogs);
@@ -21,13 +22,13 @@ export function useBackendLogs(
 
     const clearLogs = useCallback(async () => {
         if (!opts.clearLogs) return;
-        const cleared = await safeInvoke(`${opts.eventName}.clear_logs`, opts.clearLogs);
-        if (cleared === null) return;
+        clearedAtRef.current = Date.now();
         setBackendLogs([]);
-        await loadLogs();
-    }, [loadLogs, opts.clearLogs, opts.eventName, safeInvoke]);
+        await safeInvoke(`${opts.eventName}.clear_logs`, opts.clearLogs);
+    }, [opts.clearLogs, opts.eventName, safeInvoke]);
 
     useTauriEvent<LogEntry>(opts.eventName, (entry) => {
+        if (entry.ts_ms < clearedAtRef.current) return;
         setBackendLogs((prev) => [...prev, entry]);
     });
 
