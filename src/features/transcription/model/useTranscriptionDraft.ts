@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 
 import {
     DEFAULT_MODEL_REPO_ID,
@@ -12,18 +12,69 @@ type Options = {
     persistEnabled: boolean;
 };
 
-export function useTranscriptionDraft(opts: Options) {
-    const [draft, setDraft] = useState<TranscriptionConfigDraft>({
+type Action =
+    | { type: 'patch'; payload: Partial<TranscriptionConfigDraft> }
+    | { type: 'patchParakeet'; payload: Partial<TranscriptionConfigDraft['parakeetTdt']> }
+    | { type: 'applyDefaults'; payload: TranscriptionDefaults };
+
+function buildInitial(defaults: TranscriptionDefaults): TranscriptionConfigDraft {
+    return {
         wavPath: null,
-        modelRepoId: opts.defaults.modelRepoId || DEFAULT_MODEL_REPO_ID,
-        modelRevision: opts.defaults.modelRevision,
-        language: opts.defaults.language,
-        returnTimestamps: opts.defaults.returnTimestamps,
-        cpuThreads: opts.defaults.cpuThreads,
-        chunkLenS: opts.defaults.chunkLenS,
-        overlapS: opts.defaults.overlapS,
-        parakeetTdt: opts.defaults.parakeetTdt,
-    });
+        modelRepoId: defaults.modelRepoId || DEFAULT_MODEL_REPO_ID,
+        modelRevision: defaults.modelRevision,
+        language: defaults.language,
+        returnTimestamps: defaults.returnTimestamps,
+        cpuThreads: defaults.cpuThreads,
+        chunkLenS: defaults.chunkLenS,
+        overlapS: defaults.overlapS,
+        parakeetTdt: defaults.parakeetTdt,
+    };
+}
+
+function reducer(state: TranscriptionConfigDraft, action: Action): TranscriptionConfigDraft {
+    switch (action.type) {
+        case 'patch':
+            return { ...state, ...action.payload };
+        case 'patchParakeet':
+            return { ...state, parakeetTdt: { ...state.parakeetTdt, ...action.payload } };
+        case 'applyDefaults': {
+            const next = action.payload;
+            return {
+                ...state,
+                modelRepoId: next.modelRepoId || DEFAULT_MODEL_REPO_ID,
+                modelRevision: next.modelRevision,
+                language: next.language,
+                returnTimestamps: next.returnTimestamps,
+                cpuThreads: next.cpuThreads,
+                chunkLenS: next.chunkLenS,
+                overlapS: next.overlapS,
+                parakeetTdt: next.parakeetTdt,
+            };
+        }
+    }
+}
+
+function defaultsChanged(prev: TranscriptionDefaults, next: TranscriptionDefaults): boolean {
+    return (
+        prev.modelRepoId !== next.modelRepoId ||
+        prev.modelRevision !== next.modelRevision ||
+        prev.language !== next.language ||
+        prev.returnTimestamps !== next.returnTimestamps ||
+        prev.cpuThreads !== next.cpuThreads ||
+        prev.chunkLenS !== next.chunkLenS ||
+        prev.overlapS !== next.overlapS ||
+        prev.parakeetTdt.skipLowLevelEnabled !== next.parakeetTdt.skipLowLevelEnabled ||
+        prev.parakeetTdt.skipLowLevelRmsThreshold !== next.parakeetTdt.skipLowLevelRmsThreshold ||
+        prev.parakeetTdt.skipLowLevelPeakAbsThreshold !==
+            next.parakeetTdt.skipLowLevelPeakAbsThreshold ||
+        prev.parakeetTdt.dropPunctOnly !== next.parakeetTdt.dropPunctOnly ||
+        prev.parakeetTdt.encoderBackend !== next.parakeetTdt.encoderBackend ||
+        prev.parakeetTdt.precisionOverride !== next.parakeetTdt.precisionOverride
+    );
+}
+
+export function useTranscriptionDraft(opts: Options) {
+    const [draft, dispatch] = useReducer(reducer, opts.defaults, buildInitial);
 
     const userTouchedDefaultsRef = useRef(false);
     const lastAppliedDefaultsRef = useRef(opts.defaults);
@@ -34,34 +85,8 @@ export function useTranscriptionDraft(opts: Options) {
         lastAppliedDefaultsRef.current = next;
 
         if (userTouchedDefaultsRef.current) return;
-        if (
-            prev.modelRepoId !== next.modelRepoId ||
-            prev.modelRevision !== next.modelRevision ||
-            prev.language !== next.language ||
-            prev.returnTimestamps !== next.returnTimestamps ||
-            prev.cpuThreads !== next.cpuThreads ||
-            prev.chunkLenS !== next.chunkLenS ||
-            prev.overlapS !== next.overlapS ||
-            prev.parakeetTdt.skipLowLevelEnabled !== next.parakeetTdt.skipLowLevelEnabled ||
-            prev.parakeetTdt.skipLowLevelRmsThreshold !==
-                next.parakeetTdt.skipLowLevelRmsThreshold ||
-            prev.parakeetTdt.skipLowLevelPeakAbsThreshold !==
-                next.parakeetTdt.skipLowLevelPeakAbsThreshold ||
-            prev.parakeetTdt.dropPunctOnly !== next.parakeetTdt.dropPunctOnly ||
-            prev.parakeetTdt.encoderBackend !== next.parakeetTdt.encoderBackend ||
-            prev.parakeetTdt.precisionOverride !== next.parakeetTdt.precisionOverride
-        ) {
-            setDraft((current) => ({
-                ...current,
-                modelRepoId: next.modelRepoId || DEFAULT_MODEL_REPO_ID,
-                modelRevision: next.modelRevision,
-                language: next.language,
-                returnTimestamps: next.returnTimestamps,
-                cpuThreads: next.cpuThreads,
-                chunkLenS: next.chunkLenS,
-                overlapS: next.overlapS,
-                parakeetTdt: next.parakeetTdt,
-            }));
+        if (defaultsChanged(prev, next)) {
+            dispatch({ type: 'applyDefaults', payload: next });
         }
     }, [opts.defaults]);
 
@@ -91,63 +116,53 @@ export function useTranscriptionDraft(opts: Options) {
         draft.cpuThreads,
         draft.chunkLenS,
         draft.overlapS,
-        draft.parakeetTdt.skipLowLevelEnabled,
-        draft.parakeetTdt.skipLowLevelRmsThreshold,
-        draft.parakeetTdt.skipLowLevelPeakAbsThreshold,
-        draft.parakeetTdt.dropPunctOnly,
-        draft.parakeetTdt.encoderBackend,
-        draft.parakeetTdt.precisionOverride,
+        draft.parakeetTdt,
         opts.persistDefaults,
         opts.persistEnabled,
-        draft.parakeetTdt,
     ]);
 
     const setWavPath = useCallback((wavPath: string | null) => {
-        setDraft((current) => ({ ...current, wavPath }));
+        dispatch({ type: 'patch', payload: { wavPath } });
     }, []);
 
-    const setModelRepoId = useCallback((modelRepoId: string) => {
+    const patchTouched = useCallback((payload: Partial<TranscriptionConfigDraft>) => {
         userTouchedDefaultsRef.current = true;
-        setDraft((current) => ({ ...current, modelRepoId }));
+        dispatch({ type: 'patch', payload });
     }, []);
 
-    const setModelRevision = useCallback((modelRevision: string) => {
-        userTouchedDefaultsRef.current = true;
-        setDraft((current) => ({ ...current, modelRevision }));
-    }, []);
-
-    const setLanguage = useCallback((language: string) => {
-        userTouchedDefaultsRef.current = true;
-        setDraft((current) => ({ ...current, language }));
-    }, []);
-
-    const setReturnTimestamps = useCallback((returnTimestamps: boolean) => {
-        userTouchedDefaultsRef.current = true;
-        setDraft((current) => ({ ...current, returnTimestamps }));
-    }, []);
-
-    const setCpuThreads = useCallback((cpuThreads: number) => {
-        userTouchedDefaultsRef.current = true;
-        setDraft((current) => ({ ...current, cpuThreads }));
-    }, []);
-
-    const setChunkLenS = useCallback((chunkLenS: number) => {
-        userTouchedDefaultsRef.current = true;
-        setDraft((current) => ({ ...current, chunkLenS }));
-    }, []);
-
-    const setOverlapS = useCallback((overlapS: number) => {
-        userTouchedDefaultsRef.current = true;
-        setDraft((current) => ({ ...current, overlapS }));
-    }, []);
+    const setModelRepoId = useCallback(
+        (modelRepoId: string) => patchTouched({ modelRepoId }),
+        [patchTouched],
+    );
+    const setModelRevision = useCallback(
+        (modelRevision: string) => patchTouched({ modelRevision }),
+        [patchTouched],
+    );
+    const setLanguage = useCallback(
+        (language: string) => patchTouched({ language }),
+        [patchTouched],
+    );
+    const setReturnTimestamps = useCallback(
+        (returnTimestamps: boolean) => patchTouched({ returnTimestamps }),
+        [patchTouched],
+    );
+    const setCpuThreads = useCallback(
+        (cpuThreads: number) => patchTouched({ cpuThreads }),
+        [patchTouched],
+    );
+    const setChunkLenS = useCallback(
+        (chunkLenS: number) => patchTouched({ chunkLenS }),
+        [patchTouched],
+    );
+    const setOverlapS = useCallback(
+        (overlapS: number) => patchTouched({ overlapS }),
+        [patchTouched],
+    );
 
     const setParakeetTdt = useCallback(
         (patch: Partial<TranscriptionConfigDraft['parakeetTdt']>) => {
             userTouchedDefaultsRef.current = true;
-            setDraft((current) => ({
-                ...current,
-                parakeetTdt: { ...current.parakeetTdt, ...patch },
-            }));
+            dispatch({ type: 'patchParakeet', payload: patch });
         },
         [],
     );

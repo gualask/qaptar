@@ -1,9 +1,30 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer } from 'react';
 
 import type { AppSelector, RecordingState } from '@/types';
 import { isValidSelector, selectorLabel } from './selector';
 
 type Phase = 'select' | 'waiting';
+
+type State = {
+    phase: Phase;
+    selection: AppSelector | null;
+};
+
+type Action =
+    | { type: 'reset' }
+    | { type: 'setSelection'; payload: AppSelector | null }
+    | { type: 'startRequested' };
+
+function reducer(state: State, action: Action): State {
+    switch (action.type) {
+        case 'reset':
+            return state.phase === 'select' ? state : { ...state, phase: 'select' };
+        case 'setSelection':
+            return { ...state, selection: action.payload };
+        case 'startRequested':
+            return { ...state, phase: 'waiting' };
+    }
+}
 
 export function useAppSelectModal(props: {
     open: boolean;
@@ -15,8 +36,11 @@ export function useAppSelectModal(props: {
 }) {
     const { open, recordingState, initialSelection, onCancel, onClose, onStart } = props;
 
-    const [phase, setPhase] = useState<Phase>('select');
-    const [selection, setSelection] = useState<AppSelector | null>(initialSelection ?? null);
+    const [{ phase, selection }, dispatch] = useReducer(
+        reducer,
+        undefined,
+        (): State => ({ phase: 'select', selection: initialSelection ?? null }),
+    );
 
     const stateType = recordingState?.type ?? null;
     const waiting = phase === 'waiting';
@@ -24,20 +48,21 @@ export function useAppSelectModal(props: {
     useEffect(() => {
         if (!open) return;
         if (stateType === 'Recording') {
-            setPhase('select');
+            dispatch({ type: 'reset' });
             onClose();
+            return;
+        }
+        if (stateType === 'Idle' || stateType === 'Error') {
+            dispatch({ type: 'reset' });
         }
     }, [open, onClose, stateType]);
 
-    useEffect(() => {
-        if (!open) return;
-        if (stateType === 'Idle' || stateType === 'Error') {
-            setPhase('select');
-        }
-    }, [open, stateType]);
-
     const canStart = useMemo(() => isValidSelector(selection), [selection]);
     const label = useMemo(() => selectorLabel(selection), [selection]);
+
+    const setSelection = useCallback((next: AppSelector | null) => {
+        dispatch({ type: 'setSelection', payload: next });
+    }, []);
 
     const onBackOrCancel = useCallback(() => {
         if (waiting) {
@@ -45,12 +70,12 @@ export function useAppSelectModal(props: {
         } else {
             onClose();
         }
-        setPhase('select');
+        dispatch({ type: 'reset' });
     }, [onCancel, onClose, waiting]);
 
     const onStartClick = useCallback(async () => {
         if (!selection) return;
-        setPhase('waiting');
+        dispatch({ type: 'startRequested' });
         await onStart(selection);
     }, [onStart, selection]);
 
