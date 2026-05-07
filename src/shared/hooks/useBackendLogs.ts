@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useSafeInvoke } from '@/shared/hooks/useSafeInvoke';
 import { useTauriEvent } from '@/shared/hooks/useTauriEvent';
 import type { LogEntry } from '@/types';
@@ -7,7 +7,8 @@ export function useBackendLogs(
     appendUiError: (message: string) => void,
     opts: {
         eventName: string;
-        getLogs: () => Promise<LogEntry[]>;
+        snapshotEventName: string;
+        subscribe: () => Promise<unknown>;
         clearLogs?: () => Promise<unknown>;
     },
 ) {
@@ -15,10 +16,9 @@ export function useBackendLogs(
     const [backendLogs, setBackendLogs] = useState<LogEntry[]>([]);
     const clearedAtRef = useRef(0);
 
-    const loadLogs = useCallback(async () => {
-        const next = await safeInvoke(`${opts.eventName}.get_logs`, opts.getLogs);
-        if (next !== null) setBackendLogs(next);
-    }, [opts.eventName, opts.getLogs, safeInvoke]);
+    const subscribe = useCallback(() => {
+        void safeInvoke(`${opts.eventName}.subscribe`, opts.subscribe);
+    }, [opts.eventName, opts.subscribe, safeInvoke]);
 
     const clearLogs = useCallback(async () => {
         if (!opts.clearLogs) return;
@@ -27,14 +27,20 @@ export function useBackendLogs(
         await safeInvoke(`${opts.eventName}.clear_logs`, opts.clearLogs);
     }, [opts.clearLogs, opts.eventName, safeInvoke]);
 
-    useTauriEvent<LogEntry>(opts.eventName, (entry) => {
-        if (entry.ts_ms < clearedAtRef.current) return;
-        setBackendLogs((prev) => [...prev, entry]);
+    useTauriEvent<LogEntry>(
+        opts.eventName,
+        (entry) => {
+            if (entry.ts_ms < clearedAtRef.current) return;
+            setBackendLogs((prev) => [...prev, entry]);
+        },
+        true,
+        subscribe,
+    );
+
+    useTauriEvent<LogEntry[]>(opts.snapshotEventName, (snapshot) => {
+        clearedAtRef.current = 0;
+        setBackendLogs(snapshot);
     });
 
-    useEffect(() => {
-        void loadLogs();
-    }, [loadLogs]);
-
-    return { backendLogs, loadLogs, clearLogs };
+    return { backendLogs, clearLogs };
 }

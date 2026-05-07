@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import { recordingGetState, recordingStart, recordingStop } from '@/shared/api';
+import { useCallback, useState } from 'react';
+import {
+    RECORDING_EVENTS,
+    recordingStart,
+    recordingStop,
+    recordingSubscribeState,
+} from '@/shared/api';
 import { filestampLocal } from '@/shared/filestamp';
 import { useSafeInvoke } from '@/shared/hooks/useSafeInvoke';
 import { useTauriEvent } from '@/shared/hooks/useTauriEvent';
@@ -9,16 +14,11 @@ export function useRecordingState(appendUiError: (message: string) => void) {
     const safeInvoke = useSafeInvoke(appendUiError);
     const [recordingState, setRecordingState] = useState<RecordingState | null>(null);
 
-    const refreshState = useCallback(async () => {
-        const state = await safeInvoke('recording_get_state', recordingGetState);
-        if (state) setRecordingState(state);
+    const subscribe = useCallback(() => {
+        void safeInvoke('recording_subscribe_state', recordingSubscribeState);
     }, [safeInvoke]);
 
-    useTauriEvent<RecordingState>('qaptar://recording-state', setRecordingState);
-
-    useEffect(() => {
-        void refreshState();
-    }, [refreshState]);
+    useTauriEvent<RecordingState>(RECORDING_EVENTS.state, setRecordingState, true, subscribe);
 
     const start = useCallback(
         async (args: {
@@ -39,5 +39,5 @@ export function useRecordingState(appendUiError: (message: string) => void) {
         await safeInvoke('recording_stop', recordingStop);
     }, [safeInvoke]);
 
-    return { recordingState, refreshState, start, stop };
+    return { recordingState, start, stop };
 }

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { transcriptionGetState, transcriptionListSupportedModels } from '@/shared/api';
-import type { TranscriptionState } from '@/types';
+import { transcriptionListSupportedModels } from '@/shared/api';
 import { mapSupportedModel } from './transcriptionMapping';
 import type { SupportedTranscriptionModel } from './transcriptionTypes';
 
@@ -9,7 +8,6 @@ type SafeInvoke = <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
 
 export function useTranscriptionLifecycle(props: {
     safeInvoke: SafeInvoke;
-    setState: (nextState: TranscriptionState) => void;
     refreshRuns: () => Promise<void>;
     runStatePath: string | null;
     runSummaryWavPath: string | null;
@@ -21,7 +19,6 @@ export function useTranscriptionLifecycle(props: {
 }) {
     const {
         safeInvoke,
-        setState,
         refreshRuns,
         runStatePath,
         runSummaryWavPath,
@@ -33,11 +30,6 @@ export function useTranscriptionLifecycle(props: {
     } = props;
 
     const [supportedModels, setSupportedModels] = useState<SupportedTranscriptionModel[]>([]);
-
-    const refreshState = useCallback(async () => {
-        const nextState = await safeInvoke('transcription_get_state', transcriptionGetState);
-        if (nextState) setState(nextState);
-    }, [safeInvoke, setState]);
 
     const refreshSupportedModels = useCallback(async () => {
         const models = await safeInvoke(
@@ -53,10 +45,6 @@ export function useTranscriptionLifecycle(props: {
         if (!runSummaryWavPath) return;
         setWavPath(runSummaryWavPath);
     }, [runStatePath, runSummaryWavPath, setWavPath]);
-
-    useEffect(() => {
-        void refreshState();
-    }, [refreshState]);
 
     useEffect(() => {
         const timeout = setTimeout(() => {
@@ -86,7 +74,6 @@ export function useTranscriptionLifecycle(props: {
 
     return {
         supportedModels,
-        refreshState,
         refreshSupportedModels,
     };
 }

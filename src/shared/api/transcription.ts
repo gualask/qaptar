@@ -81,6 +81,14 @@ export function transcriptionGetLogs() {
     return invoke<LogEntry[]>('transcription_get_logs');
 }
 
+export function transcriptionSubscribeState() {
+    return invoke<void>('transcription_subscribe_state');
+}
+
+export function transcriptionSubscribeLogs() {
+    return invoke<void>('transcription_subscribe_logs');
+}
+
 export function transcriptionClearLogs() {
     return invoke<void>('transcription_clear_logs');
 }
@@ -193,6 +201,7 @@ export const TRANSCRIPTION_EVENTS = {
     progress: 'qaptar://transcription-progress',
     modelDownload: 'qaptar://transcription-model-download',
     log: 'qaptar://transcription-log',
+    logsSnapshot: 'qaptar://transcription-logs-snapshot',
     chunk: 'qaptar://transcription-chunk',
 } as const;
 

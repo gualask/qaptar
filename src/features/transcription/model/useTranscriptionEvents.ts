@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
-import { TRANSCRIPTION_EVENTS } from '@/shared/api';
+import { TRANSCRIPTION_EVENTS, transcriptionSubscribeState } from '@/shared/api';
 import { useTauriEvent } from '@/shared/hooks/useTauriEvent';
 import type {
     ModelDownloadProgress,
@@ -9,6 +9,8 @@ import type {
 } from '@/types';
 import { appendLiveChunk } from './transcriptionLogic';
 import { LIVE_CHUNKS_LIMIT } from './transcriptionTypes';
+
+type SafeInvoke = <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
 
 type EventsState = {
     state: TranscriptionState | null;
@@ -58,7 +60,7 @@ function reducer(state: EventsState, action: EventsAction): EventsState {
     }
 }
 
-export function useTranscriptionEvents() {
+export function useTranscriptionEvents(safeInvoke: SafeInvoke) {
     const [{ state, progress, modelDownload, liveChunks }, dispatch] = useReducer(
         reducer,
         INITIAL_STATE,
@@ -78,14 +80,23 @@ export function useTranscriptionEvents() {
         };
     }, [clearModelDownloadTimer]);
 
-    useTauriEvent<TranscriptionState>(TRANSCRIPTION_EVENTS.state, (nextState) => {
-        const isTerminal =
-            nextState.type === 'Completed' ||
-            nextState.type === 'Cancelled' ||
-            nextState.type === 'Error';
-        if (isTerminal) clearModelDownloadTimer();
-        dispatch({ type: 'state', payload: nextState });
-    });
+    const subscribeState = useCallback(() => {
+        void safeInvoke('transcription_subscribe_state', transcriptionSubscribeState);
+    }, [safeInvoke]);
+
+    useTauriEvent<TranscriptionState>(
+        TRANSCRIPTION_EVENTS.state,
+        (nextState) => {
+            const isTerminal =
+                nextState.type === 'Completed' ||
+                nextState.type === 'Cancelled' ||
+                nextState.type === 'Error';
+            if (isTerminal) clearModelDownloadTimer();
+            dispatch({ type: 'state', payload: nextState });
+        },
+        true,
+        subscribeState,
+    );
 
     useTauriEvent<TranscriptionProgress>(TRANSCRIPTION_EVENTS.progress, (payload) =>
         dispatch({ type: 'progress', payload }),
@@ -106,10 +117,6 @@ export function useTranscriptionEvents() {
         dispatch({ type: 'chunk', payload }),
     );
 
-    const setState = useCallback((nextState: TranscriptionState) => {
-        dispatch({ type: 'state', payload: nextState });
-    }, []);
-
     const clearLiveChunks = useCallback(() => {
         dispatch({ type: 'clearLiveChunks' });
     }, []);
@@ -119,7 +126,6 @@ export function useTranscriptionEvents() {
         progress,
         modelDownload,
         liveChunks,
-        setState,
         clearLiveChunks,
     };
 }

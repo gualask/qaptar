@@ -5,9 +5,12 @@ export function useTauriEvent<TPayload>(
     eventName: string,
     onPayload: (payload: TPayload) => void,
     enabled = true,
+    onReady?: () => void,
 ) {
     const onPayloadRef = useRef(onPayload);
     onPayloadRef.current = onPayload;
+    const onReadyRef = useRef(onReady);
+    onReadyRef.current = onReady;
 
     useEffect(() => {
         if (!enabled) return;
@@ -25,6 +28,7 @@ export function useTauriEvent<TPayload>(
                 return;
             }
             unlisten = off;
+            onReadyRef.current?.();
         })();
 
         return () => {

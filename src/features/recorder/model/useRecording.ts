@@ -13,10 +13,8 @@ export function useRecording(appendUiError: (message: string) => void) {
     const tools = useRecordingTools(appendUiError);
 
     const resetRecording = useCallback(async () => {
-        if (!(await safeInvoke('recording_reset', recordingReset))) return;
-        await state.refreshState();
-        await logs.loadLogs();
-    }, [logs, safeInvoke, state]);
+        await safeInvoke('recording_reset', recordingReset);
+    }, [safeInvoke]);
 
     return {
         recordingState: state.recordingState,

@@ -2,8 +2,8 @@ import { useCallback, useMemo, useState } from 'react';
 import {
     TRANSCRIPTION_EVENTS,
     transcriptionClearLogs,
-    transcriptionGetLogs,
     transcriptionReleaseResources,
+    transcriptionSubscribeLogs,
 } from '@/shared/api';
 import { useBackendLogs } from '@/shared/hooks/useBackendLogs';
 import { useSafeInvoke } from '@/shared/hooks/useSafeInvoke';
@@ -35,11 +35,12 @@ export function useTranscription(
     const [persistAsDefaults, setPersistAsDefaults] = useState<boolean>(true);
     const logs = useBackendLogs(appendUiError, {
         eventName: TRANSCRIPTION_EVENTS.log,
-        getLogs: transcriptionGetLogs,
+        snapshotEventName: TRANSCRIPTION_EVENTS.logsSnapshot,
+        subscribe: transcriptionSubscribeLogs,
         clearLogs: transcriptionClearLogs,
     });
-    const { state, progress, modelDownload, liveChunks, setState, clearLiveChunks } =
-        useTranscriptionEvents();
+    const { state, progress, modelDownload, liveChunks, clearLiveChunks } =
+        useTranscriptionEvents(safeInvoke);
 
     const {
         draft,
@@ -78,9 +79,8 @@ export function useTranscription(
         });
 
     const runSummaryWavPath = runSummary?.wavPath ?? null;
-    const { supportedModels, refreshState, refreshSupportedModels } = useTranscriptionLifecycle({
+    const { supportedModels, refreshSupportedModels } = useTranscriptionLifecycle({
         safeInvoke,
-        setState,
         refreshRuns,
         runStatePath,
         runSummaryWavPath,
@@ -129,21 +129,12 @@ export function useTranscription(
 
     const lifecycleActions = useMemo(
         () => ({
-            refreshState,
             refreshRuns,
             refreshSupportedModels,
-            refreshLogs: logs.loadLogs,
             clearLogs: logs.clearLogs,
             releaseResources,
         }),
-        [
-            logs.clearLogs,
-            logs.loadLogs,
-            refreshRuns,
-            refreshState,
-            refreshSupportedModels,
-            releaseResources,
-        ],
+        [logs.clearLogs, refreshRuns, refreshSupportedModels, releaseResources],
     );
 
     const settingsActions = useMemo(
