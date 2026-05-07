@@ -46,82 +46,12 @@ pub fn recording_start(
         .map_err(|e| e.to_string())?;
     }
 
-    service.clear_logs();
-
-    append_and_emit_log(
-        &app,
-        &*service,
-        crate::interface::ui::events::emit_log_entry,
-        "recording",
-        LogLevel::Info,
-        format!("Capture: {}", formatting::format_mode(&args.mode)),
-        None,
-    );
-
-    append_and_emit_log(
-        &app,
-        &*service,
-        crate::interface::ui::events::emit_log_entry,
-        "recording",
-        LogLevel::Info,
-        format!("Output dir: {}", out_dir.display()),
-        None,
-    );
-
-    append_and_emit_log(
-        &app,
-        &*service,
-        crate::interface::ui::events::emit_log_entry,
-        "recording",
-        LogLevel::Info,
-        match &args.render_device_id {
-            None => "Output device: default".to_string(),
-            Some(v) if v == "communications" => "Output device: default communications".to_string(),
-            Some(v) => format!("Output device: {v}"),
-        },
-        None,
-    );
-
     let mic_mode_effective = match (&args.mode, args.mic_mode) {
         (crate::domain::CaptureMode::SystemMix, crate::domain::MicMode::Auto) => {
             crate::domain::MicMode::On
         }
         _ => args.mic_mode,
     };
-
-    append_and_emit_log(
-        &app,
-        &*service,
-        crate::interface::ui::events::emit_log_entry,
-        "recording",
-        LogLevel::Info,
-        match (&args.mode, args.mic_mode) {
-            (crate::domain::CaptureMode::SystemMix, crate::domain::MicMode::Auto) => {
-                "Mic mode: auto → on (system-mix)".to_string()
-            }
-            (crate::domain::CaptureMode::App { .. }, crate::domain::MicMode::Auto) => {
-                "Mic mode: auto (gated)".to_string()
-            }
-            _ => format!("Mic mode: {}", formatting::format_mic_mode(args.mic_mode)),
-        },
-        None,
-    );
-
-    for line in diagnostics.probe_startup_formats(
-        &args.mode,
-        mic_mode_effective,
-        args.render_device_id.as_deref(),
-    ) {
-        append_and_emit_log(
-            &app,
-            &*service,
-            crate::interface::ui::events::emit_log_entry,
-            "recording",
-            LogLevel::Info,
-            line,
-            None,
-        );
-    }
 
     let app_for_meter = app.clone();
     let on_level_meter: crate::domain::OnLevelMeter = Arc::new(move |sample| {
@@ -186,7 +116,7 @@ pub fn recording_start(
             &out_dir,
             StartRecordingRequest {
                 profile,
-                mode: args.mode,
+                mode: args.mode.clone(),
                 mic_mode: mic_mode_effective,
                 filestamp: args.filestamp,
                 render_device_id: args.render_device_id.clone(),
@@ -197,7 +127,77 @@ pub fn recording_start(
             },
         )
         .map_err(|e| e.to_string())?;
+
+    service.clear_logs();
     emit_recording_state(&app, service.state());
+
+    append_and_emit_log(
+        &app,
+        &*service,
+        crate::interface::ui::events::emit_log_entry,
+        "recording",
+        LogLevel::Info,
+        format!("Capture: {}", formatting::format_mode(&args.mode)),
+        None,
+    );
+
+    append_and_emit_log(
+        &app,
+        &*service,
+        crate::interface::ui::events::emit_log_entry,
+        "recording",
+        LogLevel::Info,
+        format!("Output dir: {}", out_dir.display()),
+        None,
+    );
+
+    append_and_emit_log(
+        &app,
+        &*service,
+        crate::interface::ui::events::emit_log_entry,
+        "recording",
+        LogLevel::Info,
+        match &args.render_device_id {
+            None => "Output device: default".to_string(),
+            Some(v) if v == "communications" => "Output device: default communications".to_string(),
+            Some(v) => format!("Output device: {v}"),
+        },
+        None,
+    );
+
+    append_and_emit_log(
+        &app,
+        &*service,
+        crate::interface::ui::events::emit_log_entry,
+        "recording",
+        LogLevel::Info,
+        match (&args.mode, args.mic_mode) {
+            (crate::domain::CaptureMode::SystemMix, crate::domain::MicMode::Auto) => {
+                "Mic mode: auto → on (system-mix)".to_string()
+            }
+            (crate::domain::CaptureMode::App { .. }, crate::domain::MicMode::Auto) => {
+                "Mic mode: auto (gated)".to_string()
+            }
+            _ => format!("Mic mode: {}", formatting::format_mic_mode(args.mic_mode)),
+        },
+        None,
+    );
+
+    for line in diagnostics.probe_startup_formats(
+        &args.mode,
+        mic_mode_effective,
+        args.render_device_id.as_deref(),
+    ) {
+        append_and_emit_log(
+            &app,
+            &*service,
+            crate::interface::ui::events::emit_log_entry,
+            "recording",
+            LogLevel::Info,
+            line,
+            None,
+        );
+    }
 
     append_and_emit_log(
         &app,
