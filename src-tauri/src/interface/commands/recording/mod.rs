@@ -5,6 +5,7 @@ mod reset;
 mod set;
 mod start;
 mod stop;
+mod subscribe;
 
 pub use get::recording_get_state;
 pub use logs::{recording_clear_logs, recording_get_logs};
@@ -14,3 +15,4 @@ pub use set::{
 };
 pub use start::recording_start;
 pub use stop::recording_stop;
+pub use subscribe::{recording_subscribe_logs, recording_subscribe_state};

@@ -12,7 +12,7 @@ use crate::interface::commands::app::{app_get_platform, app_quit, app_resolve_ou
 use crate::interface::commands::recording::{
     recording_clear_logs, recording_get_logs, recording_get_state, recording_reset,
     recording_set_debug_log_enabled, recording_set_gains_db, recording_set_meter_enabled,
-    recording_start, recording_stop,
+    recording_start, recording_stop, recording_subscribe_logs, recording_subscribe_state,
 };
 use crate::interface::commands::settings::{
     settings_get, settings_reset, settings_set_capture_mode, settings_set_gains_db,
@@ -26,7 +26,7 @@ use crate::interface::commands::transcription::{
     transcription_get_run_chunks, transcription_get_runs_dir, transcription_get_state,
     transcription_list_runs, transcription_list_supported_models, transcription_redo_chunk,
     transcription_release_resources, transcription_resolve_parakeet_choice, transcription_resume,
-    transcription_start,
+    transcription_start, transcription_subscribe_logs, transcription_subscribe_state,
 };
 use crate::interface::commands::wav::wav_repair_in_place;
 use crate::interface::commands::windows::{
@@ -70,6 +70,8 @@ pub fn run() {
             windows_list_render_devices,
             recording_get_state,
             recording_get_logs,
+            recording_subscribe_state,
+            recording_subscribe_logs,
             recording_set_meter_enabled,
             recording_set_gains_db,
             recording_set_debug_log_enabled,
@@ -79,6 +81,8 @@ pub fn run() {
             recording_stop,
             transcription_get_state,
             transcription_get_logs,
+            transcription_subscribe_state,
+            transcription_subscribe_logs,
             transcription_clear_logs,
             transcription_compute_run_state_path,
             transcription_get_run_chunks,

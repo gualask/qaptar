@@ -1,5 +1,5 @@
 use crate::features::recording::RecordingService;
-use crate::interface::ui::events::emit_recording_state;
+use crate::interface::ui::events::{emit_recording_logs_snapshot, emit_recording_state};
 
 use super::super::ui_log::emit_log_entry;
 
@@ -16,5 +16,6 @@ pub fn recording_reset(
         entry,
     );
     emit_recording_state(&app, service.state());
+    emit_recording_logs_snapshot(&app, service.logs());
     Ok(())
 }
