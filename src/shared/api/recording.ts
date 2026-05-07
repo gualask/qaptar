@@ -1,20 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
 
-import type { AudioProfileId, CaptureMode, LogEntry, MicModeId, RecordingState } from '@/types';
+import type { AudioProfileId, CaptureMode, MicModeId } from '@/types';
 
 export const RECORDING_EVENTS = {
     state: 'qaptar://recording-state',
     log: 'qaptar://recording-log',
     logsSnapshot: 'qaptar://recording-logs-snapshot',
 } as const;
-
-export function recordingGetState() {
-    return invoke<RecordingState>('recording_get_state');
-}
-
-export function recordingGetLogs() {
-    return invoke<LogEntry[]>('recording_get_logs');
-}
 
 export function recordingSubscribeState() {
     return invoke<void>('recording_subscribe_state');

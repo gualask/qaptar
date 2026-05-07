@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-import type { LogEntry, ModelDownloadProgress, TranscriptionState } from '@/types';
+import type { ModelDownloadProgress } from '@/types';
 import type { HardwareCapabilities } from './system';
 
 export type TranscriptionStartArgs = {
@@ -71,14 +71,6 @@ export function transcriptionResolveParakeetChoice(args: {
     precision_override: ParakeetPrecisionOverride;
 }) {
     return invoke<ParakeetResolution>('transcription_resolve_parakeet_choice', { args });
-}
-
-export function transcriptionGetState() {
-    return invoke<TranscriptionState>('transcription_get_state');
-}
-
-export function transcriptionGetLogs() {
-    return invoke<LogEntry[]>('transcription_get_logs');
 }
 
 export function transcriptionSubscribeState() {

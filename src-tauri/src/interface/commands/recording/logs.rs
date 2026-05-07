@@ -1,9 +1,4 @@
-use crate::features::recording::{LogEntry, RecordingService};
-
-#[tauri::command]
-pub fn recording_get_logs(service: tauri::State<'_, RecordingService>) -> Vec<LogEntry> {
-    service.logs()
-}
+use crate::features::recording::RecordingService;
 
 #[tauri::command]
 pub fn recording_clear_logs(

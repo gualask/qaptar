@@ -1,7 +1,6 @@
 mod callbacks;
 mod cancel;
 mod compute_path;
-mod get;
 mod logs;
 mod parakeet_resolution;
 mod redo;
@@ -16,8 +15,7 @@ mod supported_models;
 
 pub use cancel::transcription_cancel;
 pub use compute_path::transcription_compute_run_state_path;
-pub use get::transcription_get_state;
-pub use logs::{transcription_clear_logs, transcription_get_logs};
+pub use logs::transcription_clear_logs;
 pub use parakeet_resolution::transcription_resolve_parakeet_choice;
 pub use redo::transcription_redo_chunk;
 pub use resources::{
