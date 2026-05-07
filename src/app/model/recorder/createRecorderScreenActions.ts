@@ -51,6 +51,9 @@ export function createRecorderScreenActions(params: {
         },
         onStop: () => void recording.stopRecording(),
         onRepairWav: () => void recording.repairWav(),
-        onResetRecording: () => void recording.resetRecording(),
+        onResetRecording: () => {
+            clearUiLogs();
+            void recording.resetRecording();
+        },
     };
 }
