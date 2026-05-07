@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useReducer } from 'react';
 import type { AppSelector, RecordingState } from '@/types';
 import { isValidSelector, selectorLabel } from './selector';
 
-type Phase = 'select' | 'waiting';
+type Phase = 'select' | 'waiting' | 'error';
 
 type State = {
     phase: Phase;
@@ -13,7 +13,8 @@ type State = {
 type Action =
     | { type: 'reset' }
     | { type: 'setSelection'; payload: AppSelector | null }
-    | { type: 'startRequested' };
+    | { type: 'startRequested' }
+    | { type: 'errorReceived' };
 
 function reducer(state: State, action: Action): State {
     switch (action.type) {
@@ -23,6 +24,8 @@ function reducer(state: State, action: Action): State {
             return { ...state, selection: action.payload };
         case 'startRequested':
             return { ...state, phase: 'waiting' };
+        case 'errorReceived':
+            return state.phase === 'waiting' ? { ...state, phase: 'error' } : state;
     }
 }
 
@@ -44,18 +47,31 @@ export function useAppSelectModal(props: {
 
     const stateType = recordingState?.type ?? null;
     const waiting = phase === 'waiting';
+    const isError = phase === 'error';
+
+    useEffect(() => {
+        if (open) dispatch({ type: 'reset' });
+    }, [open]);
 
     useEffect(() => {
         if (!open) return;
         if (stateType === 'Recording') {
-            dispatch({ type: 'reset' });
             onClose();
             return;
         }
-        if (stateType === 'Idle' || stateType === 'Error') {
+        if (stateType === 'Error') {
+            dispatch({ type: 'errorReceived' });
+            return;
+        }
+        if (stateType === 'Idle') {
             dispatch({ type: 'reset' });
         }
     }, [open, onClose, stateType]);
+
+    const errorMessage = useMemo(() => {
+        if (!isError) return null;
+        return recordingState?.type === 'Error' ? recordingState.message : null;
+    }, [isError, recordingState]);
 
     const canStart = useMemo(() => isValidSelector(selection), [selection]);
     const label = useMemo(() => selectorLabel(selection), [selection]);
@@ -81,7 +97,10 @@ export function useAppSelectModal(props: {
 
     return {
         stateType,
+        phase,
         waiting,
+        isError,
+        errorMessage,
         selection,
         setSelection,
         canStart,

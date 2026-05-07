@@ -13,7 +13,7 @@ export function AppSelectModal(props: {
     onCancel: () => void;
 }) {
     const model = useAppSelectModal(props);
-    const { selection, setSelection, waiting, stateType, canStart, label } = model;
+    const { selection, setSelection, waiting, isError, errorMessage, canStart, label } = model;
 
     if (!props.open) return null;
 
@@ -58,18 +58,24 @@ export function AppSelectModal(props: {
                                     <div className="text-xs text-slate-500 truncate">{label}</div>
                                 </div>
                             </div>
-
-                            {stateType === 'Error' ? (
-                                <div className="mt-4 text-sm text-rose-300">
-                                    {props.recordingState?.type === 'Error'
-                                        ? props.recordingState.message
-                                        : null}
-                                </div>
-                            ) : null}
                         </div>
                     </div>
                 ) : (
-                    <AppSelectList selectedApp={selection} onChangeSelectedApp={setSelection} />
+                    <>
+                        {isError ? (
+                            <div className="px-6 pb-4">
+                                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+                                    <div className="font-semibold mb-1">
+                                        Recording failed to start
+                                    </div>
+                                    {errorMessage ? (
+                                        <div className="text-rose-300/90">{errorMessage}</div>
+                                    ) : null}
+                                </div>
+                            </div>
+                        ) : null}
+                        <AppSelectList selectedApp={selection} onChangeSelectedApp={setSelection} />
+                    </>
                 )}
 
                 <div className="p-6 border-t border-slate-800/60 bg-black/20 flex justify-end items-center gap-4">
