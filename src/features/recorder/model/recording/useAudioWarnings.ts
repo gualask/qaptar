@@ -46,6 +46,12 @@ export function useAudioWarnings(opts: {
     });
 
     useEffect(() => {
+        if (recording) return;
+        lastWarnAtRef.current = { system_clip: 0, mic_clip: 0, mic_low: 0 };
+        prevRef.current = { outputClip: false, micClip: false, micLow: false };
+    }, [recording]);
+
+    useEffect(() => {
         if (!recording) {
             micLowSinceRef.current = null;
             setMicLow(false);
