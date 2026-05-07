@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
     RECORDING_EVENTS,
     recordingStart,
@@ -13,6 +13,9 @@ import type { AudioProfileId, CaptureMode, MicModeId, RecordingState } from '@/t
 export function useRecordingState(appendUiError: (message: string) => void) {
     const safeInvoke = useSafeInvoke(appendUiError);
     const [recordingState, setRecordingState] = useState<RecordingState | null>(null);
+    const recordingStateRef = useRef<RecordingState | null>(null);
+    recordingStateRef.current = recordingState;
+    const startInFlightRef = useRef(false);
 
     const subscribe = useCallback(() => {
         void safeInvoke('recording_subscribe_state', recordingSubscribeState);
@@ -28,9 +31,18 @@ export function useRecordingState(appendUiError: (message: string) => void) {
             outDir: string | null;
             renderDeviceId: string | null;
         }) => {
-            await safeInvoke('recording_start', () =>
-                recordingStart({ ...args, filestamp: filestampLocal() }),
-            );
+            if (startInFlightRef.current) return;
+            const stateType = recordingStateRef.current?.type;
+            if (stateType === 'Starting' || stateType === 'Recording') return;
+
+            startInFlightRef.current = true;
+            try {
+                await safeInvoke('recording_start', () =>
+                    recordingStart({ ...args, filestamp: filestampLocal() }),
+                );
+            } finally {
+                startInFlightRef.current = false;
+            }
         },
         [safeInvoke],
     );
