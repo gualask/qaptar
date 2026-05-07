@@ -16,7 +16,11 @@ export function useRecorderWorkspaceHeaderModel(props: {
         props.data.recordingState?.type === 'Recording' ||
         props.data.recordingState?.type === 'Starting';
 
-    const timer = useRecordingTimer(isRecording);
+    const startedAtMs =
+        props.data.recordingState?.type === 'Recording'
+            ? props.data.recordingState.started_at_ms
+            : null;
+    const timer = useRecordingTimer(startedAtMs);
 
     const startDisabled = isStartDisabled({
         isWindows: props.settings.isWindows,

@@ -82,7 +82,7 @@ export type LevelMeterSample = {
 export type RecordingState =
     | { type: 'Idle' }
     | { type: 'Starting'; path: string }
-    | { type: 'Recording'; path: string }
+    | { type: 'Recording'; path: string; started_at_ms: number }
     | { type: 'Error'; message: string };
 
 export type Segment = {

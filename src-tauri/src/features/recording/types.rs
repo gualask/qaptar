@@ -15,6 +15,7 @@ pub enum RecordingState {
     },
     Recording {
         path: String,
+        started_at_ms: u64,
     },
     Error {
         message: String,
