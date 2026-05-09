@@ -1,3 +1,4 @@
+import { IconHelpCircle } from '@tabler/icons-react';
 import { useMemo } from 'react';
 import {
     describeReason,
@@ -6,6 +7,15 @@ import {
 import { DropdownSelect } from '@/shared/ui/DropdownSelect';
 import { Section } from '@/shared/ui/Section';
 import { NumberSettingField } from './NumberSettingField';
+
+function HelpIcon(props: { title: string }) {
+    return (
+        <span className="ml-1.5 inline-flex align-middle text-slate-500" title={props.title}>
+            <IconHelpCircle className="inline-block h-3.5 w-3.5" />
+        </span>
+    );
+}
+
 import type {
     TranscriptionSidebarActions,
     TranscriptionSidebarData,
@@ -44,7 +54,7 @@ export function TranscriptionParakeetSection(props: {
     if (!props.visible) return null;
 
     return (
-        <Section title="Parakeet TDT Tuning">
+        <Section collapsible title="Parakeet TDT Tuning">
             <div className="space-y-3">
                 <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
                     <div className="min-w-0">
@@ -52,7 +62,8 @@ export function TranscriptionParakeetSection(props: {
                             Skip low-level audio
                         </div>
                         <div className="text-xs text-slate-500">
-                            Treat near-silence/noise as empty.
+                            Skip near-silent segments to save compute and avoid spurious outputs on
+                            background noise.
                         </div>
                     </div>
                     <input
@@ -71,7 +82,7 @@ export function TranscriptionParakeetSection(props: {
                     <NumberSettingField
                         mode="stacked"
                         label="RMS threshold"
-                        labelClassName="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600"
+                        description="Skip segments whose RMS energy stays below this. Range 0.000 to 0.200."
                         tooltip="Allowed range: 0.000 to 0.200, step 0.001."
                         value={props.data.parakeetTdt.skipLowLevelRmsThreshold}
                         min={0}
@@ -87,7 +98,7 @@ export function TranscriptionParakeetSection(props: {
                     <NumberSettingField
                         mode="stacked"
                         label="Peak abs threshold"
-                        labelClassName="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600"
+                        description="Also skip if peak amplitude stays below this. Range 0.000 to 1.000."
                         tooltip="Allowed range: 0.000 to 1.000, step 0.005."
                         value={props.data.parakeetTdt.skipLowLevelPeakAbsThreshold}
                         min={0}
@@ -123,8 +134,9 @@ export function TranscriptionParakeetSection(props: {
                 </label>
 
                 <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
-                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
+                    <div className="text-meta">
                         Encoder backend
+                        <HelpIcon title="How the model encoder runs. Auto picks the fastest available accelerator (CoreML on Apple Silicon, CUDA on NVIDIA, CPU otherwise). Force CPU only if accelerators cause issues." />
                     </div>
                     <div className="mt-1">
                         <DropdownSelect
@@ -146,8 +158,9 @@ export function TranscriptionParakeetSection(props: {
                 </div>
 
                 <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
-                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
-                        Precision (advanced)
+                    <div className="text-meta">
+                        Precision <span className="text-slate-600">(advanced)</span>
+                        <HelpIcon title="Numeric precision used by the encoder (FP32 quality, lower = faster but slightly less accurate). Auto picks the best for your hardware." />
                     </div>
                     <div className="mt-1">
                         <DropdownSelect

@@ -1,6 +1,7 @@
 import { IconAppWindow, IconCircle, IconCircleCheck } from '@tabler/icons-react';
 import type { AppEntry } from '@/features/appSelection/appEntries';
 import { cx } from '@/shared/cx';
+import { IconTile } from '@/shared/ui/IconTile';
 
 export function AppSelectRow(props: {
     entry: AppEntry;
@@ -25,16 +26,17 @@ export function AppSelectRow(props: {
                     : 'hover:bg-slate-900/40 border border-transparent',
             )}
         >
-            <div
+            <IconTile
+                size="lg"
+                tone={selected ? 'success' : 'neutral'}
                 className={cx(
-                    'flex items-center justify-center rounded-lg shrink-0 size-12',
                     selected
-                        ? 'bg-emerald-500/20 text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.18)]'
-                        : 'bg-slate-900 text-slate-400',
+                        ? 'shadow-[0_0_15px_rgba(16,185,129,0.18)]'
+                        : 'bg-slate-900 border-transparent',
                 )}
             >
                 <IconAppWindow className="h-5 w-5" />
-            </div>
+            </IconTile>
 
             <div className="flex flex-col justify-center flex-1 min-w-0 text-left">
                 <div className="flex items-center gap-2">

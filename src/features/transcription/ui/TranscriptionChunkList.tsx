@@ -2,7 +2,9 @@ import { IconRefresh } from '@tabler/icons-react';
 import { useState } from 'react';
 import type { ChunkUiStatus } from '@/features/transcription/model/transcriptionTypes';
 import { cx } from '@/shared/cx';
+import { Badge } from '@/shared/ui/Badge';
 import { Button } from '@/shared/ui/Button';
+import type { Tone } from '@/shared/ui/tone';
 
 export type TranscriptionChunkListItem = {
     index: number;
@@ -11,10 +13,10 @@ export type TranscriptionChunkListItem = {
     error: string | null;
 };
 
-function statusBadgeClass(status: ChunkUiStatus) {
-    if (status === 'done') return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200';
-    if (status === 'error') return 'border-rose-500/30 bg-rose-500/10 text-rose-200';
-    return 'border-amber-500/30 bg-amber-500/10 text-amber-200';
+function statusTone(status: ChunkUiStatus): Tone {
+    if (status === 'done') return 'success';
+    if (status === 'error') return 'danger';
+    return 'warning';
 }
 
 function previewText(chunk: TranscriptionChunkListItem, maxChars = 260) {
@@ -63,17 +65,10 @@ export function TranscriptionChunkList(props: {
                         >
                             <div className="flex items-center justify-between gap-3">
                                 <div className="flex items-center gap-2 min-w-0">
-                                    <span className="font-mono text-[10px] text-slate-500">
+                                    <span className="font-mono text-caption">
                                         chunk {chunk.index}
                                     </span>
-                                    <span
-                                        className={cx(
-                                            'px-1.5 py-0.5 rounded-md border text-[10px] font-black uppercase tracking-[0.08em]',
-                                            statusBadgeClass(chunk.status),
-                                        )}
-                                    >
-                                        {chunk.status}
-                                    </span>
+                                    <Badge tone={statusTone(chunk.status)}>{chunk.status}</Badge>
                                 </div>
                                 <Button
                                     type="button"

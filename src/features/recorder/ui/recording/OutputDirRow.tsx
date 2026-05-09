@@ -1,7 +1,7 @@
 import { IconExternalLink, IconFolderOpen, IconSettings } from '@tabler/icons-react';
 import { splitPathForDisplay } from '@/shared/pathDisplay';
 import { Button } from '@/shared/ui/Button';
-import { PathInputCard } from '@/shared/ui/PathInputCard';
+import { PathDisplayRow } from '@/shared/ui/PathDisplayRow';
 
 export function OutputDirRow(props: {
     outputDir: string;
@@ -20,7 +20,7 @@ export function OutputDirRow(props: {
     const secondaryPath = props.outputDirResolveError ? '(path unavailable)' : split.parent;
 
     return (
-        <PathInputCard
+        <PathDisplayRow
             icon={<IconFolderOpen className="h-4 w-4" />}
             primaryText={split.name}
             secondaryText={secondaryPath}

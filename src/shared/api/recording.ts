@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { bridge } from '@/infra/bridge';
 
 import type { AudioProfileId, CaptureMode, MicModeId } from '@/types';
 
@@ -9,31 +9,31 @@ export const RECORDING_EVENTS = {
 } as const;
 
 export function recordingSubscribeState() {
-    return invoke<void>('recording_subscribe_state');
+    return bridge.invoke<void>('recording_subscribe_state');
 }
 
 export function recordingSubscribeLogs() {
-    return invoke<void>('recording_subscribe_logs');
+    return bridge.invoke<void>('recording_subscribe_logs');
 }
 
 export function recordingSetMeterEnabled(enabled: boolean) {
-    return invoke('recording_set_meter_enabled', { enabled });
+    return bridge.invoke('recording_set_meter_enabled', { enabled });
 }
 
 export function recordingSetGainsDb(renderGainDb: number, micGainDb: number) {
-    return invoke('recording_set_gains_db', { renderGainDb, micGainDb });
+    return bridge.invoke('recording_set_gains_db', { renderGainDb, micGainDb });
 }
 
 export function recordingSetDebugLogEnabled(enabled: boolean) {
-    return invoke('recording_set_debug_log_enabled', { enabled });
+    return bridge.invoke('recording_set_debug_log_enabled', { enabled });
 }
 
 export function recordingClearLogs() {
-    return invoke('recording_clear_logs');
+    return bridge.invoke('recording_clear_logs');
 }
 
 export function recordingReset() {
-    return invoke('recording_reset');
+    return bridge.invoke('recording_reset');
 }
 
 export function recordingStart(args: {
@@ -44,7 +44,7 @@ export function recordingStart(args: {
     outDir: string | null;
     renderDeviceId: string | null;
 }) {
-    return invoke<string>('recording_start', {
+    return bridge.invoke<string>('recording_start', {
         args: {
             profile: args.profile,
             mode: args.mode,
@@ -57,5 +57,5 @@ export function recordingStart(args: {
 }
 
 export function recordingStop() {
-    return invoke('recording_stop');
+    return bridge.invoke('recording_stop');
 }

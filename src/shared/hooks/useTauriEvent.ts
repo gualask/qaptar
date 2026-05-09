@@ -1,5 +1,6 @@
-import { listen } from '@tauri-apps/api/event';
 import { useEffect, useRef } from 'react';
+
+import { bridge } from '@/infra/bridge';
 
 export function useTauriEvent<TPayload>(
     eventName: string,
@@ -19,8 +20,8 @@ export function useTauriEvent<TPayload>(
         let unlisten: (() => void) | null = null;
 
         void (async () => {
-            const off = await listen<TPayload>(eventName, (event) => {
-                onPayloadRef.current(event.payload);
+            const off = await bridge.listen<TPayload>(eventName, (payload) => {
+                onPayloadRef.current(payload);
             });
 
             if (disposed) {

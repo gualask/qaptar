@@ -7,12 +7,12 @@ export function ToastStack(props: { toasts: Toast[]; onDismiss: (id: number) => 
     if (props.toasts.length === 0) return null;
 
     return (
-        <div className="pointer-events-none absolute top-4 right-4 z-50 flex w-[360px] max-w-[90vw] flex-col gap-2">
+        <div className="pointer-events-none absolute bottom-4 right-4 z-50 flex w-[360px] max-w-[90vw] flex-col-reverse gap-2">
             {props.toasts.map((t) => (
                 <div
                     key={t.id}
                     className={cx(
-                        'pointer-events-auto rounded-2xl border bg-slate-950/70 backdrop-blur px-4 py-3 shadow-lg',
+                        'pointer-events-auto rounded-2xl border bg-slate-950/70 backdrop-blur px-4 py-3 shadow-lg animate-toast-enter motion-reduce:animate-none',
                         t.level === 'error'
                             ? 'border-rose-400/30'
                             : t.level === 'warn'
@@ -24,7 +24,7 @@ export function ToastStack(props: { toasts: Toast[]; onDismiss: (id: number) => 
                         <div className="min-w-0">
                             <div
                                 className={cx(
-                                    'text-[10px] font-black uppercase tracking-[0.18em]',
+                                    'text-eyebrow-strong',
                                     t.level === 'error'
                                         ? 'text-rose-300'
                                         : t.level === 'warn'

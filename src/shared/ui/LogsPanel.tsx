@@ -1,14 +1,12 @@
 import { IconChevronDown, IconChevronUp, IconX } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Badge } from '@/shared/ui/Badge';
 import { Button } from '@/shared/ui/Button';
 import { Panel } from '@/shared/ui/Panel';
+import type { Tone } from '@/shared/ui/tone';
 import type { LogEntry } from '@/types';
 
 const EMPTY_LOGS_TEXT = 'No logs yet.';
-const BADGE_STYLE_BY_LEVEL = {
-    error: 'text-rose-200 border-rose-500/40 bg-rose-500/10',
-    warn: 'text-amber-200 border-amber-500/40 bg-amber-500/10',
-} as const;
 
 function normalizedLevel(level: LogEntry['level']) {
     return String(level).toLowerCase();
@@ -37,9 +35,9 @@ function collectSeverityBadges(logs: LogEntry[]) {
         }
     }
 
-    const badges: Array<{ label: string; className: string }> = [];
-    if (hasError) badges.push({ label: 'ERROR', className: BADGE_STYLE_BY_LEVEL.error });
-    if (hasWarn) badges.push({ label: 'WARN', className: BADGE_STYLE_BY_LEVEL.warn });
+    const badges: Array<{ label: string; tone: Tone }> = [];
+    if (hasError) badges.push({ label: 'ERROR', tone: 'danger' });
+    if (hasWarn) badges.push({ label: 'WARN', tone: 'warning' });
     return badges;
 }
 
@@ -117,19 +115,14 @@ export function LogsPanel(props: LogsPanelProps) {
     }, []);
 
     return (
-        <Panel className="overflow-hidden" variant="solid">
+        <Panel className="overflow-hidden">
             <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-slate-800/80">
-                <h3 className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-500">
-                    {title}
-                </h3>
+                <h3 className="text-eyebrow">{title}</h3>
                 <div className="flex items-center gap-2">
                     {severityBadges.map((badge) => (
-                        <span
-                            key={badge.label}
-                            className={`text-[10px] font-mono tabular-nums rounded-md border px-1.5 py-0.5 ${badge.className}`}
-                        >
+                        <Badge key={badge.label} tone={badge.tone} monospace>
                             {badge.label}
-                        </span>
+                        </Badge>
                     ))}
                     {props.onClear && !collapsed ? (
                         <Button

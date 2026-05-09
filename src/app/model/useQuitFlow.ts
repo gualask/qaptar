@@ -1,6 +1,6 @@
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useCallback, useEffect, useReducer } from 'react';
 
+import { bridge } from '@/infra/bridge';
 import { APP_EVENTS, appQuit } from '@/shared/api';
 import { useTauriEvent } from '@/shared/hooks/useTauriEvent';
 
@@ -68,8 +68,7 @@ export function useQuitFlow(params: {
 
     const keepRunning = useCallback(() => {
         dispatch({ type: 'keepRunning' });
-        const win = getCurrentWindow();
-        void win.hide().catch(() => {});
+        void bridge.windowHide().catch(() => {});
     }, []);
 
     return {

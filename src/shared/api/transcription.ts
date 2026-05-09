@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { bridge } from '@/infra/bridge';
 
 import type { ModelDownloadProgress } from '@/types';
 import type { HardwareCapabilities } from './system';
@@ -70,27 +70,27 @@ export function transcriptionResolveParakeetChoice(args: {
     encoder_backend: ParakeetEncoderBackend;
     precision_override: ParakeetPrecisionOverride;
 }) {
-    return invoke<ParakeetResolution>('transcription_resolve_parakeet_choice', { args });
+    return bridge.invoke<ParakeetResolution>('transcription_resolve_parakeet_choice', { args });
 }
 
 export function transcriptionSubscribeState() {
-    return invoke<void>('transcription_subscribe_state');
+    return bridge.invoke<void>('transcription_subscribe_state');
 }
 
 export function transcriptionSubscribeLogs() {
-    return invoke<void>('transcription_subscribe_logs');
+    return bridge.invoke<void>('transcription_subscribe_logs');
 }
 
 export function transcriptionClearLogs() {
-    return invoke<void>('transcription_clear_logs');
+    return bridge.invoke<void>('transcription_clear_logs');
 }
 
 export function transcriptionComputeRunStatePath(args: TranscriptionStartArgs) {
-    return invoke<string>('transcription_compute_run_state_path', { args });
+    return bridge.invoke<string>('transcription_compute_run_state_path', { args });
 }
 
 export function transcriptionStart(args: TranscriptionStartArgs) {
-    return invoke<string>('transcription_start', { args });
+    return bridge.invoke<string>('transcription_start', { args });
 }
 
 export type TranscriptionRunChunkItem = {
@@ -110,7 +110,7 @@ export type TranscriptionRunChunksResponse = {
 };
 
 export function transcriptionGetRunChunks(runStatePath: string) {
-    return invoke<TranscriptionRunChunksResponse>('transcription_get_run_chunks', {
+    return bridge.invoke<TranscriptionRunChunksResponse>('transcription_get_run_chunks', {
         args: { run_state_path: runStatePath },
     });
 }
@@ -143,17 +143,19 @@ export type TranscriptionSupportedModel = {
 };
 
 export function transcriptionListRuns(args: { limit: number | null }) {
-    return invoke<TranscriptionRunListResponse>('transcription_list_runs', {
+    return bridge.invoke<TranscriptionRunListResponse>('transcription_list_runs', {
         args: { limit: args.limit },
     });
 }
 
 export function transcriptionDeleteRun(runStatePath: string) {
-    return invoke<void>('transcription_delete_run', { args: { run_state_path: runStatePath } });
+    return bridge.invoke<void>('transcription_delete_run', {
+        args: { run_state_path: runStatePath },
+    });
 }
 
 export function transcriptionCleanOldRuns(keep: number) {
-    return invoke<number>('transcription_clean_old_runs', { args: { keep } });
+    return bridge.invoke<number>('transcription_clean_old_runs', { args: { keep } });
 }
 
 export function transcriptionResume(args: {
@@ -161,7 +163,7 @@ export function transcriptionResume(args: {
     overrides: TranscriptionOptionsPatch;
     start_from_chunk: number | null;
 }) {
-    return invoke<void>('transcription_resume', { args });
+    return bridge.invoke<void>('transcription_resume', { args });
 }
 
 export function transcriptionRedoChunk(args: {
@@ -169,23 +171,23 @@ export function transcriptionRedoChunk(args: {
     chunk_index: number;
     overrides: TranscriptionOptionsPatch;
 }) {
-    return invoke<void>('transcription_redo_chunk', { args });
+    return bridge.invoke<void>('transcription_redo_chunk', { args });
 }
 
 export function transcriptionCancel() {
-    return invoke<void>('transcription_cancel');
+    return bridge.invoke<void>('transcription_cancel');
 }
 
 export function transcriptionGetRunsDir() {
-    return invoke<string>('transcription_get_runs_dir');
+    return bridge.invoke<string>('transcription_get_runs_dir');
 }
 
 export function transcriptionReleaseResources() {
-    return invoke<void>('transcription_release_resources');
+    return bridge.invoke<void>('transcription_release_resources');
 }
 
 export function transcriptionListSupportedModels() {
-    return invoke<TranscriptionSupportedModel[]>('transcription_list_supported_models');
+    return bridge.invoke<TranscriptionSupportedModel[]>('transcription_list_supported_models');
 }
 
 export const TRANSCRIPTION_EVENTS = {

@@ -1,5 +1,5 @@
-import { invoke } from '@tauri-apps/api/core';
+import { bridge } from '@/infra/bridge';
 
 export function wavRepairInPlace(path: string) {
-    return invoke('wav_repair_in_place', { path });
+    return bridge.invoke('wav_repair_in_place', { path });
 }

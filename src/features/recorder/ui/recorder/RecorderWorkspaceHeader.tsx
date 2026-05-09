@@ -24,9 +24,7 @@ export function RecorderWorkspaceHeader(props: {
 
                 <div className="shrink-0 flex items-center gap-4">
                     <div className="flex flex-col items-end">
-                        <div className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-500">
-                            Session Timer
-                        </div>
+                        <div className="text-eyebrow">Session Timer</div>
                         <div className="font-mono text-xl font-bold tabular-nums">
                             {model.timerLabel}
                         </div>

@@ -19,9 +19,53 @@ function segmentClass(indexFromBottom: number, segments: number, variant: 'syste
 }
 
 function formatDbfs(dbfs: number) {
-    if (!Number.isFinite(dbfs)) return '—';
+    if (!Number.isFinite(dbfs)) return '-120';
     if (dbfs <= -119.5) return '-120';
     return dbfs.toFixed(0);
+}
+
+function MeterStateLabel(props: { state: MeterState; sample: LevelMeterSample | null }) {
+    if (props.state === 'off') return <span className="text-slate-600">Off</span>;
+    if (props.state === 'idle') return <span className="text-slate-600">Idle</span>;
+    if (props.state === 'awaiting') {
+        return (
+            <span className="inline-flex items-center gap-1.5 text-slate-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-500 animate-pulse" />
+                Listening…
+            </span>
+        );
+    }
+    if (props.state === 'silent') {
+        return (
+            <span className="inline-flex items-center gap-1.5 text-slate-500">
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-600" />
+                Silent
+            </span>
+        );
+    }
+    return (
+        <span className="text-slate-300">
+            RMS {formatDbfs(props.sample?.rms_dbfs ?? -120)} · PEAK{' '}
+            {formatDbfs(props.sample?.peak_dbfs ?? -120)} dBFS
+        </span>
+    );
+}
+
+const SILENCE_DBFS_THRESHOLD = -90;
+
+type MeterState = 'off' | 'idle' | 'awaiting' | 'silent' | 'active';
+
+function deriveMeterState(args: {
+    disabled: boolean;
+    isRecording: boolean;
+    sample: LevelMeterSample | null;
+}): MeterState {
+    if (args.disabled) return 'off';
+    if (!args.isRecording) return 'idle';
+    if (!args.sample) return 'awaiting';
+    if (!Number.isFinite(args.sample.rms_dbfs)) return 'silent';
+    if (args.sample.rms_dbfs <= SILENCE_DBFS_THRESHOLD) return 'silent';
+    return 'active';
 }
 
 export function LedMeter(props: {
@@ -30,6 +74,7 @@ export function LedMeter(props: {
     accentClassName: string;
     variant: 'system' | 'mic';
     sample: LevelMeterSample | null;
+    isRecording: boolean;
     warningLabel?: string;
     gainDb: number;
     onChangeGainDb: (next: number) => void;
@@ -75,10 +120,11 @@ export function LedMeter(props: {
 
     const clipActive = props.disabled ? false : Date.now() < clipHoldRef.current.untilMs;
 
-    const detail =
-        props.disabled || !props.sample
-            ? '—'
-            : `RMS ${formatDbfs(props.sample.rms_dbfs)} · PEAK ${formatDbfs(props.sample.peak_dbfs)} dBFS`;
+    const meterState = deriveMeterState({
+        disabled: props.disabled ?? false,
+        isRecording: props.isRecording,
+        sample: props.sample,
+    });
 
     return (
         <div className="flex-1 basis-[120px] min-w-0 flex flex-col items-center gap-3">
@@ -137,8 +183,8 @@ export function LedMeter(props: {
                         </span>
                     </div>
                 ) : null}
-                <div className="mt-1 text-[10px] font-mono tabular-nums text-slate-400 leading-tight">
-                    {detail}
+                <div className="mt-1 text-[10px] font-mono tabular-nums leading-tight">
+                    <MeterStateLabel state={meterState} sample={props.sample} />
                 </div>
             </div>
         </div>

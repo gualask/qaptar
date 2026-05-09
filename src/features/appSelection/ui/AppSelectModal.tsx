@@ -1,6 +1,7 @@
 import { IconLoader2, IconX } from '@tabler/icons-react';
 import { useAppSelectModal } from '@/features/appSelection/model/useAppSelectModal';
 import { cx } from '@/shared/cx';
+import { useEscapeToClose } from '@/shared/hooks/useEscapeToClose';
 import type { AppSelector, RecordingState } from '@/types';
 import { AppSelectList } from './AppSelectList';
 
@@ -14,6 +15,8 @@ export function AppSelectModal(props: {
 }) {
     const model = useAppSelectModal(props);
     const { selection, setSelection, waiting, isError, errorMessage, canStart, label } = model;
+
+    useEscapeToClose(props.open && !waiting, props.onClose);
 
     if (!props.open) return null;
 

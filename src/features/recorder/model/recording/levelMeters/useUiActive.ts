@@ -1,9 +1,10 @@
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useEffect, useState } from 'react';
 
-async function computeUiActive(win: ReturnType<typeof getCurrentWindow>) {
-    const visible = await win.isVisible().catch(() => true);
-    const minimized = await win.isMinimized().catch(() => false);
+import { bridge } from '@/infra/bridge';
+
+async function computeUiActive() {
+    const visible = await bridge.windowIsVisible().catch(() => true);
+    const minimized = await bridge.windowIsMinimized().catch(() => false);
     const docVisible = document.visibilityState !== 'hidden';
     return visible && !minimized && docVisible;
 }
@@ -13,10 +14,9 @@ export function useUiActive(args: { pollWhileRecording: boolean }) {
 
     useEffect(() => {
         let disposed = false;
-        const win = getCurrentWindow();
 
         async function refresh() {
-            const next = await computeUiActive(win);
+            const next = await computeUiActive();
             if (!disposed) setUiActive(next);
         }
 
@@ -24,7 +24,7 @@ export function useUiActive(args: { pollWhileRecording: boolean }) {
 
         const unlistenAll: Array<() => void> = [];
         void (async () => {
-            const off = await win.onFocusChanged(() => {
+            const off = await bridge.windowOnFocusChanged(() => {
                 void refresh();
             });
             if (disposed) {
@@ -35,7 +35,7 @@ export function useUiActive(args: { pollWhileRecording: boolean }) {
         })();
 
         void (async () => {
-            const off = await win.onResized(() => {
+            const off = await bridge.windowOnResized(() => {
                 void refresh();
             });
             if (disposed) {
@@ -59,12 +59,11 @@ export function useUiActive(args: { pollWhileRecording: boolean }) {
 
     useEffect(() => {
         if (!args.pollWhileRecording) return;
-        const win = getCurrentWindow();
         let disposed = false;
 
         const id = window.setInterval(() => {
             void (async () => {
-                const next = await computeUiActive(win);
+                const next = await computeUiActive();
                 if (!disposed) setUiActive(next);
             })();
         }, 1000);

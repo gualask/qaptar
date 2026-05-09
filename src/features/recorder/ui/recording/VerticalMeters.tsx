@@ -7,6 +7,7 @@ export function VerticalMeters(props: {
     outputSample: LevelMeterSample | null;
     micSample: LevelMeterSample | null;
     showMic: boolean;
+    isRecording: boolean;
     renderGainDb: number;
     micGainDb: number;
     onChangeGainsDb: (next: { renderGainDb: number; micGainDb: number }) => void;
@@ -20,6 +21,7 @@ export function VerticalMeters(props: {
                 accentClassName="text-emerald-400"
                 variant="system"
                 sample={props.outputSample}
+                isRecording={props.isRecording}
                 gainDb={props.renderGainDb}
                 onChangeGainDb={(renderGainDb) =>
                     props.onChangeGainsDb({ renderGainDb, micGainDb: props.micGainDb })
@@ -27,10 +29,11 @@ export function VerticalMeters(props: {
             />
             <LedMeter
                 icon={<IconMicrophone className="h-5 w-5" />}
-                label="IconMicrophone"
+                label="Microphone"
                 accentClassName="text-fuchsia-400"
                 variant="mic"
                 sample={props.micSample}
+                isRecording={props.isRecording}
                 warningLabel={props.micLow ? 'Low' : undefined}
                 gainDb={props.micGainDb}
                 onChangeGainDb={(micGainDb) =>

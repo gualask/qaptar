@@ -1,8 +1,6 @@
-import { IconRotate } from '@tabler/icons-react';
 import { useMemo } from 'react';
 import type { SupportedTranscriptionModel } from '@/features/transcription/model/transcriptionTypes';
 import { cx } from '@/shared/cx';
-import { Button } from '@/shared/ui/Button';
 import { DropdownSelect } from '@/shared/ui/DropdownSelect';
 import { Section } from '@/shared/ui/Section';
 import type {
@@ -21,7 +19,7 @@ export function TranscriptionModelSection(props: {
             props.data.supportedModels.map((model) => ({
                 id: model.id,
                 label: model.label,
-                sublabel: `${model.sublabel} — ${model.repoId}`,
+                sublabel: `${model.sublabel} · ${model.repoId}`,
                 searchText: `${model.label} ${model.repoId}`,
             })),
         [props.data.supportedModels],
@@ -57,9 +55,7 @@ export function TranscriptionModelSection(props: {
 
                 {props.data.modelDownload ? (
                     <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
-                        <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
-                            Downloading model
-                        </div>
+                        <div className="text-meta">Downloading model</div>
                         <div className="mt-1 flex items-center justify-between gap-2">
                             <div className="text-xs text-slate-300 truncate">
                                 {props.data.modelDownload.filename}
@@ -75,7 +71,7 @@ export function TranscriptionModelSection(props: {
                             />
                         </div>
                         {downloadStats ? (
-                            <div className="mt-2 grid grid-cols-3 gap-2 text-[10px] text-slate-500">
+                            <div className="mt-2 grid grid-cols-3 gap-2 text-caption">
                                 <div className="truncate">
                                     Size: {downloadStats.downloadedLabel}
                                 </div>
@@ -83,16 +79,14 @@ export function TranscriptionModelSection(props: {
                                 <div className="truncate">ETA: {downloadStats.etaLabel}</div>
                             </div>
                         ) : null}
-                        <div className="mt-1 text-[10px] text-slate-500">
+                        <div className="mt-1 text-caption">
                             Downloaded once, then reused from cache.
                         </div>
                     </div>
                 ) : null}
 
                 <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
-                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
-                        Effective model
-                    </div>
+                    <div className="text-meta">Effective model</div>
                     {props.selectedModel ? (
                         <div className="mt-1 text-xs text-slate-300 break-words">
                             {props.selectedModel.repoId}
@@ -109,8 +103,8 @@ export function TranscriptionModelSection(props: {
 
                 <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                        <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
-                            Language (optional)
+                        <div className="text-meta">
+                            Language <span className="text-slate-600">(optional)</span>
                         </div>
                         <div className="text-xs text-slate-500">Examples: en, it, fr.</div>
                     </div>
@@ -142,39 +136,6 @@ export function TranscriptionModelSection(props: {
                         className="h-4 w-4 accent-emerald-400"
                     />
                 </label>
-
-                <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
-                    <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-200">
-                            Persist as defaults
-                        </div>
-                        <div className="text-xs text-slate-500">
-                            If off, these settings apply only to the next run.
-                        </div>
-                    </div>
-                    <input
-                        type="checkbox"
-                        checked={props.data.persistAsDefaults}
-                        onChange={(e) =>
-                            props.actions.onChangePersistAsDefaults(e.currentTarget.checked)
-                        }
-                        className="h-4 w-4 accent-emerald-400"
-                    />
-                </label>
-
-                <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={props.actions.onReleaseResources}
-                        title="Release model resources from memory"
-                        className="w-full"
-                    >
-                        <IconRotate className="h-3.5 w-3.5" />
-                        Release model memory
-                    </Button>
-                </div>
             </div>
         </Section>
     );

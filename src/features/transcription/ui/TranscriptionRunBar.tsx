@@ -46,9 +46,7 @@ export function TranscriptionRunBar(props: {
     return (
         <>
             <div className="min-w-0 w-full">
-                <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
-                    Transcription history
-                </div>
+                <div className="text-eyebrow">Transcription history</div>
                 <div className="mt-1 flex items-center gap-2 flex-wrap">
                     <div className="flex min-w-0 items-center gap-2">
                         <div className="w-72 min-w-0 shrink-0">
@@ -146,7 +144,7 @@ export function TranscriptionRunBar(props: {
                             pending · {props.errorChunks} error
                         </div>
                     ) : (
-                        <div className="text-[10px] text-slate-500">No chunk data yet</div>
+                        <div className="text-caption">No chunk data yet</div>
                     )}
                 </div>
                 <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">

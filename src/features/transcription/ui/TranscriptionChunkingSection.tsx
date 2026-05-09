@@ -10,7 +10,7 @@ export function TranscriptionChunkingSection(props: {
     actions: TranscriptionSidebarActions;
 }) {
     return (
-        <Section title="Chunking">
+        <Section collapsible title="Chunking">
             <div className="space-y-3">
                 <NumberSettingField
                     mode="inline"

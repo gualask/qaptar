@@ -1,15 +1,15 @@
-import { invoke } from '@tauri-apps/api/core';
+import { bridge } from '@/infra/bridge';
 
 export function appGetPlatform() {
-    return invoke<string>('app_get_platform');
+    return bridge.invoke<string>('app_get_platform');
 }
 
 export function appResolveOutputDir(outDir: string | null) {
-    return invoke<string>('app_resolve_output_dir', { outDir });
+    return bridge.invoke<string>('app_resolve_output_dir', { outDir });
 }
 
 export function appQuit() {
-    return invoke<void>('app_quit');
+    return bridge.invoke<void>('app_quit');
 }
 
 export const APP_EVENTS = {

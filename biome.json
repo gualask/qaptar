@@ -59,5 +59,17 @@
                 "useAwaitThenable": "error"
             }
         }
-    }
+    },
+    "overrides": [
+        {
+            "includes": ["src/dev/**"],
+            "linter": {
+                "rules": {
+                    "suspicious": {
+                        "noConsole": "off"
+                    }
+                }
+            }
+        }
+    ]
 }

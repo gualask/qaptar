@@ -1,6 +1,6 @@
-import { openPath } from '@tauri-apps/plugin-opener';
 import { useCallback, useEffect, useState } from 'react';
 
+import { bridge } from '@/infra/bridge';
 import { appResolveOutputDir } from '@/shared/api';
 import { useSafeInvoke } from '@/shared/hooks/useSafeInvoke';
 import { emptyToNull } from '@/shared/strings';
@@ -30,7 +30,7 @@ export function useOutputDir(appendUiError: (message: string) => void, outputDir
             appResolveOutputDir(emptyToNull(outputDir)),
         );
         if (!resolved) return;
-        await safeInvoke('opener.open_path', () => openPath(resolved));
+        await safeInvoke('opener.open_path', () => bridge.openPath(resolved));
     }, [outputDir, safeInvoke]);
 
     return { effectiveOutputDir, resolveError, resolve, openResolvedDir };

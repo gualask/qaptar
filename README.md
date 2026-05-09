@@ -20,6 +20,7 @@ Il progetto è in fase MVP: l’interfaccia è una **GUI/tray** con lista proces
 - Note architetturali (vertical slices + ports/adapters minimale): [docs/architecture.md](docs/architecture.md)
 - Pipeline recording Windows (WASAPI event-driven + sync/auto-healing): [docs/recording_event_sync.md](docs/recording_event_sync.md)
 - Logging tecnico e diagnostica sessione: [docs/logging.md](docs/logging.md)
+- Dev browser mode (audit UI con Playwright senza Tauri): [docs/dev_browser_mode.md](docs/dev_browser_mode.md)
 
 ## Sviluppo (WIP)
 

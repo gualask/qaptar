@@ -7,7 +7,7 @@ import {
 } from '@tabler/icons-react';
 import { splitPathForDisplay } from '@/shared/pathDisplay';
 import { Button } from '@/shared/ui/Button';
-import { PathInputCard } from '@/shared/ui/PathInputCard';
+import { PathDisplayRow } from '@/shared/ui/PathDisplayRow';
 
 export function TranscriptionHeader(props: {
     isRunning: boolean;
@@ -32,7 +32,7 @@ export function TranscriptionHeader(props: {
         <header className="p-5 pb-3 shrink-0">
             <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
-                    <PathInputCard
+                    <PathDisplayRow
                         icon={<IconFileMusic className="h-4 w-4" />}
                         primaryText={splitInputPath.name}
                         secondaryText={splitInputPath.parent}

@@ -1,6 +1,6 @@
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useCallback, useEffect, useState } from 'react';
 
+import { bridge } from '@/infra/bridge';
 import type { AppSettings, AudioProfileId, CaptureMode, MicModeId } from '@/types';
 import { isAudioProfileId, isMicModeId } from '@/types';
 import { useSettingsPersistence } from './useSettingsPersistence';
@@ -134,7 +134,7 @@ export function usePersistedSettings(appendUiError: (message: string) => void) {
     );
 
     const chooseOutputDir = useCallback(async () => {
-        const selected = await openDialog({
+        const selected = await bridge.openDialog({
             directory: true,
             multiple: false,
             title: 'Choose output directory',

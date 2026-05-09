@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-
 import { DropdownSelect } from '@/shared/ui/DropdownSelect';
 import { Section } from '@/shared/ui/Section';
 import type {
@@ -28,12 +27,10 @@ export function TranscriptionPerformanceSection(props: {
     );
 
     return (
-        <Section title="Performance">
+        <Section collapsible title="Performance">
             <div className="space-y-3">
                 <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
-                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
-                        CPU threads
-                    </div>
+                    <div className="text-meta">CPU threads</div>
                     <div className="mt-1 text-xs text-slate-500">
                         Auto uses runtime defaults. Lower values keep the system responsive.
                     </div>

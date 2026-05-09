@@ -3,6 +3,7 @@ import { IconChevronDown, IconX } from '@tabler/icons-react';
 import { cx } from '@/shared/cx';
 import { Button } from './Button';
 import type { DropdownSelectItem } from './dropdownSelectTypes';
+import { Panel } from './Panel';
 import { useDropdownSelectModel } from './useDropdownSelectModel';
 
 export type { DropdownSelectItem } from './dropdownSelectTypes';
@@ -45,11 +46,7 @@ export function DropdownSelect(props: {
             className={cx('w-full min-w-0', size === 'sm' ? 'space-y-1.5' : 'space-y-2')}
             ref={rootRef}
         >
-            {props.label ? (
-                <div className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-500">
-                    {props.label}
-                </div>
-            ) : null}
+            {props.label ? <div className="text-eyebrow text-slate-500">{props.label}</div> : null}
 
             <div className="relative">
                 <button
@@ -74,7 +71,7 @@ export function DropdownSelect(props: {
                             {showSelectedSublabel && selected?.sublabel ? (
                                 <div
                                     className={cx(
-                                        'truncate text-[10px] text-slate-500',
+                                        'truncate text-caption',
                                         size === 'sm' ? 'mt-0' : 'mt-0.5',
                                     )}
                                 >
@@ -85,8 +82,8 @@ export function DropdownSelect(props: {
                         <IconChevronDown
                             className={cx(
                                 size === 'sm'
-                                    ? 'h-3.5 w-3.5 text-slate-400 transition-transform'
-                                    : 'h-4 w-4 text-slate-400 transition-transform',
+                                    ? 'h-3.5 w-3.5 text-slate-400 transition-transform duration-200 ease-out-quint'
+                                    : 'h-4 w-4 text-slate-400 transition-transform duration-200 ease-out-quint',
                                 open && 'rotate-180',
                             )}
                         />
@@ -94,12 +91,13 @@ export function DropdownSelect(props: {
                 </button>
 
                 {open ? (
-                    <div className="absolute z-50 mt-2 w-full rounded-2xl border border-slate-800 bg-slate-950/85 backdrop-blur shadow-[0_12px_24px_rgba(0,0,0,0.45)] p-2">
+                    <Panel
+                        variant="overlay"
+                        className="absolute z-50 mt-2 w-full shadow-[0_12px_24px_rgba(0,0,0,0.45)] p-2"
+                    >
                         {props.onClear && props.valueId ? (
                             <div className="flex items-center justify-between gap-2 pb-2">
-                                <div className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-600">
-                                    Selection
-                                </div>
+                                <div className="text-eyebrow text-slate-600">Selection</div>
                                 <Button
                                     type="button"
                                     size="sm"
@@ -164,7 +162,7 @@ export function DropdownSelect(props: {
                                             {it.label}
                                         </div>
                                         {it.sublabel ? (
-                                            <div className="mt-0.5 truncate text-[10px] text-slate-500">
+                                            <div className="mt-0.5 truncate text-caption">
                                                 {it.sublabel}
                                             </div>
                                         ) : null}
@@ -172,7 +170,7 @@ export function DropdownSelect(props: {
                                 );
                             })}
                         </div>
-                    </div>
+                    </Panel>
                 ) : null}
             </div>
         </div>

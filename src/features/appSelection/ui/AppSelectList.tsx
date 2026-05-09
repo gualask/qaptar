@@ -56,14 +56,14 @@ export function AppSelectList(props: {
                             Only show applications currently outputting sound
                         </p>
                     </div>
-                    <label className="relative flex h-[28px] w-[48px] cursor-pointer items-center rounded-full border-none bg-slate-700 p-0.5 transition-colors duration-300 has-[:checked]:bg-emerald-500">
+                    <label className="relative flex h-[28px] w-[48px] cursor-pointer items-center rounded-full border-none bg-slate-700 p-0.5 transition-colors duration-200 has-[:checked]:bg-emerald-500">
                         <input
                             className="peer sr-only"
                             type="checkbox"
                             checked={model.onlyActiveAudio}
                             onChange={(e) => model.changeOnlyActiveAudio(e.currentTarget.checked)}
                         />
-                        <div className="h-[24px] w-[24px] rounded-full bg-white shadow-md transition-all duration-300 peer-checked:translate-x-5" />
+                        <div className="h-[24px] w-[24px] rounded-full bg-white shadow-md transition-transform duration-200 ease-back-out peer-checked:translate-x-5" />
                     </label>
                 </div>
             </div>

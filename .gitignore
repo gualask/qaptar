@@ -27,3 +27,4 @@ dist-ssr
 .cargo
 .cache
 .mcp.json
+.playwright-mcp/

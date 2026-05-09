@@ -1,37 +1,37 @@
-import { invoke } from '@tauri-apps/api/core';
+import { bridge } from '@/infra/bridge';
 
 import type { AppSettings, AudioProfileId, CaptureMode, MicModeId } from '@/types';
 
 export function settingsGet() {
-    return invoke<AppSettings>('settings_get');
+    return bridge.invoke<AppSettings>('settings_get');
 }
 
 export function settingsReset() {
-    return invoke<AppSettings>('settings_reset');
+    return bridge.invoke<AppSettings>('settings_reset');
 }
 
 export function settingsSetProfile(profile: AudioProfileId) {
-    return invoke('settings_set_profile', { profile });
+    return bridge.invoke('settings_set_profile', { profile });
 }
 
 export function settingsSetMicMode(micMode: MicModeId) {
-    return invoke('settings_set_mic_mode', { micMode });
+    return bridge.invoke('settings_set_mic_mode', { micMode });
 }
 
 export function settingsSetOutputDir(outputDir: string | null) {
-    return invoke('settings_set_output_dir', { outputDir });
+    return bridge.invoke('settings_set_output_dir', { outputDir });
 }
 
 export function settingsSetCaptureMode(mode: CaptureMode) {
-    return invoke('settings_set_capture_mode', { mode });
+    return bridge.invoke('settings_set_capture_mode', { mode });
 }
 
 export function settingsSetGainsDb(renderGainDb: number, micGainDb: number) {
-    return invoke('settings_set_gains_db', { renderGainDb, micGainDb });
+    return bridge.invoke('settings_set_gains_db', { renderGainDb, micGainDb });
 }
 
 export function settingsSetRenderDeviceId(renderDeviceId: string | null) {
-    return invoke('settings_set_render_device_id', { renderDeviceId });
+    return bridge.invoke('settings_set_render_device_id', { renderDeviceId });
 }
 
 export function settingsSetTranscriptionDefaults(args: {
@@ -51,5 +51,5 @@ export function settingsSetTranscriptionDefaults(args: {
         precision_override: 'auto' | 'quality' | 'balanced';
     };
 }) {
-    return invoke('settings_set_transcription_defaults', { args });
+    return bridge.invoke('settings_set_transcription_defaults', { args });
 }

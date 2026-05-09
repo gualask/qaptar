@@ -235,6 +235,7 @@ export function TranscriptionMain(props: {
 
             <ConfirmDialog
                 open={confirmDialog.confirmState.kind !== 'none'}
+                tone="danger"
                 title={confirmDialog.dialog.title}
                 description={confirmDialog.dialog.description}
                 details={
@@ -245,7 +246,6 @@ export function TranscriptionMain(props: {
                 cancelLabel="Cancel"
                 confirmLabel={confirmDialog.dialog.confirmLabel}
                 confirmPendingLabel={confirmDialog.dialog.confirmLabel}
-                confirmVariant="danger"
                 pending={confirmDialog.confirmPending}
                 disableCancelWhenPending
                 onConfirm={() => void confirmDialog.onConfirmDialog()}
@@ -254,6 +254,7 @@ export function TranscriptionMain(props: {
 
             <ConfirmDialog
                 open={resumeFailedPath !== null}
+                tone="danger"
                 title="Resume non recuperabile"
                 description="Il run state selezionato è mancante o corrotto e non è possibile riprendere la trascrizione. Vuoi scartarlo e avviare un nuovo run da zero con il file e la configurazione correnti?"
                 details={
@@ -263,7 +264,6 @@ export function TranscriptionMain(props: {
                 }
                 cancelLabel="Annulla"
                 confirmLabel="Forza nuovo run"
-                confirmVariant="danger"
                 onConfirm={handleConfirmForceRestart}
                 onCancel={() => setResumeFailedPath(null)}
             />

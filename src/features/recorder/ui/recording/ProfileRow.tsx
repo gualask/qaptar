@@ -29,7 +29,7 @@ export function ProfileRow(props: {
             <div className="text-xs text-slate-300 space-y-1">
                 <div>{info.description}</div>
                 <div className="text-slate-400">
-                    {formatProfileSpec(info)} — ~{approximateMbPerHour(info)} MB/hour
+                    {formatProfileSpec(info)} · ~{approximateMbPerHour(info)} MB/hour
                 </div>
             </div>
         </Section>

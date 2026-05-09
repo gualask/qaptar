@@ -17,6 +17,7 @@
 - Install deps: `pnpm install`
 - Frontend build: `pnpm build` (Vite production build into `dist/`)
 - Tauri dev (native host only): `pnpm tauri dev`
+- Browser-only UI dev (audit Playwright senza Tauri): `pnpm dev` → `http://localhost:1420/?dev=runtime-app`. Il browser bridge mocka tutti i comandi/eventi Tauri. Vedi `docs/dev_browser_mode.md`.
 - Tauri build (native host): `pnpm tauri build`
 - Rust tests: `cargo test` (run in `src-tauri/`)
 - Cross-build Windows from Linux (WSL):  

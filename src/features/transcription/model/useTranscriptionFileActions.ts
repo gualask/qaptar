@@ -1,6 +1,6 @@
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { openPath } from '@tauri-apps/plugin-opener';
 import { useCallback } from 'react';
+
+import { bridge } from '@/infra/bridge';
 import { transcriptionGetRunsDir } from '@/shared/api';
 
 type SafeInvoke = <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
@@ -39,13 +39,13 @@ export function useTranscriptionFileActions(opts: Options) {
         async (path: string) => {
             const trimmedPath = path.trim();
             if (!trimmedPath) return;
-            await safeInvoke('opener.open_path', () => openPath(trimmedPath));
+            await safeInvoke('opener.open_path', () => bridge.openPath(trimmedPath));
         },
         [safeInvoke],
     );
 
     const chooseWav = useCallback(async () => {
-        const selected = await openDialog({
+        const selected = await bridge.openDialog({
             directory: false,
             multiple: false,
             title: 'Choose WAV to transcribe',
@@ -57,7 +57,7 @@ export function useTranscriptionFileActions(opts: Options) {
 
     const chooseRunState = useCallback(async () => {
         const runsDirPath = await safeInvoke('transcription_get_runs_dir', transcriptionGetRunsDir);
-        const selected = await openDialog({
+        const selected = await bridge.openDialog({
             directory: false,
             multiple: false,
             title: 'Choose transcription run state',

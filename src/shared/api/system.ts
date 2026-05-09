@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { bridge } from '@/infra/bridge';
 
 export type HardwareOsKind = 'mac_os' | 'windows' | 'linux' | 'other';
 export type HardwareArchKind = 'aarch64' | 'x86_64' | 'other';
@@ -13,5 +13,5 @@ export type HardwareCapabilities = {
 };
 
 export function systemGetHardwareCapabilities() {
-    return invoke<HardwareCapabilities>('system_get_hardware_capabilities');
+    return bridge.invoke<HardwareCapabilities>('system_get_hardware_capabilities');
 }

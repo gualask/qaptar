@@ -5,6 +5,7 @@ import { TranscriptionMaintenanceSection } from './TranscriptionMaintenanceSecti
 import { TranscriptionModelSection } from './TranscriptionModelSection';
 import { TranscriptionParakeetSection } from './TranscriptionParakeetSection';
 import { TranscriptionPerformanceSection } from './TranscriptionPerformanceSection';
+import { TranscriptionRunOptionsSection } from './TranscriptionRunOptionsSection';
 import type {
     TranscriptionSidebarActions,
     TranscriptionSidebarData,
@@ -37,6 +38,7 @@ export function TranscriptionSidebarContent(props: {
                 actions={props.actions}
                 selectedModel={selectedModel}
             />
+            <TranscriptionRunOptionsSection data={props.data} actions={props.actions} />
             <TranscriptionPerformanceSection data={props.data} actions={props.actions} />
             <TranscriptionChunkingSection data={props.data} actions={props.actions} />
             <TranscriptionParakeetSection

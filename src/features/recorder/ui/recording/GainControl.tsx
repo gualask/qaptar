@@ -69,9 +69,7 @@ export function GainControl(props: {
     return (
         <div className={cx('w-full space-y-2', disabled && 'opacity-50')}>
             <div className="flex items-center justify-between gap-2">
-                <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-600">
-                    Gain
-                </div>
+                <div className="text-meta">Gain</div>
                 <div className="font-mono text-[10px] tabular-nums text-slate-300">
                     {formatGainDb(props.gainDb)}
                 </div>

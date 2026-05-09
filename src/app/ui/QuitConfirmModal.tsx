@@ -23,6 +23,7 @@ export function QuitConfirmModal(props: {
     return (
         <ConfirmDialog
             open={props.open}
+            tone="danger"
             title="Quit qaptar?"
             description={
                 props.quitting
@@ -41,7 +42,6 @@ export function QuitConfirmModal(props: {
             cancelLabel="Keep running"
             confirmLabel="Cancel & quit"
             confirmPendingLabel="Cancelling…"
-            confirmVariant="danger"
             pending={props.quitting}
             onConfirm={props.onCancelAndQuit}
             onCancel={props.onKeepRunning}

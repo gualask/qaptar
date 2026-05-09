@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { type HardwareCapabilities, systemGetHardwareCapabilities } from '@/shared/api/system';
 
@@ -20,6 +20,9 @@ export function useHardwareCapabilities(args?: {
     const enabled = args?.enabled ?? true;
     const [caps, setCaps] = useState<HardwareCapabilities | null>(null);
 
+    const onErrorRef = useRef(args?.onError);
+    onErrorRef.current = args?.onError;
+
     useEffect(() => {
         if (!enabled) return;
         let cancelled = false;
@@ -28,7 +31,7 @@ export function useHardwareCapabilities(args?: {
                 if (!cancelled) setCaps(c);
             })
             .catch((e) => {
-                args?.onError?.(`Hardware capabilities fetch failed: ${String(e)}`);
+                onErrorRef.current?.(`Hardware capabilities fetch failed: ${String(e)}`);
             });
         return () => {
             cancelled = true;
