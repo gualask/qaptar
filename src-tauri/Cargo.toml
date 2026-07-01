@@ -15,16 +15,16 @@ name = "qaptar_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.6.0", features = [] }
+tauri-build = { version = "2.6.3", features = [] }
 
 [dependencies]
-tauri = { version = "2.11.0", features = ["tray-icon", "image-ico"] }
+tauri = { version = "2.11.4", features = ["tray-icon", "image-ico"] }
 tauri-plugin-dialog = "2.7.1"
 tauri-plugin-opener = "2.5.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rubato = { version = "2", default-features = false }
-anyhow = "1.0.102"
+rubato = { version = "3", default-features = false }
+anyhow = "1.0.103"
 thiserror = "2"
 hf-hub = "0.5.0"
 ndarray = "0.17"

@@ -1,4 +1,5 @@
 import { fileURLToPath, URL } from 'node:url';
+import transformImports from '@rolldown/plugin-transform-imports';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -8,7 +9,16 @@ const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
-    plugins: [react(), tailwindcss()],
+    plugins: [
+        transformImports({
+            '@tabler/icons-react': {
+                transform: '@tabler/icons-react/dist/esm/icons/{{member}}.mjs',
+                preventFullImport: true,
+            },
+        }),
+        react(),
+        tailwindcss(),
+    ],
     resolve: {
         alias: {
             '@': fileURLToPath(new URL('./src', import.meta.url)),

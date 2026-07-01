@@ -40,6 +40,7 @@ export function DropdownSelect(props: {
     const { open, query, activeId } = model.state;
     const { selected, filtered } = model.data;
     const { setActiveId, setQuery, toggleOpen } = model.actions;
+    const selectedLabel = selected?.label ?? placeholder;
 
     return (
         <div
@@ -65,9 +66,7 @@ export function DropdownSelect(props: {
                 >
                     <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
-                            <div className="truncate">
-                                {selected ? selected.label : placeholder}
-                            </div>
+                            <div className="truncate">{selectedLabel}</div>
                             {showSelectedSublabel && selected?.sublabel ? (
                                 <div
                                     className={cx(
