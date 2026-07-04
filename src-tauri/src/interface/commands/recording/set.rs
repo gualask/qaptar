@@ -31,7 +31,9 @@ pub fn recording_set_debug_log_enabled(
 
     if enabled {
         match service.state() {
-            RecordingState::Starting { path } | RecordingState::Recording { path, .. } => {
+            RecordingState::Starting { path }
+            | RecordingState::Recording { path, .. }
+            | RecordingState::Stopping { path, .. } => {
                 crate::shared::diagnostic::debug_log::start_session_for_wav(
                     std::path::PathBuf::from(path),
                 );

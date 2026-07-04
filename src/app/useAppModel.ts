@@ -46,7 +46,8 @@ export function useAppModel() {
 
     const recordingBusy =
         recording.recordingState?.type === 'Starting' ||
-        recording.recordingState?.type === 'Recording';
+        recording.recordingState?.type === 'Recording' ||
+        recording.recordingState?.type === 'Stopping';
     const transcriptionBusy = transcription.state?.type === 'Running';
     const appBusy = recordingBusy || transcriptionBusy;
 

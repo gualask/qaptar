@@ -39,6 +39,15 @@ ort = { version = "2.0.0-rc.12", features = ["directml"] }
 [target.'cfg(not(windows))'.dependencies]
 ort = "2.0.0-rc.12"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+coreaudio = { package = "coreaudio-rs", version = "0.14.2" }
+cpal = "0.18.1"
+objc2 = "0.6.4"
+objc2-core-audio = "0.3.2"
+objc2-core-audio-types = { version = "0.3.2", default-features = false, features = ["CoreAudioBaseTypes"] }
+objc2-core-foundation = "0.3.2"
+objc2-foundation = "0.3.2"
+
 [profile.dev]
 # Default dev debuginfo can be very large (especially for MSVC/PDB). `debug=1` keeps
 # stack traces usable while reducing disk usage and link time.

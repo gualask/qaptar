@@ -10,7 +10,7 @@ use tauri::Manager;
 use crate::features::recording::RecordingService;
 use crate::interface::commands::app::{app_get_platform, app_quit, app_resolve_output_dir};
 use crate::interface::commands::recording::{
-    recording_clear_logs, recording_reset, recording_set_debug_log_enabled,
+    recording_clear_logs, recording_force_stop, recording_reset, recording_set_debug_log_enabled,
     recording_set_gains_db, recording_set_meter_enabled, recording_start, recording_stop,
     recording_subscribe_logs, recording_subscribe_state,
 };
@@ -77,6 +77,7 @@ pub fn run() {
             recording_reset,
             recording_start,
             recording_stop,
+            recording_force_stop,
             transcription_subscribe_state,
             transcription_subscribe_logs,
             transcription_clear_logs,

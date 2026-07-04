@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import {
     RECORDING_EVENTS,
+    recordingForceStop,
     recordingStart,
     recordingStop,
     recordingSubscribeState,
@@ -33,7 +34,8 @@ export function useRecordingState(appendUiError: (message: string) => void) {
         }) => {
             if (startInFlightRef.current) return;
             const stateType = recordingStateRef.current?.type;
-            if (stateType === 'Starting' || stateType === 'Recording') return;
+            if (stateType === 'Starting' || stateType === 'Recording' || stateType === 'Stopping')
+                return;
 
             startInFlightRef.current = true;
             try {
@@ -51,5 +53,9 @@ export function useRecordingState(appendUiError: (message: string) => void) {
         await safeInvoke('recording_stop', recordingStop);
     }, [safeInvoke]);
 
-    return { recordingState, start, stop };
+    const forceStop = useCallback(async () => {
+        await safeInvoke('recording_force_stop', recordingForceStop);
+    }, [safeInvoke]);
+
+    return { recordingState, start, stop, forceStop };
 }

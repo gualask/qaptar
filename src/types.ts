@@ -83,6 +83,7 @@ export type RecordingState =
     | { type: 'Idle' }
     | { type: 'Starting'; path: string }
     | { type: 'Recording'; path: string; started_at_ms: number }
+    | { type: 'Stopping'; path: string; requested_at_ms: number }
     | { type: 'Error'; message: string };
 
 export type Segment = {

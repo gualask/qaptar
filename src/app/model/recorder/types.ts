@@ -37,6 +37,7 @@ export type RecordingModel = {
     backendLogs: LogEntry[];
     clearLogs: () => Promise<void>;
     stopRecording: () => Promise<void>;
+    forceStopRecording: () => Promise<void>;
     repairWav: () => Promise<void>;
     resetRecording: () => Promise<void>;
 };

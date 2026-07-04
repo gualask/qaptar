@@ -79,6 +79,7 @@ pub fn recording_start(
                 );
             }
             RecordingState::Starting { .. } => {}
+            RecordingState::Stopping { .. } => {}
             RecordingState::Error { message } => {
                 append_and_emit_log(
                     &app_for_finished,

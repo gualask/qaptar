@@ -1,42 +1,37 @@
 # Repository Guidelines
 
-## Project Structure & Module Organization
-- `src/`: React 19 + Vite frontend (single-screen UI).
-  - `src/components/`: UI components (prefer small, focused files).
-  - `src/types.ts`: shared UI types.
-- `src-tauri/`: Rust backend (Tauri v2 commands + audio capture).
-  - `src-tauri/src/domain/`: pure types (`AudioProfile`, `CaptureTarget`, etc.).
-  - `src-tauri/src/application/`: long-lived services (`RecordingService`, `SettingsService`).
-  - `src-tauri/src/infrastructure/`: OS/IO implementations (Windows WASAPI, WAV, DSP).
-  - Windows WASAPI code lives under `src-tauri/src/infrastructure/windows/recording/wasapi/`.
-- `docs/`: design/architecture notes (see `docs/architecture.md`).
-- `assets/`: static assets.
-- `OLD/`: archived Zig prototype (reference only; do not modify unless explicitly needed).
+## Structure
+- `src/`: React 19 + Vite frontend, organized by feature.
+  - `src/app/`: shell + app model; `src/features/`: UI slices (`recorder`, `settings`, `transcription`, `appSelection`); `src/shared/`: API clients (`src/shared/api/*`) and utilities; `src/infra/bridge/`: Tauri abstraction; `src/dev/`: mock browser bridge.
+- `src-tauri/src/`: Rust backend (Tauri v2), vertical slices + minimal ports/adapters (see `docs/architecture.md`).
+  - `features/`: slices (`recording`, `transcription`) with `service/`, `usecases/`, `ports/`, `dto/`.
+  - `infrastructure/`: OS/IO adapters — WASAPI in `infrastructure/windows/recording/wasapi/`, macOS backend in `infrastructure/macos/`.
+  - `shared/`: cross-cutting (settings, error, paths, diagnostics); `interface/`: Tauri commands, tray, wiring; `domain/`: pure types and DSP.
+- `docs/`: architecture, logging, error handling, recording pipeline, dev browser mode.
 
-## Build, Test, and Development Commands
-- Install deps: `pnpm install`
-- Frontend build: `pnpm build` (Vite production build into `dist/`)
-- Tauri dev (native host only): `pnpm tauri dev`
-- Browser-only UI dev (audit Playwright senza Tauri): `pnpm dev` → `http://localhost:1420/?dev=runtime-app`. Il browser bridge mocka tutti i comandi/eventi Tauri. Vedi `docs/dev_browser_mode.md`.
-- Tauri build (native host): `pnpm tauri build`
-- Rust tests: `cargo test` (run in `src-tauri/`)
-- Cross-build Windows from Linux (WSL):  
-  `pnpm tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc`
+## Commands
+- Install: `pnpm install` (always pnpm, never npm/npx)
+- Native dev: `pnpm tauri dev` · Build: `pnpm tauri build`
+- Browser-only dev (UI without Tauri, mock bridge): `pnpm dev` → `http://localhost:1420/?dev=runtime-app` (see `docs/dev_browser_mode.md`)
+- Frontend build/typecheck: `pnpm build` · Lint/format: `pnpm lint` / `pnpm format` (Biome)
+- Rust tests: `cargo test` (in `src-tauri/`)
 
-## Coding Style & Naming Conventions
-- Prefer **SRP/DRY/YAGNI**: avoid “god files”; split by responsibility early.
-- TypeScript/React: components in `PascalCase` (e.g. `WindowsPerAppSelector.tsx`), hooks/state kept close to the component that owns them.
-- Rust: modules and files in `snake_case`; keep Windows-only code behind `#[cfg(windows)]`.
-- Formatting: use `rustfmt` for Rust; keep TS/TSX consistent with existing style (small components, minimal inline logic).
+## Rules
+- Every `#[tauri::command]` must also be listed in `src-tauri/permissions/default.toml`, otherwise "Command not found" at runtime.
+- No file outside `src/infra/bridge/` and `src/dev/` imports from `@tauri-apps/*`: everything goes through the `bridge` (pattern in `src/shared/api/*.ts`).
+- Rust features must not import another feature's internals; the only place that sees everything is the wiring in `interface/`.
+- Error handling: `AppResult`/`AppError` in features/ports, `anyhow` only internal to infrastructure, string mapping only in `interface/` (see `docs/error_handling.md`).
+- Platform-specific code behind `#[cfg(windows)]` / `#[cfg(target_os = "macos")]` and under `infrastructure/<os>/`.
+- SRP/DRY/YAGNI: small, focused files; React components in `PascalCase`, Rust modules in `snake_case`; `rustfmt` for Rust.
 
-## Testing Guidelines
-- Rust unit tests live alongside modules (currently WAV writer tests). Add tests when changing DSP/WAV invariants.
-- No JS test runner is configured; prefer small, testable helpers and rely on `pnpm build` for sanity.
+## Testing
+- Rust unit tests live alongside modules; add them when touching DSP/WAV invariants.
+- No JS test runner: use `pnpm build` as a sanity check.
+- macOS native smoke probe: `cargo run --example record_probe` (in `src-tauri/`, with audio playing) exercises the real `MacRecorder::record_to_wav` without the UI — use it to tell UI bugs from native ones and to diagnose the TCC pitfall (missing System Audio Recording permission ⇒ CoreAudio delivers silence, no error; in dev the grant goes to the terminal app). See `docs/logging.md`.
 
-## Commit & Pull Request Guidelines
-- This workspace snapshot does not include `.git`; use **Conventional Commits** (e.g. `feat:`, `fix:`, `refactor:`).
-- PRs: describe user-facing behavior changes, include Windows-specific notes (WSL/cross-build caveats), and attach screenshots for UI changes.
-- Agent rule: use git write operations only when explicitly requested by the user; otherwise keep `git` read-only (`git status`, `git log`, `git diff`, `git show`, `git blame`).
+## Commit & PR
+- Conventional Commits (`feat:`, `fix:`, `refactor:`).
+- Git write operations only when explicitly requested by the user; otherwise keep git read-only.
 
-## Configuration Tips
-- Settings persist to Tauri `app_config_dir` as `config.json` (output dir, profile, capture target, mic mode).
+## Config
+- Settings persist to `config.json` in the Tauri `app_config_dir` (output dir, profile, capture target, mic mode).

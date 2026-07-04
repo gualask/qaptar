@@ -127,3 +127,37 @@ Nota: questo non è un “Windows minidump”. È un report testuale con backtra
 - DebugLog è **disabilitato di default**.
 - Quando è abilitato, fa `flush()` ad ogni riga per minimizzare perdita di informazioni in caso di crash.
 - Impatto: trascurabile rispetto al valore diagnostico, e non esiste quando il toggle è Off.
+
+## Sonda nativa macOS: `record_probe`
+
+Oltre ai log, per la diagnosi su macOS esiste una sonda eseguibile che esercita il **vero percorso di registrazione system mix** (`MacRecorder::record_to_wav`) senza avviare l'app né la UI:
+
+```sh
+cd src-tauri
+cargo run --example record_probe                # registra 3 secondi in $TMPDIR
+STOP_MS=10000 cargo run --example record_probe    # durata personalizzata (ms)
+MIC=on cargo run --example record_probe           # cattura anche il microfono
+SESSIONS=8 cargo run --example record_probe       # sessioni consecutive (stana le race)
+```
+
+Va eseguita **con dell'audio in riproduzione**. Stampa il `Result` della registrazione e il path/dimensione del WAV prodotto. Gira in condizioni simili all'app (level meter attivi con callback) per intercettare anche bug che non si manifestano in condizioni minimali — ad es. il deadlock CoreAudio all'avvio del mic (`AudioOutputUnitStart` bloccato in `HALB_IOThread::_WaitForState` se il mic parte dopo l'aggregate del tap), riprodotto solo con `MIC=on` su sessioni ripetute.
+
+### A cosa serve
+
+1. **Separare UI da nativo**: se un bug di registrazione si manifesta in app, la sonda risponde alla domanda "è la UI o è il layer nativo?". WAV buono dalla sonda ⇒ problema nel wiring UI/comandi Tauri; silenzio o errore ⇒ problema nativo o di permessi.
+2. **Diagnosticare il permesso TCC (trappola nota)**: senza il permesso *System Audio Recording* (`kTCCServiceAudioCapture`), CoreAudio **non fallisce**: il tap consegna callback regolari con campioni tutti a zero. Il sintomo è un WAV di dimensione corretta ma di puro silenzio.
+
+### La trappola dei run dev da terminale
+
+Nei run da terminale (`pnpm tauri dev`, `cargo run`, la sonda stessa) il processo responsabile per TCC è **l'app terminale**, non qaptar. Se il terminale non ha `NSAudioCaptureUsageDescription` nel proprio Info.plist (nessun terminale comune ce l'ha), `tccd` rifiuta **senza mostrare alcun prompt**. Il permesso va concesso a mano: Impostazioni di Sistema → Privacy e Sicurezza → Registrazione schermo e audio di sistema → sezione "Solo registrazione audio di sistema" → "+" → aggiungere l'app terminale.
+
+L'app bundled non ha questo problema: `src-tauri/Info.plist` contiene la chiave e il prompt appare normalmente al primo avvio.
+
+### Interpretazione rapida
+
+| Esito sonda | Diagnosi |
+| --- | --- |
+| WAV con audio reale | nativo OK; se l'app fallisce, guardare UI/comandi |
+| WAV di solo silenzio (dimensione corretta) | permesso TCC mancante per il processo responsabile |
+| `Err(... produced no audio frames ...)` | il tap non consegna callback (device/aggregate); nessun file residuo su disco |
+| sonda che non termina (WAV resta a 40 byte) | thread appeso all'avvio degli stream (deadlock HAL); campionare con `sample <pid>` |

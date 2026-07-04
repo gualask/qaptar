@@ -11,6 +11,7 @@
         "format": "biome format --write .",
         "lint": "biome check .",
         "tauri": "tauri",
+        "tauri:dev": "tauri dev",
         "tauri:build:win": "CARGO_TARGET_DIR=target/xwin-msvc tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc",
         "tauri:build:win:exe": "CARGO_TARGET_DIR=target/xwin-msvc tauri build --no-bundle --runner cargo-xwin --target x86_64-pc-windows-msvc",
         "tauri:build:win:exe:debug": "CARGO_TARGET_DIR=target/xwin-msvc tauri build --debug --no-bundle --runner cargo-xwin --target x86_64-pc-windows-msvc",

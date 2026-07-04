@@ -12,9 +12,11 @@ export function useRecorderWorkspaceHeaderModel(props: {
     actions: RecorderScreenActions;
 }) {
     const isRecording = props.data.recordingState?.type === 'Recording';
+    const isStopping = props.data.recordingState?.type === 'Stopping';
     const isBusy =
         props.data.recordingState?.type === 'Recording' ||
-        props.data.recordingState?.type === 'Starting';
+        props.data.recordingState?.type === 'Starting' ||
+        isStopping;
 
     const startedAtMs =
         props.data.recordingState?.type === 'Recording'
@@ -30,11 +32,13 @@ export function useRecorderWorkspaceHeaderModel(props: {
 
     return {
         isRecording,
+        isStopping,
         isBusy,
         timerLabel: isRecording ? timer.label : '00:00:00',
-        startDisabled: isBusy ? false : startDisabled,
+        startDisabled: isStopping ? true : isBusy ? false : startDisabled,
         onPrimaryClick: isBusy ? props.actions.onStop : props.actions.onStart,
-        primaryLabel: isBusy ? 'Stop' : 'Start',
+        onForceStop: props.actions.onForceStop,
+        primaryLabel: isStopping ? 'Stopping...' : isBusy ? 'Stop' : 'Start',
         primaryVariant: isBusy ? ('danger' as const) : ('primary' as const),
         outputDirRowProps: {
             outputDir: props.settings.outputDir,

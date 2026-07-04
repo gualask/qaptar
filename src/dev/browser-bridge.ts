@@ -193,6 +193,13 @@ const commandHandlers: Record<string, CommandHandler> = {
         state.recordingState = { type: 'Idle' };
         emit('qaptar://recording-state', state.recordingState);
     },
+    recording_force_stop: () => {
+        state.recordingState = {
+            type: 'Error',
+            message: 'Recording force-stopped in browser mode.',
+        };
+        emit('qaptar://recording-state', state.recordingState);
+    },
 
     // transcription
     transcription_resolve_parakeet_choice: (): ParakeetResolution => ({

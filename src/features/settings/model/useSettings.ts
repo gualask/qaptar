@@ -14,5 +14,11 @@ export function useSettings(
         void persisted.setPersistedCaptureMode({ type: 'SystemMix' });
     }, [opts.isWindows, persisted.captureMode.type, persisted]);
 
+    useEffect(() => {
+        if (opts.isWindows) return;
+        if (persisted.micMode !== 'auto') return;
+        void persisted.setPersistedMicMode('on');
+    }, [opts.isWindows, persisted.micMode, persisted]);
+
     return persisted;
 }

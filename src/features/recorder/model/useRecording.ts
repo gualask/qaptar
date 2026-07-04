@@ -23,6 +23,7 @@ export function useRecording(appendUiError: (message: string) => void) {
         resetRecording,
         startRecording: state.start,
         stopRecording: state.stop,
+        forceStopRecording: state.forceStop,
         repairWav: tools.repairWav,
     };
 }

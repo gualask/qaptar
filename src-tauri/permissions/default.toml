@@ -12,6 +12,7 @@ allow = [
   "app_quit",
   "app_resolve_output_dir",
   "recording_clear_logs",
+  "recording_force_stop",
   "recording_reset",
   "recording_set_debug_log_enabled",
   "recording_set_gains_db",

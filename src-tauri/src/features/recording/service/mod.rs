@@ -11,6 +11,11 @@ use super::types::{LogEntry, LogLevel, RecordingState};
 
 mod start;
 
+pub struct ForceStopOutcome {
+    pub state: RecordingState,
+    pub warning: Option<String>,
+}
+
 pub struct RecordingService {
     ports: RecordingPorts,
     inner: Arc<Mutex<Inner>>,
@@ -78,16 +83,82 @@ impl RecordingService {
     pub fn stop(&self) -> AppResult<()> {
         // Non-blocking stop: request stop and let the joiner thread finalize the WAV and emit state.
         let mut inner = self.inner.lock().unwrap();
-        let Some(job) = inner.job.as_mut() else {
+        let Some(job) = inner.job.as_ref() else {
             return Ok(());
         };
         job.stop_requested_by_user.store(true, Ordering::SeqCst);
         job.stop.store(true, Ordering::SeqCst);
+
+        inner.state = RecordingState::Stopping {
+            path: job.path.clone(),
+            requested_at_ms: now_ms(),
+        };
         Ok(())
     }
 
+    pub fn active_stopping_job_id(&self) -> Option<u64> {
+        let inner = self.inner.lock().unwrap();
+        match (&inner.job, &inner.state) {
+            (Some(job), RecordingState::Stopping { .. }) => Some(job.id),
+            _ => None,
+        }
+    }
+
+    pub fn force_stop(&self) -> AppResult<ForceStopOutcome> {
+        let mut inner = self.inner.lock().unwrap();
+        let Some(job) = inner.job.take() else {
+            inner.state = RecordingState::Idle;
+            return Ok(ForceStopOutcome {
+                state: inner.state.clone(),
+                warning: None,
+            });
+        };
+
+        job.stop_requested_by_user.store(true, Ordering::SeqCst);
+        job.stop.store(true, Ordering::SeqCst);
+
+        let warning = force_stop_warning(&job.path);
+        inner.state = RecordingState::Error {
+            message: "Recording force-stopped.".to_string(),
+        };
+        Ok(ForceStopOutcome {
+            state: inner.state.clone(),
+            warning: Some(warning),
+        })
+    }
+
+    pub fn force_stop_if_still_stopping(
+        &self,
+        job_id: u64,
+    ) -> AppResult<Option<ForceStopOutcome>> {
+        let mut inner = self.inner.lock().unwrap();
+        let should_force = matches!(
+            (&inner.job, &inner.state),
+            (Some(job), RecordingState::Stopping { .. }) if job.id == job_id
+        );
+
+        if !should_force {
+            return Ok(None);
+        }
+
+        let Some(job) = inner.job.take() else {
+            return Ok(None);
+        };
+        job.stop_requested_by_user.store(true, Ordering::SeqCst);
+        job.stop.store(true, Ordering::SeqCst);
+
+        let warning = force_stop_warning(&job.path);
+        inner.state = RecordingState::Error {
+            message: "Recording force-stopped after stop timeout.".to_string(),
+        };
+        Ok(Some(ForceStopOutcome {
+            state: inner.state.clone(),
+            warning: Some(warning),
+        }))
+    }
+
     pub fn reset(&self) -> AppResult<LogEntry> {
-        let _ = self.stop();
+        let _ = self.force_stop();
         let mut inner = self.inner.lock().unwrap();
         inner.state = RecordingState::Idle;
         inner.logs.clear();
@@ -116,4 +187,10 @@ fn db_to_amp(db: f32) -> f32 {
     // Clamp to keep things sane and avoid extreme amplification.
     let db = db.clamp(-60.0, 24.0);
     10.0_f32.powf(db / 20.0)
+}
+
+fn force_stop_warning(path: &str) -> String {
+    format!(
+        "The partial WAV may need repair, and qaptar should be restarted to release any stuck audio resources: {path}"
+    )
 }

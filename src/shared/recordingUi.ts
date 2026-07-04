@@ -6,7 +6,12 @@ export function isStartDisabled(args: {
     recordingState: RecordingState | null;
 }) {
     const { isWindows, captureMode, recordingState } = args;
-    if (recordingState?.type === 'Recording' || recordingState?.type === 'Starting') return true;
+    if (
+        recordingState?.type === 'Recording' ||
+        recordingState?.type === 'Starting' ||
+        recordingState?.type === 'Stopping'
+    )
+        return true;
 
     if (!isWindows) return false;
     if (captureMode.type !== 'App') return false;

@@ -7,6 +7,7 @@ use super::types::{LogEntry, RecordingState};
 #[derive(Debug)]
 pub(super) struct RecordingJob {
     pub(super) id: u64,
+    pub(super) path: String,
     pub(super) stop: Arc<AtomicBool>,
     pub(super) stop_requested_by_user: Arc<AtomicBool>,
     pub(super) joiner: Option<JoinHandle<()>>,

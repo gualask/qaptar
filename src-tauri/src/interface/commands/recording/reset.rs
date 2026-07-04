@@ -9,6 +9,7 @@ pub fn recording_reset(
     service: tauri::State<'_, RecordingService>,
 ) -> std::result::Result<(), String> {
     let entry = service.reset().map_err(|e| e.to_string())?;
+    crate::shared::diagnostic::debug_log::stop_session();
     emit_log_entry(
         &app,
         crate::interface::ui::events::emit_log_entry,

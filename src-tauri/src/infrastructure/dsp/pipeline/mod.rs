@@ -22,15 +22,17 @@ pub struct AudioPipeline {
 
 impl AudioPipeline {
     pub fn create(path: &Path, in_spec: AudioSpec, out_spec: AudioSpec) -> Result<Self, String> {
-        let writer =
-            WavWriter::create(path, out_spec).map_err(|e| format!("wav create failed: {e:?}"))?;
-
         let dither = match out_spec.sample_format {
             SampleFormat::Pcm16 => Some(TpdfDither::new(seed_from_time())),
             SampleFormat::Float32 => None,
         };
 
+        // Create the resampler before the writer so a resampler failure doesn't
+        // leave an empty WAV file on disk.
         let resampler = resample::create_resampler(in_spec, out_spec)?;
+
+        let writer =
+            WavWriter::create(path, out_spec).map_err(|e| format!("wav create failed: {e:?}"))?;
 
         Ok(Self {
             in_spec,

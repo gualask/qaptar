@@ -14,7 +14,7 @@ pub struct ResolvedCaptureTarget {
     pub resolved_app_pid: Option<u32>,
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 pub fn resolve_target_for_recording(
     mode: CaptureMode,
     _render_device_id: Option<&str>,
@@ -24,6 +24,27 @@ pub fn resolve_target_for_recording(
 ) -> AppResult<Option<ResolvedCaptureTarget>> {
     let _ = mode;
     Err(AppError::unsupported_platform("recording"))
+}
+
+#[cfg(target_os = "macos")]
+pub fn resolve_target_for_recording(
+    mode: CaptureMode,
+    _render_device_id: Option<&str>,
+    _wait_for_audio: bool,
+    stop: &AtomicBool,
+    _per_app_deps: &crate::features::recording::usecases::windows_per_app::Deps<'_>,
+) -> AppResult<Option<ResolvedCaptureTarget>> {
+    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(None);
+    }
+
+    match mode {
+        CaptureMode::SystemMix => Ok(Some(ResolvedCaptureTarget {
+            mode: CaptureMode::SystemMix,
+            resolved_app_pid: None,
+        })),
+        CaptureMode::App { .. } => Err(AppError::unsupported_platform("macOS per-app recording")),
+    }
 }
 
 #[cfg(windows)]

@@ -82,6 +82,7 @@ impl RecordingService {
         };
         inner.job = Some(RecordingJob {
             id: job_id,
+            path: path_string.clone(),
             stop: stop.clone(),
             stop_requested_by_user: stop_requested_by_user.clone(),
             joiner: None,
@@ -150,6 +151,9 @@ impl RecordingService {
                     return Ok(());
                 };
                 if job.id != job_id {
+                    return Ok(());
+                }
+                if job.stop.load(std::sync::atomic::Ordering::SeqCst) {
                     return Ok(());
                 }
                 inner.state = RecordingState::Recording {

@@ -22,6 +22,7 @@ fn tray_state(state: &RecordingState) -> TrayState {
         RecordingState::Idle => TrayState::Idle,
         RecordingState::Starting { .. } => TrayState::Recording,
         RecordingState::Recording { .. } => TrayState::Recording,
+        RecordingState::Stopping { .. } => TrayState::Recording,
         RecordingState::Error { .. } => TrayState::Error,
     }
 }
@@ -93,7 +94,9 @@ fn app_is_busy<R: Runtime>(app: &AppHandle<R>) -> bool {
     let recording_state = app.state::<RecordingService>().state();
     let recording_busy = matches!(
         recording_state,
-        RecordingState::Starting { .. } | RecordingState::Recording { .. }
+        RecordingState::Starting { .. }
+            | RecordingState::Recording { .. }
+            | RecordingState::Stopping { .. }
     );
 
     let transcription_state = app.state::<TranscriptionService>().state();

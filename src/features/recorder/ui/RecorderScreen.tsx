@@ -48,6 +48,7 @@ export type RecorderScreenActions = {
     onToggleDebugLog: (enabled: boolean) => void;
     onStart: () => void;
     onStop: () => void;
+    onForceStop: () => void;
     onRepairWav: () => void;
     onResetRecording: () => void;
 };

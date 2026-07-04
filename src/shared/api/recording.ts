@@ -59,3 +59,7 @@ export function recordingStart(args: {
 export function recordingStop() {
     return bridge.invoke('recording_stop');
 }
+
+export function recordingForceStop() {
+    return bridge.invoke('recording_force_stop');
+}

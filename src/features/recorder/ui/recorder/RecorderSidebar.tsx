@@ -29,7 +29,8 @@ export function RecorderSidebar(props: {
                 renderDeviceId={props.settings.renderDeviceId}
                 disabled={
                     props.data.recordingState?.type === 'Recording' ||
-                    props.data.recordingState?.type === 'Starting'
+                    props.data.recordingState?.type === 'Starting' ||
+                    props.data.recordingState?.type === 'Stopping'
                 }
                 onChangeRenderDeviceId={props.actions.onChangeRenderDeviceId}
             />
@@ -38,6 +39,7 @@ export function RecorderSidebar(props: {
                 onChangeProfile={props.actions.onChangeProfile}
             />
             <MicRow
+                isWindows={props.settings.isWindows}
                 micMode={props.settings.micMode}
                 onChangeMicMode={props.actions.onChangeMicMode}
             />

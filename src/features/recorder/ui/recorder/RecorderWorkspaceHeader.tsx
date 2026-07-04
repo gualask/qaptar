@@ -1,4 +1,4 @@
-import { IconPlayerPlay, IconPlayerStop } from '@tabler/icons-react';
+import { IconAlertTriangle, IconPlayerPlay, IconPlayerStop } from '@tabler/icons-react';
 import { useRecorderWorkspaceHeaderModel } from '@/features/recorder/model/useRecorderWorkspaceHeaderModel';
 import type {
     RecorderScreenActions,
@@ -37,6 +37,7 @@ export function RecorderWorkspaceHeader(props: {
                             size="lg"
                             onClick={model.onPrimaryClick}
                             disabled={model.startDisabled}
+                            loading={model.isStopping}
                         >
                             {model.isBusy ? (
                                 <IconPlayerStop className="h-4 w-4" />
@@ -45,6 +46,17 @@ export function RecorderWorkspaceHeader(props: {
                             )}
                             {model.primaryLabel}
                         </Button>
+                        {model.isStopping ? (
+                            <Button
+                                type="button"
+                                variant="danger"
+                                size="lg"
+                                onClick={model.onForceStop}
+                            >
+                                <IconAlertTriangle className="h-4 w-4" />
+                                Force stop
+                            </Button>
+                        ) : null}
                     </div>
                 </div>
             </div>
