@@ -36,8 +36,7 @@ pub struct ParakeetTdtDefaults {
     #[serde(default)]
     pub encoder_backend: crate::features::transcription::domain::ParakeetEncoderBackend,
     #[serde(default)]
-    pub precision_override:
-        crate::features::transcription::domain::ParakeetPrecisionOverride,
+    pub precision_override: crate::features::transcription::domain::ParakeetPrecisionOverride,
 }
 
 impl Default for ParakeetTdtDefaults {

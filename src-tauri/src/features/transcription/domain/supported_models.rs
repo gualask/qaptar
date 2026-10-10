@@ -13,16 +13,15 @@ pub struct SupportedTranscriptionModelDef {
     pub kind: TranscriptionModelKind,
 }
 
-pub const SUPPORTED_TRANSCRIPTION_MODELS: [SupportedTranscriptionModelDef; 1] = [
-    SupportedTranscriptionModelDef {
+pub const SUPPORTED_TRANSCRIPTION_MODELS: [SupportedTranscriptionModelDef; 1] =
+    [SupportedTranscriptionModelDef {
         id: "parakeet-tdt",
         label: "Parakeet TDT",
         sublabel: "Multilingual (incl. Italian), no language hint needed",
         repo_id: "istupakov/parakeet-tdt-0.6b-v3-onnx",
         revision: None,
         kind: TranscriptionModelKind::ParakeetTdt,
-    },
-];
+    }];
 
 pub fn supported_transcription_models() -> &'static [SupportedTranscriptionModelDef] {
     &SUPPORTED_TRANSCRIPTION_MODELS
@@ -33,10 +32,7 @@ pub fn lookup_supported_transcription_model(
     revision: Option<&str>,
 ) -> Option<SupportedTranscriptionModelDef> {
     let normalized_repo_id = repo_id.trim();
-    let normalized_revision =
-        revision
-            .map(str::trim)
-            .and_then(|s| if s.is_empty() { None } else { Some(s) });
+    let normalized_revision = revision.map(str::trim).filter(|&s| !s.is_empty());
 
     SUPPORTED_TRANSCRIPTION_MODELS
         .iter()
@@ -46,11 +42,7 @@ pub fn lookup_supported_transcription_model(
                 return false;
             }
 
-            let model_revision =
-                model
-                    .revision
-                    .map(str::trim)
-                    .and_then(|s| if s.is_empty() { None } else { Some(s) });
+            let model_revision = model.revision.map(str::trim).filter(|&s| !s.is_empty());
 
             model_revision == normalized_revision
         })
@@ -76,4 +68,3 @@ pub fn is_supported_transcription_repo_id(repo_id: &str) -> bool {
 pub fn is_supported_transcription_model(repo_id: &str, revision: Option<&str>) -> bool {
     lookup_supported_transcription_model(repo_id, revision).is_some()
 }
-

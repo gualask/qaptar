@@ -169,8 +169,7 @@ pub fn record_system_mix_to_wav(
                 )?;
             }
 
-            let render_gain =
-                f32::from_bits(controls.render_gain_amp_bits.load(Ordering::Relaxed));
+            let render_gain = f32::from_bits(controls.render_gain_amp_bits.load(Ordering::Relaxed));
             let mic_gain = f32::from_bits(controls.mic_gain_amp_bits.load(Ordering::Relaxed));
             mixed.clear();
             mixed.resize(render_block.len(), 0.0);
@@ -389,7 +388,7 @@ where
 
     device
         .build_input_stream(
-            config.clone(),
+            *config,
             move |data: &[T], _| {
                 send_capture_block(&audio_tx, data.iter().map(|&v| f32::from_sample(v)));
             },

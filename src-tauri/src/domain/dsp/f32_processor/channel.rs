@@ -19,7 +19,7 @@ pub(super) fn channel_convert_interleaved(
         if !input.len().is_multiple_of(2) {
             return Err("invalid stereo buffer".to_string());
         }
-        for frame in input.chunks_exact(2) {
+        for frame in input.as_chunks::<2>().0 {
             out.push((frame[0] + frame[1]) * 0.5);
         }
         return Ok(());

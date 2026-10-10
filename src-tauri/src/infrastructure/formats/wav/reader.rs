@@ -208,7 +208,7 @@ fn decode_samples_f32_interleaved(raw: &[u8], spec: AudioSpec) -> Result<Vec<f32
             if bytes_per_sample != 2 {
                 return Err(WavError::InvalidWav("invalid pcm16 sample size"));
             }
-            for chunk in raw.chunks_exact(2) {
+            for chunk in raw.as_chunks::<2>().0 {
                 let v = i16::from_le_bytes([chunk[0], chunk[1]]);
                 out.push((v as f32) / 32768.0);
             }
@@ -217,7 +217,7 @@ fn decode_samples_f32_interleaved(raw: &[u8], spec: AudioSpec) -> Result<Vec<f32
             if bytes_per_sample != 4 {
                 return Err(WavError::InvalidWav("invalid f32 sample size"));
             }
-            for chunk in raw.chunks_exact(4) {
+            for chunk in raw.as_chunks::<4>().0 {
                 let v = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
                 out.push(if v.is_finite() {
                     v.clamp(-1.0, 1.0)

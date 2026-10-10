@@ -20,7 +20,9 @@ fn probe_startup_formats(mic_mode: MicMode, render_device_id: Option<&str>) -> V
     let mut lines = Vec::new();
 
     if render_device_id.is_some() {
-        lines.push("render_device: custom device ignored on macOS (default output is tapped)".to_string());
+        lines.push(
+            "render_device: custom device ignored on macOS (default output is tapped)".to_string(),
+        );
     }
 
     let host = cpal::default_host();

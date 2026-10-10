@@ -127,10 +127,7 @@ impl RecordingService {
         })
     }
 
-    pub fn force_stop_if_still_stopping(
-        &self,
-        job_id: u64,
-    ) -> AppResult<Option<ForceStopOutcome>> {
+    pub fn force_stop_if_still_stopping(&self, job_id: u64) -> AppResult<Option<ForceStopOutcome>> {
         let mut inner = self.inner.lock().unwrap();
         let should_force = matches!(
             (&inner.job, &inner.state),

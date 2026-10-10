@@ -116,7 +116,7 @@ impl CoreAudioLoopbackStream {
     }
 
     pub fn stream_config(&self) -> cpal::StreamConfig {
-        self.stream_config.clone()
+        self.stream_config
     }
 }
 
