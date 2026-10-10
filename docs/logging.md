@@ -16,7 +16,7 @@ Questo documento descrive come qaptar gestisce i messaggi verso la GUI e come (o
 - Dove appare: “console” della GUI.
 - Dove vive nel codice:
   - append + emit verso la UI: `src-tauri/src/interface/commands/ui_log.rs`
-  - storage in memoria: `src-tauri/src/application/services/recording_service` (lista `LogEntry`)
+  - storage in memoria: `RecordingService` / `TranscriptionService` (`src-tauri/src/features/*/service/`, lista `LogEntry`)
 - Nota: questi messaggi sono volutamente pochi e ad alto livello.
 
 ### 2) DebugLog su file (opt-in)

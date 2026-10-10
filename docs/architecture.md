@@ -26,13 +26,14 @@ Contiene le feature (vertical slices). Ogni feature espone principalmente il pro
   - `dto/`: tipi scambiati con UI/infra (es. `ProcessInfo`, `RenderDeviceInfo`)
 
 - `src-tauri/src/features/transcription/`
-  - `domain/`: `Transcript`, `Segment`, `TranscriptionConfig`, `ModelRef`, stati/progress
-  - `application/`: `TranscriptionService` (WAV → segmenti → output + progress)
+  - `domain/`: `Transcript`, `TranscriptionOptions`, `ModelRef`, run state, modelli supportati, policy di scelta precisione Parakeet (`parakeet_choice`)
+  - `service/`: `TranscriptionService` (start/resume/redo, job runner a chunk, progress/log)
+  - `usecases/`: run state su disco (piano chunk, salvataggio atomico, txt finale), decode WAV → mono 16 kHz
   - `ports/`: punti di sostituibilità
-    - `TranscriptionEngine` (CPU baseline oggi, DirectML domani)
-    - `ModelStore` (download/cache/verifica)
-    - (opzionale) `AudioSource` se in futuro supporti streaming PCM oltre al WAV
-  - `infrastructure/` (solo se utile): adapter cross-platform *che appartengono solo alla feature*
+    - `TranscriptionEnginePort` (ORT Parakeet TDT)
+    - `ModelResolverPort` (download/cache modelli)
+    - `HardwareProbePort` (capabilities host per la scelta precisione)
+    - `WavSourcePort` (lettura WAV → f32 interleaved)
 
 Regola: una feature non importa i dettagli interni di un’altra feature. L’unico punto “che vede tutto” è il wiring.
 
@@ -40,9 +41,10 @@ Regola: una feature non importa i dettagli interni di un’altra feature. L’un
 Adapter e dettagli di piattaforma/IO, organizzati per OS/tecnologia quando serve riuso o raggruppamento.
 
 - `src-tauri/src/infrastructure/windows/recording/wasapi/`: WASAPI capture + plumbing (convenzione esistente)
-- `src-tauri/src/infrastructure/windows/transcription/directml/`: engine DirectML (Windows-only, best-effort)
-- `src-tauri/src/infrastructure/transcription/model_store_fs/`: cache modelli su filesystem (app data dir), checksum, versioni
-- `src-tauri/src/infrastructure/formats/`: writer/reader (WAV già esistente; eventuali SRT/VTT/JSON se condivisi)
+- `src-tauri/src/infrastructure/macos/recording/`: capture system mix via CoreAudio process tap
+- `src-tauri/src/infrastructure/transcription/`: engine ORT Parakeet TDT (EP DirectML best-effort su Windows, fallback CPU) e `HfHubModelResolver` (cache Hugging Face)
+- `src-tauri/src/infrastructure/system/`: rilevamento hardware (`HostHardwareProbe`)
+- `src-tauri/src/infrastructure/formats/`: writer/reader WAV + adapter dei port WAV (`FormatsWavToolsPort`, `FormatsWavSourcePort`)
 
 Regola: `infrastructure` implementa i `ports` delle feature; non contiene logica di prodotto/UI.
 
@@ -63,7 +65,7 @@ Regola: niente logica di dominio qui; solo parsing, chiamate ai servizi, emissio
 
 ## Regole di dipendenza (in pratica)
 
-- `features/*` può dipendere da `domain` e `shared`.
+- `features/*` può dipendere da `domain` e `shared`; **mai** da `infrastructure` o `interface`.
 - `features/*/service` e `features/*/usecases` possono dipendere da `features/*/ports`.
 - `infrastructure/**` dipende da `ports` e può dipendere da `shared`; non deve dipendere da `interface`.
 - `interface/**` dipende da `features/**` e da `shared`; evita di dipendere direttamente da `infrastructure/**` (tranne nel wiring).
@@ -87,34 +89,33 @@ Nota implementativa (stato attuale):
 - Il path `render_only` (`mic_mode=off`) è event-driven.
 - Dettagli: [recording_event_sync.md](./recording_event_sync.md)
 
-### Transcription (nuova, “app separata”)
+### Transcription
 
 1. L’utente seleziona un file WAV (file picker UI).
-2. UI chiama un comando Tauri “start transcription” passando `path` + `TranscriptionConfig`.
-3. `TranscriptionService`:
-   - valida input (formato, durata, sample rate) e prepara eventuale pre-processing (es. mono/resample)
-   - risolve modello tramite `ModelStore` (download/cache/verifica)
-   - invoca `TranscriptionEngine` (CPU baseline; se disponibile, DirectML best-effort)
-   - produce `Transcript` e scrive output (JSON + eventuale SRT/VTT)
-   - emette progress/segmenti verso UI via eventi
+2. UI chiama `transcription_start` (oppure `transcription_resume` / `transcription_redo_chunk` su un run esistente).
+3. `TranscriptionService` (job runner):
+   - decodifica il WAV via `WavSourcePort` e lo porta a mono 16 kHz
+   - pianifica i chunk (lunghezza + overlap) e salva il run state JSON in modo atomico
+   - sceglie la precisione Parakeet (`resolve_parakeet_choice`, con capabilities da `HardwareProbePort`)
+   - risolve il modello tramite `ModelResolverPort` (download/cache con progress)
+   - invoca `TranscriptionEnginePort` chunk per chunk, aggiornando run state e progress
+   - a run completo genera il `.txt` finale
+   - emette stato/log/chunk verso UI via eventi
 
-Non c’è “job queue”: la trascrizione è un’azione esplicita su un WAV scelto dall’utente. Se serve concorrenza, il wiring decide policy (es. una trascrizione attiva alla volta).
+Non c’è “job queue”: una trascrizione attiva alla volta; i run interrotti si riprendono da run state.
 
 ## Modelli: download, cache, fallback
 
-- I modelli non vivono in repo: vengono scaricati in una directory sotto app data (via `ModelStore`).
-- `ModelStore` gestisce: path, versioni, checksum, pulizia (se necessaria).
-- Scelta engine:
-  - default: CPU (robusto su notebook Intel con iGPU)
-  - best-effort: DirectML (solo se disponibile e stabile) mantenendo la stessa interfaccia `TranscriptionEngine`
+- I modelli non vivono in repo: vengono scaricati dalla cache Hugging Face (`HfHubModelResolver`, configurabile via env `hf-hub`).
+- Scelta execution provider: DirectML best-effort su Windows con fallback CPU; CPU altrove.
 
 ## Stato attuale
 
-`src-tauri/src/application/` non è più usata: la logica “di prodotto” per il recording vive in `src-tauri/src/features/recording/`, mentre il cross-cutting (settings/error/paths/diagnostica) vive in `src-tauri/src/shared/`.
+La logica “di prodotto” vive in `src-tauri/src/features/`, il cross-cutting (settings/error/paths/diagnostica) in `src-tauri/src/shared/`, i tipi puri condivisi (audio, capture, hardware, DSP) in `src-tauri/src/domain/`.
 
-La parte Windows-only resta sotto `src-tauri/src/infrastructure/windows/**` (convenzione “A”), e in particolare `src-tauri/src/infrastructure/windows/recording/wasapi/` resta la home del WASAPI code.
+La parte platform-specific resta sotto `src-tauri/src/infrastructure/<os>/**`: `windows/recording/wasapi/` è la home del WASAPI code, `macos/recording/` quella del CoreAudio tap.
 
 ## Riferimenti
 
-- Specifica prodotto: [project.md](../project.md)
+- Specifica prodotto: [PRODUCT.md](../PRODUCT.md)
 - Logging/diagnostica: [logging.md](./logging.md)

@@ -2,16 +2,16 @@
 
 Obiettivi:
 - mantenere il *golden path* (audio / DSP) pulito e senza overhead inutile;
-- avere errori **tipizzati e stabili** nel dominio/application (contratto interno);
+- avere errori **tipizzati e stabili** in domain/features (contratto interno);
 - consentire **diagnostica ricca** in infrastructure senza inquinare il layering.
 
 ## Regole (non negoziabili)
 
-### 1) Contratto unico in application: `AppError` + `AppResult`
-- In `src-tauri/src/application/**` e nelle `ports` si usano **solo**:
+### 1) Contratto unico in features: `AppError` + `AppResult`
+- In `src-tauri/src/features/**` (service, usecases, ports) si usano **solo**:
   - `AppResult<T> = Result<T, AppError>`
   - `AppError` (enum tipizzato)
-- Vietato esporre `anyhow::Result` o `anyhow::Error` nelle signature pubbliche di application/ports.
+- Vietato esporre `anyhow::Result` o `anyhow::Error` nelle signature pubbliche di features/ports.
 
 ### 2) Diagnostica in infrastructure (`anyhow`)
 - In `src-tauri/src/infrastructure/**` usare `anyhow` **solo internamente** per contesto/propagazione (`Context`), e poi mappare a `AppError` nelle implementazioni dei ports.
@@ -33,7 +33,7 @@ Obiettivi:
 ### Infrastructure: aggiungere contesto e poi mappare (esempio con `anyhow`)
 ```rust
 use anyhow::{Context, Result as AnyResult};
-use crate::application::error::{AppError, AppResult};
+use crate::shared::error::{AppError, AppResult};
 
 fn open_device_impl(id: &str) -> AnyResult<()> {
   do_open(id).with_context(|| format!("open device {id}"))?;
@@ -51,6 +51,6 @@ service.do_thing().map_err(|e| e.to_string())
 ```
 
 ## Guardrail pratici (convenzioni PR)
-- `src-tauri/src/application/**` non deve contenere `anyhow::`.
+- `src-tauri/src/features/**` e `src-tauri/src/domain/**` non devono contenere `anyhow::`.
 - Le `ports` non devono ritornare `Result<_, String>`.
-- Le stringhe “ad hoc” non devono attraversare application/ports: se esistono in codice legacy di infrastructure, vanno mappate a `AppError` prima della boundary.
+- Le stringhe “ad hoc” non devono attraversare features/ports: se esistono in codice legacy di infrastructure, vanno mappate a `AppError` prima della boundary.

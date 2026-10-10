@@ -35,7 +35,7 @@ Questo documento descrive il comportamento attuale della pipeline di registrazio
 
 Riferimenti codice:
 - `src-tauri/src/infrastructure/windows/recording/wasapi/recording/with_mic.rs`
-- `src-tauri/src/infrastructure/windows/recording/wasapi/recording/with_mic/sync_controller.rs`
+- `src-tauri/src/infrastructure/windows/recording/wasapi/recording/with_mic/sync_controller/`
 - `src-tauri/src/domain/dsp/mixer.rs`
 
 ## Pipeline (render_only)
