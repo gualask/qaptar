@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 
+mod parakeet_choice;
 mod run_state;
 mod supported_models;
 
+pub use parakeet_choice::{resolve_parakeet_choice, ParakeetChoiceReason, ResolvedParakeetChoice};
 pub use run_state::{
     ChunkRunState, ChunkStatus, TranscriptionChunkResult, TranscriptionRunChunking,
     TranscriptionRunState, TranscriptionRunWavRef,

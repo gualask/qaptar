@@ -7,15 +7,17 @@ use crate::domain::dsp::interleaved_adapter::{
 };
 use crate::domain::dsp::resampler::create_optional_f32_resampler;
 use crate::domain::{AudioSpec, SampleFormat};
+use crate::features::transcription::ports::{DecodedWav, WavSourcePort};
 use crate::shared::error::{AppError, AppResult};
 
-pub fn load_wav_as_mono_16khz_f32(path: &Path) -> AppResult<Vec<f32>> {
-    let mut reader = crate::infrastructure::formats::wav::WavReader::open(path)
-        .map_err(|e| AppError::infrastructure("wav open", e.to_string()))?;
-    let spec = reader.spec();
-    let interleaved = reader
-        .read_all_f32_interleaved()
-        .map_err(|e| AppError::infrastructure("wav read", e.to_string()))?;
+pub fn load_wav_as_mono_16khz_f32(
+    wav_source: &dyn WavSourcePort,
+    path: &Path,
+) -> AppResult<Vec<f32>> {
+    let DecodedWav {
+        spec,
+        interleaved_f32: interleaved,
+    } = wav_source.read_f32_interleaved(path)?;
 
     let frames = interleaved.len() / (spec.channels as usize).max(1);
     let mono = downmix_to_mono(&interleaved, spec.channels as usize, frames);

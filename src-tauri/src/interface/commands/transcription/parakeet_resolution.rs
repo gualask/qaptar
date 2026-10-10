@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-use crate::features::transcription::domain::{ParakeetEncoderBackend, ParakeetPrecisionOverride};
-use crate::infrastructure::system::hardware_detect::{detect, HardwareCapabilities};
-use crate::infrastructure::transcription::parakeet_tdt::{
-    resolve_parakeet_choice, ParakeetChoiceReason,
+use crate::domain::HardwareCapabilities;
+use crate::features::transcription::domain::{
+    resolve_parakeet_choice, ParakeetChoiceReason, ParakeetEncoderBackend,
+    ParakeetPrecisionOverride, ParakeetResolvedPrecision,
 };
+use crate::features::transcription::TranscriptionService;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ParakeetResolutionArgs {
@@ -28,17 +29,14 @@ pub enum ResolvedPrecisionDto {
 
 #[tauri::command]
 pub fn transcription_resolve_parakeet_choice(
+    service: tauri::State<'_, TranscriptionService>,
     args: ParakeetResolutionArgs,
 ) -> std::result::Result<ParakeetResolutionResponse, String> {
-    let caps = detect();
+    let caps = service.ports().hardware.capabilities();
     let choice = resolve_parakeet_choice(args.encoder_backend, args.precision_override, &caps);
     let precision = match choice.precision {
-        crate::features::transcription::domain::ParakeetResolvedPrecision::Quality => {
-            ResolvedPrecisionDto::Quality
-        }
-        crate::features::transcription::domain::ParakeetResolvedPrecision::Balanced => {
-            ResolvedPrecisionDto::Balanced
-        }
+        ParakeetResolvedPrecision::Quality => ResolvedPrecisionDto::Quality,
+        ParakeetResolvedPrecision::Balanced => ResolvedPrecisionDto::Balanced,
     };
     Ok(ParakeetResolutionResponse {
         precision,

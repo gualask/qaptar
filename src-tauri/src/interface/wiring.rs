@@ -68,6 +68,8 @@ pub fn build_app_services() -> (
     let transcription_service = TranscriptionService::new(TranscriptionPorts {
         engine,
         model_resolver,
+        hardware: Arc::new(crate::infrastructure::system::ports::HostHardwareProbe),
+        wav_source: Arc::new(crate::infrastructure::formats::ports::FormatsWavSourcePort),
     });
 
     (
@@ -143,6 +145,8 @@ pub fn build_app_services() -> (
     let transcription_service = TranscriptionService::new(TranscriptionPorts {
         engine,
         model_resolver,
+        hardware: Arc::new(crate::infrastructure::system::ports::HostHardwareProbe),
+        wav_source: Arc::new(crate::infrastructure::formats::ports::FormatsWavSourcePort),
     });
 
     (
@@ -218,6 +222,8 @@ pub fn build_app_services() -> (
     let transcription_service = TranscriptionService::new(TranscriptionPorts {
         engine,
         model_resolver,
+        hardware: Arc::new(crate::infrastructure::system::ports::HostHardwareProbe),
+        wav_source: Arc::new(crate::infrastructure::formats::ports::FormatsWavSourcePort),
     });
 
     (

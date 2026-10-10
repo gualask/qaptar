@@ -12,7 +12,7 @@ use crate::shared::error::{AppError, AppResult};
 
 use super::job_runner::{
     finalize_job, run_worker, wav_path_for_run_state, FinalizeJobCtx, RunWorkerMode,
-    WorkerCallbacks, WorkerPorts,
+    WorkerCallbacks,
 };
 use super::TranscriptionService;
 
@@ -64,7 +64,7 @@ impl TranscriptionService {
             on_log,
             on_chunk,
         };
-        let ports = self.worker_ports();
+        let ports = self.ports.clone();
         let stop_for_worker = Arc::clone(&stop);
         let stop_honored_for_worker = Arc::clone(&stop_honored);
         let worker = thread::spawn(move || {
@@ -124,7 +124,7 @@ impl TranscriptionService {
             on_log,
             on_chunk,
         };
-        let ports = self.worker_ports();
+        let ports = self.ports.clone();
         let stop_for_worker = Arc::clone(&stop);
         let stop_honored_for_worker = Arc::clone(&stop_honored);
         let worker = thread::spawn(move || {
@@ -184,7 +184,7 @@ impl TranscriptionService {
             on_log,
             on_chunk,
         };
-        let ports = self.worker_ports();
+        let ports = self.ports.clone();
         let stop_for_worker = Arc::clone(&stop);
         let stop_honored_for_worker = Arc::clone(&stop_honored);
         let worker = thread::spawn(move || {
@@ -210,13 +210,6 @@ impl TranscriptionService {
         );
         self.attach_joiner(joiner);
         Ok(())
-    }
-
-    fn worker_ports(&self) -> WorkerPorts {
-        WorkerPorts {
-            model_resolver: Arc::clone(&self.ports.model_resolver),
-            engine: Arc::clone(&self.ports.engine),
-        }
     }
 
     fn init_running_job(

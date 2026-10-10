@@ -2,13 +2,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::features::transcription::domain::resolve_parakeet_choice;
 use crate::features::transcription::domain::{
     ChunkStatus, Transcript, TranscriptionOptions, TranscriptionOptionsPatch,
     TranscriptionRunChunking, TranscriptionRunState, TranscriptionRunWavRef,
 };
-use crate::features::transcription::ports::{
-    ModelResolverPort, TranscriptionEnginePort, TranscriptionEngineRequest,
-};
+use crate::features::transcription::ports::{TranscriptionEngineRequest, TranscriptionPorts};
 use crate::features::transcription::types::{
     OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionFinished, OnTranscriptionLog,
     OnTranscriptionProgress, OnTranscriptionStarted, TranscriptionState,
@@ -33,11 +32,6 @@ pub(super) struct WorkerCallbacks {
     pub on_chunk: Option<OnTranscriptionChunk>,
 }
 
-pub(super) struct WorkerPorts {
-    pub model_resolver: Arc<dyn ModelResolverPort>,
-    pub engine: Arc<dyn TranscriptionEnginePort>,
-}
-
 struct RunStartNewArgs<'a> {
     wav_path: PathBuf,
     run_state_path: PathBuf,
@@ -45,7 +39,7 @@ struct RunStartNewArgs<'a> {
     chunk_len_s: f32,
     overlap_s: f32,
     callbacks: WorkerCallbacks,
-    ports: WorkerPorts,
+    ports: TranscriptionPorts,
     stop: &'a Arc<AtomicBool>,
     stop_honored: &'a Arc<AtomicBool>,
 }
@@ -85,8 +79,7 @@ struct ProcessPendingChunksArgs<'a> {
     base_options: &'a TranscriptionOptions,
     resume_overrides: TranscriptionOptionsPatch,
     start_from_chunk: Option<u32>,
-    model_resolver: &'a Arc<dyn ModelResolverPort>,
-    engine: &'a Arc<dyn TranscriptionEnginePort>,
+    ports: &'a TranscriptionPorts,
     on_model_download: Option<&'a OnModelDownloadProgress>,
     on_progress: Option<&'a OnTranscriptionProgress>,
     on_log: Option<&'a OnTranscriptionLog>,
@@ -98,7 +91,7 @@ struct ProcessPendingChunksArgs<'a> {
 pub(super) fn run_worker(
     mode: RunWorkerMode,
     callbacks: WorkerCallbacks,
-    ports: WorkerPorts,
+    ports: TranscriptionPorts,
     stop: &Arc<AtomicBool>,
     stop_honored: &Arc<AtomicBool>,
 ) -> AppResult<Transcript> {
@@ -234,7 +227,10 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
             Some(wav_path.display().to_string()),
         );
     }
-    let audio = crate::features::transcription::usecases::load_wav_as_mono_16khz_f32(&wav_path)?;
+    let audio = crate::features::transcription::usecases::load_wav_as_mono_16khz_f32(
+        ports.wav_source.as_ref(),
+        &wav_path,
+    )?;
     if let Some(cb) = callbacks.on_log.as_ref() {
         cb(
             LogLevel::Info,
@@ -299,8 +295,7 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         base_options: &base_options,
         resume_overrides: TranscriptionOptionsPatch::default(),
         start_from_chunk: None,
-        model_resolver: &ports.model_resolver,
-        engine: &ports.engine,
+        ports: &ports,
         on_model_download: callbacks.on_model_download.as_ref(),
         on_progress: callbacks.on_progress.as_ref(),
         on_log: callbacks.on_log.as_ref(),
@@ -352,7 +347,7 @@ fn run_resume(
     overrides: TranscriptionOptionsPatch,
     start_from_chunk: Option<u32>,
     callbacks: WorkerCallbacks,
-    ports: WorkerPorts,
+    ports: TranscriptionPorts,
     stop: &Arc<AtomicBool>,
     stop_honored: &Arc<AtomicBool>,
 ) -> AppResult<Transcript> {
@@ -371,7 +366,10 @@ fn run_resume(
             Some(wav_path.display().to_string()),
         );
     }
-    let audio = crate::features::transcription::usecases::load_wav_as_mono_16khz_f32(&wav_path)?;
+    let audio = crate::features::transcription::usecases::load_wav_as_mono_16khz_f32(
+        ports.wav_source.as_ref(),
+        &wav_path,
+    )?;
     let base_options = run_state.base_options.clone();
 
     process_pending_chunks(ProcessPendingChunksArgs {
@@ -381,8 +379,7 @@ fn run_resume(
         base_options: &base_options,
         resume_overrides: overrides,
         start_from_chunk,
-        model_resolver: &ports.model_resolver,
-        engine: &ports.engine,
+        ports: &ports,
         on_model_download: callbacks.on_model_download.as_ref(),
         on_progress: callbacks.on_progress.as_ref(),
         on_log: callbacks.on_log.as_ref(),
@@ -397,7 +394,7 @@ fn run_redo_one(
     chunk_index: u32,
     overrides: TranscriptionOptionsPatch,
     callbacks: WorkerCallbacks,
-    ports: WorkerPorts,
+    ports: TranscriptionPorts,
     stop: &Arc<AtomicBool>,
     stop_honored: &Arc<AtomicBool>,
 ) -> AppResult<Transcript> {
@@ -416,7 +413,10 @@ fn run_redo_one(
             Some(wav_path.display().to_string()),
         );
     }
-    let audio = crate::features::transcription::usecases::load_wav_as_mono_16khz_f32(&wav_path)?;
+    let audio = crate::features::transcription::usecases::load_wav_as_mono_16khz_f32(
+        ports.wav_source.as_ref(),
+        &wav_path,
+    )?;
     let base_options = run_state.base_options.clone();
 
     let Some(chunk) = run_state.chunks.iter_mut().find(|c| c.index == chunk_index) else {
@@ -438,8 +438,7 @@ fn run_redo_one(
         base_options: &base_options,
         resume_overrides: TranscriptionOptionsPatch::default(),
         start_from_chunk: Some(chunk_index),
-        model_resolver: &ports.model_resolver,
-        engine: &ports.engine,
+        ports: &ports,
         on_model_download: callbacks.on_model_download.as_ref(),
         on_progress: callbacks.on_progress.as_ref(),
         on_log: callbacks.on_log.as_ref(),
@@ -463,17 +462,15 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
     )?;
     ensure_model_not_overridden(&base_options, &resume_options)?;
 
-    let caps = crate::infrastructure::system::hardware_detect::detect();
-    let parakeet_choice =
-        crate::infrastructure::transcription::parakeet_tdt::resolve_parakeet_choice(
-            base_options.parakeet_tdt.encoder_backend,
-            base_options.parakeet_tdt.precision_override,
-            &caps,
-        );
+    let parakeet_choice = resolve_parakeet_choice(
+        base_options.parakeet_tdt.encoder_backend,
+        base_options.parakeet_tdt.precision_override,
+        &args.ports.hardware.capabilities(),
+    );
     let resolve_options = crate::features::transcription::ports::ResolveModelOptions {
         parakeet_precision: Some(parakeet_choice.precision),
     };
-    let resolved_model = args.model_resolver.resolve_model(
+    let resolved_model = args.ports.model_resolver.resolve_model(
         &base_options.model,
         resolve_options,
         args.on_model_download.map(|cb| {
@@ -550,7 +547,7 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
         }
 
         let should_cancel = || args.stop.load(Ordering::Relaxed);
-        let resp = args.engine.transcribe(TranscriptionEngineRequest {
+        let resp = args.ports.engine.transcribe(TranscriptionEngineRequest {
             audio_16khz_mono_f32: chunk_audio,
             model: &resolved_model,
             options: &effective_options,

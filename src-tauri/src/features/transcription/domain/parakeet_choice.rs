@@ -1,9 +1,9 @@
 use serde::Serialize;
 
+use crate::domain::{ArchKind, HardwareCapabilities, OsKind};
 use crate::features::transcription::domain::{
     ParakeetEncoderBackend, ParakeetPrecisionOverride, ParakeetResolvedPrecision,
 };
-use crate::infrastructure::system::hardware_detect::{ArchKind, HardwareCapabilities, OsKind};
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
