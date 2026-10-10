@@ -41,6 +41,7 @@ allow = [
   "transcription_list_supported_models",
   "transcription_release_resources",
   "transcription_redo_chunk",
+  "transcription_resolve_parakeet_choice",
   "transcription_resume",
   "transcription_start",
   "transcription_subscribe_logs",
