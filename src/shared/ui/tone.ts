@@ -40,10 +40,6 @@ const TABLE: Record<Tone, Record<ToneSlot, string>> = {
     },
 };
 
-export function toneClass(tone: Tone, slot: ToneSlot): string {
-    return TABLE[tone][slot];
-}
-
 export function toneClasses(tone: Tone, slots: ToneSlot[]): string {
     return slots.map((s) => TABLE[tone][s]).join(' ');
 }

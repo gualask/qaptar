@@ -7,10 +7,6 @@ export function setBridge(next: TauriBridge): void {
     activeBridge = next;
 }
 
-export function getBridge(): TauriBridge {
-    return activeBridge;
-}
-
 export const bridge: TauriBridge = {
     invoke: (cmd, args) => activeBridge.invoke(cmd, args),
     listen: (event, handler) => activeBridge.listen(event, handler),

@@ -1,7 +1,5 @@
-import { bridge } from '@/infra/bridge';
-
-export type HardwareOsKind = 'mac_os' | 'windows' | 'linux' | 'other';
-export type HardwareArchKind = 'aarch64' | 'x86_64' | 'other';
+type HardwareOsKind = 'mac_os' | 'windows' | 'linux' | 'other';
+type HardwareArchKind = 'aarch64' | 'x86_64' | 'other';
 
 export type HardwareCapabilities = {
     os: HardwareOsKind;
@@ -11,7 +9,3 @@ export type HardwareCapabilities = {
     has_avx512_vnni: boolean;
     apple_silicon: boolean;
 };
-
-export function systemGetHardwareCapabilities() {
-    return bridge.invoke<HardwareCapabilities>('system_get_hardware_capabilities');
-}

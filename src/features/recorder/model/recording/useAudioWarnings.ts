@@ -13,7 +13,7 @@ function isClip(sample: LevelMeterSample | null) {
     return sample.peak_dbfs >= -0.01;
 }
 
-export type MeterWarnings = {
+type MeterWarnings = {
     micLow: boolean;
 };
 

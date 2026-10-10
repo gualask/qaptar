@@ -17,13 +17,6 @@ import { useTranscriptionRunActions } from './useTranscriptionRunActions';
 import { useTranscriptionRunSelection } from './useTranscriptionRunSelection';
 import { useTranscriptionRuns } from './useTranscriptionRuns';
 
-export type {
-    ChunkUiStatus,
-    RunListItem,
-    RunStateSummary,
-    TranscriptionConfigDraft,
-} from './transcriptionTypes';
-
 export function useTranscription(
     appendUiError: (message: string) => void,
     opts: {

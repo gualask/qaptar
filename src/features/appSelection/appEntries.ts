@@ -36,11 +36,3 @@ export function basename(p: string): string {
     const parts = normalized.split('/').filter(Boolean);
     return parts.length ? parts[parts.length - 1] : p;
 }
-
-export function formatAppMain(a: AppEntry, activeSet: ReadonlySet<number>): string {
-    const activeCount = a.pids.filter((pid) => activeSet.has(pid)).length;
-    const meta = a.pids.length
-        ? ` (${a.pids.length} procs${activeCount ? `, ${activeCount} active` : ''})`
-        : '';
-    return `${a.display}${meta}`;
-}

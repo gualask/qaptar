@@ -25,7 +25,7 @@ src/
 ├── infra/bridge/
 │   ├── types.ts              # interfaccia TauriBridge
 │   ├── tauri-bridge-real.ts  # delega a @tauri-apps/* (default)
-│   └── index.ts              # export bridge + setBridge/getBridge
+│   └── index.ts              # export bridge + setBridge
 └── dev/
     ├── browser-bridge.ts     # impl browser con mock + emitter eventi
     ├── dev-mode.ts           # parsing query string ?dev=<key>

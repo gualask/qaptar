@@ -1,13 +1,9 @@
 export type AudioProfileId = 'speech' | 'standard' | 'studio';
 export type MicModeId = 'off' | 'on' | 'auto';
 
-export const AUDIO_PROFILE_IDS: readonly AudioProfileId[] = [
-    'speech',
-    'standard',
-    'studio',
-] as const;
+const AUDIO_PROFILE_IDS: readonly AudioProfileId[] = ['speech', 'standard', 'studio'] as const;
 
-export const MIC_MODE_IDS: readonly MicModeId[] = ['off', 'on', 'auto'] as const;
+const MIC_MODE_IDS: readonly MicModeId[] = ['off', 'on', 'auto'] as const;
 
 export function isAudioProfileId(value: unknown): value is AudioProfileId {
     return typeof value === 'string' && (AUDIO_PROFILE_IDS as readonly string[]).includes(value);
@@ -86,13 +82,13 @@ export type RecordingState =
     | { type: 'Stopping'; path: string; requested_at_ms: number }
     | { type: 'Error'; message: string };
 
-export type Segment = {
+type Segment = {
     t0_s: number;
     t1_s: number;
     text: string;
 };
 
-export type Transcript = {
+type Transcript = {
     text: string;
     segments: Segment[] | null;
 };

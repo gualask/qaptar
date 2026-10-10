@@ -21,14 +21,14 @@ import {
 } from './transcriptionMainViewModel';
 import { useTranscriptionRunConfirmDialog } from './useTranscriptionRunConfirmDialog';
 
-export type TranscriptionChunkSummary = {
+type TranscriptionChunkSummary = {
     index: number;
     status: ChunkUiStatus;
     text: string;
     error: string | null;
 };
 
-export type TranscriptionRunSummary = {
+type TranscriptionRunSummary = {
     totalChunks: number;
     doneChunks: number;
     errorChunks: number;

@@ -33,7 +33,6 @@ allow = [
   "transcription_cancel",
   "transcription_clear_logs",
   "transcription_clean_old_runs",
-  "transcription_compute_run_state_path",
   "transcription_delete_run",
   "transcription_get_run_chunks",
   "transcription_get_runs_dir",

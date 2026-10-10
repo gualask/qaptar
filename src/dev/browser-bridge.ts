@@ -131,7 +131,6 @@ const commandHandlers: Record<string, CommandHandler> = {
     app_quit: () => undefined,
 
     // system
-    system_get_hardware_capabilities: () => DEFAULT_HARDWARE,
 
     // settings
     settings_get: () => state.settings,
@@ -214,7 +213,6 @@ const commandHandlers: Record<string, CommandHandler> = {
         queueMicrotask(() => emit('qaptar://transcription-logs-snapshot', EMPTY_LOGS));
     },
     transcription_clear_logs: () => undefined,
-    transcription_compute_run_state_path: () => '/Users/dev/runs/run-mock.json',
     transcription_start: () => '/Users/dev/runs/run-mock.json',
     transcription_get_run_chunks: () => EMPTY_RUN_CHUNKS,
     transcription_list_runs: () => DEFAULT_RUN_LIST,

@@ -1,6 +1,5 @@
 import { bridge } from '@/infra/bridge';
 
-import type { ModelDownloadProgress } from '@/types';
 import type { HardwareCapabilities } from './system';
 
 export type TranscriptionStartArgs = {
@@ -24,7 +23,7 @@ export type TranscriptionStartArgs = {
     } | null;
 };
 
-export type ModelRefPatch = {
+type ModelRefPatch = {
     repo_id?: string;
     revision?: string | null;
 };
@@ -48,9 +47,9 @@ export type TranscriptionOptionsPatch = {
 
 export type ParakeetEncoderBackend = 'auto' | 'cpu_only';
 export type ParakeetPrecisionOverride = 'auto' | 'quality' | 'balanced';
-export type ParakeetResolvedPrecision = 'quality' | 'balanced';
+type ParakeetResolvedPrecision = 'quality' | 'balanced';
 
-export type ParakeetChoiceReason =
+type ParakeetChoiceReason =
     | 'user_override_quality'
     | 'user_override_balanced'
     | 'apple_silicon_coreml'
@@ -85,15 +84,11 @@ export function transcriptionClearLogs() {
     return bridge.invoke<void>('transcription_clear_logs');
 }
 
-export function transcriptionComputeRunStatePath(args: TranscriptionStartArgs) {
-    return bridge.invoke<string>('transcription_compute_run_state_path', { args });
-}
-
 export function transcriptionStart(args: TranscriptionStartArgs) {
     return bridge.invoke<string>('transcription_start', { args });
 }
 
-export type TranscriptionRunChunkItem = {
+type TranscriptionRunChunkItem = {
     chunk_index: number;
     status: 'pending' | 'done' | 'error';
     text: string;
@@ -198,5 +193,3 @@ export const TRANSCRIPTION_EVENTS = {
     logsSnapshot: 'qaptar://transcription-logs-snapshot',
     chunk: 'qaptar://transcription-chunk',
 } as const;
-
-export type { ModelDownloadProgress };
