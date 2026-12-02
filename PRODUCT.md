@@ -6,11 +6,11 @@ product
 
 ## Users
 
-Power-user tecnici (dev, ricercatori, giornalisti) che registrano audio di sistema e riunioni per trascrizione/archiviazione. Sono comodi con desktop app dense, si aspettano controllo sui dettagli (profili audio, target di cattura per-app vs system-mix, mic mode), tollerano gergo tecnico ma rifiutano UI rumorose o ambigue. Lavorano spesso in parallelo a un IDE, un browser e una call: qaptar deve restare leggibile a colpo d'occhio anche quando non è in primo piano.
+Power-user tecnici (dev, ricercatori, giornalisti) che registrano audio di sistema e riunioni per trascrizione/archiviazione. Sono comodi con desktop app dense, si aspettano controllo sui dettagli (profili audio, mic mode), tollerano gergo tecnico ma rifiutano UI rumorose o ambigue. Lavorano spesso in parallelo a un IDE, un browser e una call: qaptar deve restare leggibile a colpo d'occhio anche quando non è in primo piano.
 
 ## Product Purpose
 
-App desktop Tauri/Rust per catturare l'audio in uscita dal sistema (system-mix o per-app su Windows) opzionalmente con microfono, salvando WAV ad alta qualità destinati a pipeline di trascrizione. Successo = l'utente avvia/ferma una registrazione senza pensare, sa sempre cosa sta registrando, e i file finiscono dove se li aspetta con la qualità giusta.
+App nativa macOS in Rune e Rust per catturare l’audio in uscita dal sistema opzionalmente con microfono, salvando WAV ad alta qualità destinati a pipeline di trascrizione. Successo = l'utente avvia/ferma una registrazione senza pensare, sa sempre cosa sta registrando, e i file finiscono dove se li aspetta con la qualità giusta.
 
 ## Brand Personality
 

@@ -34,9 +34,9 @@ Questo documento descrive il comportamento attuale della pipeline di registrazio
 7. Scrittura streaming nel WAV pipeline.
 
 Riferimenti codice:
-- `src-tauri/src/infrastructure/windows/recording/wasapi/recording/with_mic.rs`
-- `src-tauri/src/infrastructure/windows/recording/wasapi/recording/with_mic/sync_controller/`
-- `src-tauri/src/domain/dsp/mixer.rs`
+- `core/src/infrastructure/windows/recording/wasapi/recording/with_mic.rs`
+- `core/src/infrastructure/windows/recording/wasapi/recording/with_mic/sync_controller/`
+- `core/src/domain/dsp/mixer.rs`
 
 ## Pipeline (render_only)
 
@@ -48,7 +48,7 @@ Anche il path `render_only` usa callback/event-driven WASAPI:
 4. drain packet render e push nel WAV pipeline.
 
 Riferimento codice:
-- `src-tauri/src/infrastructure/windows/recording/wasapi/recording/render_only.rs`
+- `core/src/infrastructure/windows/recording/wasapi/recording/render_only.rs`
 
 ## Coda mic e comportamento in assenza render
 

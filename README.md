@@ -1,34 +1,22 @@
-# qaptar
+# Qaptar
 
-`qaptar` è una app desktop (Tauri + Rust) per registrare audio in background, pensata per l’uso quotidiano e per pipeline di trascrizione/archiviazione:
+Qaptar è un’app macOS nativa in Rust e Rune. Registra l’audio di sistema con microfono opzionale e salva WAV in tre profili. Trascrive i WAV in locale con Parakeet TDT, conserva i checkpoint tra gli avvii e permette di riprendere una trascrizione, rifare un blocco ed esportare il TXT.
 
-- cattura l’audio **in uscita**:
-  - **Windows:** system-mix + per-app (best-effort per processo/istanza)
-  - **macOS:** system-mix via CoreAudio process tap (richiede il permesso *System Audio Recording*)
-  - **Linux:** non supportato (backend di sviluppo)
-- opzionalmente include il **microfono** (`off|on|auto`):
-  - `auto` (gated) è supportato su **Windows per-app**; su system-mix viene trattato come `on`
-- genera file **WAV** di alta qualità, con profili semplici:
-  - `speech` (16k/mono/pcm16) — default, ottimizzato per trascrizione
-  - `standard` (48k/stereo/pcm16)
-  - `studio` (48k/stereo/float32)
+## Avvio
 
-- trascrive localmente i WAV con **Parakeet TDT** (ONNX Runtime), a chunk, con resume/redo dei singoli chunk
+Servono macOS 14.2 o successivo, Rust e i Command Line Tools di Xcode.
 
-Il progetto è in fase MVP: l’interfaccia è una **GUI/tray** con recorder, trascrizione e log viewer.
+- Sviluppo: `cargo run --locked -p qaptar`
+- Test del workspace: `cargo test --locked`
+- Bundle locale: `sh src-rune/bundle-macos.sh` produce `target/bundle/Qaptar.app`.
+- Sonda di registrazione nativa: `cargo run --locked -p qaptar-core --example record_probe` con audio di sistema in riproduzione.
+
+Il bundle usa il profilo `com.andrea.qaptar` in Application Support, con le preferenze e i checkpoint già presenti. Per una prova isolata, imposta `QAPTAR_PROFILE_DIR` alla directory di una copia del profilo quando avvii l’eseguibile.
+
+Per la cattura concedi a Qaptar il permesso di registrare l’audio di sistema. Il microfono richiede il suo permesso quando è attivo. [Diagnostica e permessi](docs/logging.md)
 
 ## Documentazione
 
-- Specifica di prodotto (dettagli funzionali, profili audio, UX): [PRODUCT.md](PRODUCT.md)
-- Note architetturali (vertical slices + ports/adapters minimale): [docs/architecture.md](docs/architecture.md)
-- Pipeline recording Windows (WASAPI event-driven + sync/auto-healing): [docs/recording_event_sync.md](docs/recording_event_sync.md)
-- Logging tecnico e diagnostica sessione: [docs/logging.md](docs/logging.md)
-- Dev browser mode (audit UI con Playwright senza Tauri): [docs/dev_browser_mode.md](docs/dev_browser_mode.md)
-
-## Sviluppo (WIP)
-
-Requisiti: vedi i prerequisiti Tauri per il tuo OS: https://tauri.app/start/prerequisites/
-
-- Install deps: `pnpm install`
-- Dev: `pnpm tauri dev`
-- Build: `pnpm tauri build`
+- [Prodotto](PRODUCT.md)
+- [Architettura](docs/architecture.md)
+- [Roadmap](refactor.md)

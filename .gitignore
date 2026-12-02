@@ -28,3 +28,4 @@ dist-ssr
 .cache
 .mcp.json
 .playwright-mcp/
+/target/

@@ -1,8 +1,6 @@
 # Architettura (target “B”: vertical slices + ports/adapters minimale)
 
-Questo progetto rimane un **modular monolith** (un solo binario Tauri), ma organizza il backend Rust in **vertical slices** a grana grossa (feature), mantenendo una variante **low-ceremony** di Hex/Clean (ports & adapters) *solo dove serve sostituibilità*.
-
-Obiettivo immediato: aggiungere **trascrizione locale** (input WAV → trascrizione) funzionante esplicitamente su **Windows** (CPU baseline), con spazio per future implementazioni (es. DirectML/GPU best-effort) e per un futuro supporto cross-platform.
+Qaptar è un’app desktop Rune che usa il crate Rust `qaptar-core` per registrare audio e trascrivere WAV con Parakeet ONNX. Il core organizza i servizi in vertical slices e usa port e adapter per le dipendenze sostituibili.
 
 ## Principi
 
@@ -10,22 +8,22 @@ Obiettivo immediato: aggiungere **trascrizione locale** (input WAV → trascrizi
 - **Ports solo quando necessari**: definire un port quando prevediamo ≥2 implementazioni (CPU/GPU, downloader mock, ecc.) o quando vogliamo testare l’orchestrazione senza dipendenze reali.
 - **Infrastructure = adapter concreti**: qualsiasi cosa che tocchi OS, filesystem, rete, librerie esterne pesanti o formati file vive in infrastructure.
 - **Windows-first, cross-platform-friendly**: codice Windows-only sotto `#[cfg(windows)]` e in percorsi `windows/…` quando ha senso; il resto deve poter vivere senza assumere Win32/COM.
-- **Cerimonia minima**: niente cartelle “inbound/outbound” obbligatorie; l’“inbound” è già esplicito in `interface/commands`.
+- **Cerimonia minima**: niente cartelle “inbound/outbound” obbligatorie; l’“inbound” è negli handler della shell.
 
-## Struttura (target)
+## Struttura
 
-Backend Rust (Tauri) vive sotto `src-tauri/src/`.
+Il workspace Cargo contiene [il core](../core/Cargo.toml) e [l’app Rune](../src-rune/Cargo.toml). Il core si verifica con `cargo test --locked -p qaptar-core` dalla radice.
 
-### `src-tauri/src/features/`
+### `core/src/features/`
 Contiene le feature (vertical slices). Ogni feature espone principalmente il proprio service/use-case e nasconde il resto.
 
-- `src-tauri/src/features/recording/`
+- `core/src/features/recording/`
   - `service/`: `RecordingService` (start/stop, stato, log, output WAV)
   - `usecases/`: logica specifica (es. risoluzione per-app su Windows)
   - `ports/`: contratti verso l’esterno (recorder/audio sessions/processes/render devices/…)
   - `dto/`: tipi scambiati con UI/infra (es. `ProcessInfo`, `RenderDeviceInfo`)
 
-- `src-tauri/src/features/transcription/`
+- `core/src/features/transcription/`
   - `domain/`: `Transcript`, `TranscriptionOptions`, `ModelRef`, run state, modelli supportati, policy di scelta precisione Parakeet (`parakeet_choice`)
   - `service/`: `TranscriptionService` (start/resume/redo, job runner a chunk, progress/log)
   - `usecases/`: run state su disco (piano chunk, salvataggio atomico, txt finale), decode WAV → mono 16 kHz
@@ -37,38 +35,36 @@ Contiene le feature (vertical slices). Ogni feature espone principalmente il pro
 
 Regola: una feature non importa i dettagli interni di un’altra feature. L’unico punto “che vede tutto” è il wiring.
 
-### `src-tauri/src/infrastructure/`
+### `core/src/infrastructure/`
 Adapter e dettagli di piattaforma/IO, organizzati per OS/tecnologia quando serve riuso o raggruppamento.
 
-- `src-tauri/src/infrastructure/windows/recording/wasapi/`: WASAPI capture + plumbing (convenzione esistente)
-- `src-tauri/src/infrastructure/macos/recording/`: capture system mix via CoreAudio process tap
-- `src-tauri/src/infrastructure/transcription/`: engine ORT Parakeet TDT (EP DirectML best-effort su Windows, fallback CPU) e `HfHubModelResolver` (cache Hugging Face)
-- `src-tauri/src/infrastructure/system/`: rilevamento hardware (`HostHardwareProbe`)
-- `src-tauri/src/infrastructure/formats/`: writer/reader WAV + adapter dei port WAV (`FormatsWavToolsPort`, `FormatsWavSourcePort`)
+- `core/src/infrastructure/windows/recording/wasapi/`: WASAPI capture + plumbing (convenzione esistente)
+- `core/src/infrastructure/macos/recording/`: capture system mix via CoreAudio process tap
+- `core/src/infrastructure/transcription/`: engine ORT Parakeet TDT (EP DirectML best-effort su Windows, fallback CPU) e `HfHubModelResolver` (cache Hugging Face)
+- `core/src/infrastructure/system/`: rilevamento hardware (`HostHardwareProbe`)
+- `core/src/infrastructure/formats/`: writer/reader WAV + adapter dei port WAV (`FormatsWavToolsPort`, `FormatsWavSourcePort`)
 
 Regola: `infrastructure` implementa i `ports` delle feature; non contiene logica di prodotto/UI.
 
-### `src-tauri/src/shared/`
+### `core/src/shared/`
 Cross-cutting *minimo* (usato da più feature), neutro rispetto a UI e Windows-specific.
 
 Esempi: paths comuni (output/model dir), schema settings, payload eventi comuni, error mapping “generico”, diagnostica.
 
 Regola: `shared` non deve dipendere da `interface` né da `infrastructure/windows/*`.
 
-### `src-tauri/src/interface/`
-Boundary (Tauri). Qui entrano le richieste della UI e qui si mappano errori/risposte.
+### `src-rune/src/`
 
-- `src-tauri/src/interface/commands/`: comandi Tauri per avviare/fermare recording e per avviare trascrizione da WAV selezionato
-- `src-tauri/src/interface/ui/` e wiring: composition root (costruzione servizi, passaggio dipendenze)
+La shell Rune presenta lo stato, gestisce tray e dialog e converte gli errori in messaggi per la UI. L’entry point usa il [wiring del core](../core/src/wiring.rs). I callback dei servizi aggiornano la vista tramite `AppHandle`.
 
-Regola: niente logica di dominio qui; solo parsing, chiamate ai servizi, emissione eventi/progress.
+La shell risolve la directory di configurazione di `com.andrea.qaptar`. Il core usa `config.json` e la directory `transcriptions/` e identifica i checkpoint a partire dal percorso canonico del WAV.
 
 ## Regole di dipendenza (in pratica)
 
 - `features/*` può dipendere da `domain` e `shared`; **mai** da `infrastructure` o `interface`.
 - `features/*/service` e `features/*/usecases` possono dipendere da `features/*/ports`.
 - `infrastructure/**` dipende da `ports` e può dipendere da `shared`; non deve dipendere da `interface`.
-- `interface/**` dipende da `features/**` e da `shared`; evita di dipendere direttamente da `infrastructure/**` (tranne nel wiring).
+- La shell usa i servizi e i tipi pubblici di `qaptar-core`. Il wiring del core collega i port agli adapter di piattaforma.
 
 ## Flussi principali
 
@@ -92,7 +88,7 @@ Nota implementativa (stato attuale):
 ### Transcription
 
 1. L’utente seleziona un file WAV (file picker UI).
-2. UI chiama `transcription_start` (oppure `transcription_resume` / `transcription_redo_chunk` su un run esistente).
+2. La shell invoca il servizio per avviare, riprendere o rifare un blocco.
 3. `TranscriptionService` (job runner):
    - decodifica il WAV via `WavSourcePort` e lo porta a mono 16 kHz
    - pianifica i chunk (lunghezza + overlap) e salva il run state JSON in modo atomico
@@ -111,9 +107,9 @@ Non c’è “job queue”: una trascrizione attiva alla volta; i run interrotti
 
 ## Stato attuale
 
-La logica “di prodotto” vive in `src-tauri/src/features/`, il cross-cutting (settings/error/paths/diagnostica) in `src-tauri/src/shared/`, i tipi puri condivisi (audio, capture, hardware, DSP) in `src-tauri/src/domain/`.
+La logica “di prodotto” vive in `core/src/features/`, il cross-cutting (settings/error/paths/diagnostica) in `core/src/shared/`, i tipi puri condivisi (audio, capture, hardware, DSP) in `core/src/domain/`.
 
-La parte platform-specific resta sotto `src-tauri/src/infrastructure/<os>/**`: `windows/recording/wasapi/` è la home del WASAPI code, `macos/recording/` quella del CoreAudio tap.
+La parte platform-specific resta sotto `core/src/infrastructure/<os>/**`: `windows/recording/wasapi/` è la home del WASAPI code, `macos/recording/` quella del CoreAudio tap.
 
 ## Riferimenti
 
