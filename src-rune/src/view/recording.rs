@@ -151,7 +151,7 @@ pub(super) fn render(state: &State) -> El {
                         }))
                         .child(button(
                             "Trascrivi",
-                            !state.transcribing && state.settings.is_some(),
+                            !state.transcribing() && state.settings.is_some(),
                             transcribe_last_recording,
                         )),
                 ),
@@ -169,7 +169,7 @@ pub(super) fn render(state: &State) -> El {
 }
 
 fn transcribe_last_recording(state: &mut State, tx: &mut rune::Tx) {
-    if state.transcribing {
+    if state.transcribing() {
         return;
     }
     if let Some(path) = state.last_recording.clone() {

@@ -8,6 +8,10 @@ use crate::transcription::domain::TranscriptionRunWavRef;
 pub struct FormatsWavSourcePort;
 
 impl WavSourcePort for FormatsWavSourcePort {
+    fn is_file(&self, path: &std::path::Path) -> bool {
+        path.is_file()
+    }
+
     fn read_f32_interleaved(&self, path: &std::path::Path) -> AppResult<DecodedWav> {
         let mut reader = anyhow_map::run("wav open", || Ok(WavReader::open(path)?))?;
         let interleaved_f32 =

@@ -14,7 +14,7 @@ fn main() {
     spec.min_size = Some((720., 480.));
     spec.poll = Some(recording::live::poll);
     let app = App::new(spec).on_quit_request(|state, _| {
-        if state.recording_active() || state.transcribing {
+        if state.recording_active() || state.transcribing() {
             state.message = Some("Ferma le operazioni prima di uscire da Qaptar.".into());
             rune::QuitResponse::Defer
         } else {
@@ -44,7 +44,7 @@ fn main() {
             TrayEvent::Menu(id) if id == "quit" => {
                 let window = tray_handle.clone();
                 tray_handle.update(move |state, tx| {
-                    if state.recording_active() || state.transcribing {
+                    if state.recording_active() || state.transcribing() {
                         state.message =
                             Some("Ferma le operazioni prima di uscire da Qaptar.".into());
                         window.open();
@@ -61,7 +61,7 @@ fn main() {
         Err(error) => {
             eprintln!("Qaptar tray: {error}");
             app.on_close_request(|state, _| {
-                if state.recording_active() || state.transcribing {
+                if state.recording_active() || state.transcribing() {
                     state.message = Some("Ferma le operazioni prima di chiudere Qaptar.".into());
                     rune::CloseResponse::Defer
                 } else {

@@ -1,10 +1,35 @@
+use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
 use crate::shared::kernel::error::AppResult;
 use crate::transcription::application::ports::TranscriptionPreferencesPort;
-use crate::transcription::domain::{ParakeetEncoderBackend, ParakeetPrecisionOverride};
+use crate::transcription::domain::{
+    ModelRef, ParakeetEncoderBackend, ParakeetPrecisionOverride, ParakeetTdtTuning,
+    SkipLowLevelAudio, TranscriptionOptions, DEFAULT_MAX_NEW_TOKENS,
+};
+
+/// Chunk length the defaults accept, in seconds.
+pub const CHUNK_LEN_RANGE_S: RangeInclusive<f32> = 5.0..=120.0;
+/// Overlap between chunks the defaults accept, in seconds; it must also stay
+/// below the chunk length.
+pub const OVERLAP_RANGE_S: RangeInclusive<f32> = 0.0..=30.0;
+/// CPU threads the defaults accept; 0 lets the engine choose.
+pub const MAX_CPU_THREADS: u16 = 64;
+pub const RMS_THRESHOLD_RANGE: RangeInclusive<f32> = 0.0..=0.2;
+pub const PEAK_THRESHOLD_RANGE: RangeInclusive<f32> = 0.0..=1.0;
+
+/// The first value of edited defaults outside what transcription accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvalidDefaults {
+    CpuThreads,
+    ChunkLen,
+    Overlap,
+    OverlapNotBelowChunk,
+    RmsThreshold,
+    PeakThreshold,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TranscriptionDefaults {
@@ -88,6 +113,54 @@ impl Default for TranscriptionDefaults {
 }
 
 impl TranscriptionDefaults {
+    pub fn validate(&self) -> Result<(), InvalidDefaults> {
+        let tuning = &self.parakeet_tdt;
+        if self.cpu_threads > MAX_CPU_THREADS {
+            return Err(InvalidDefaults::CpuThreads);
+        }
+        if !CHUNK_LEN_RANGE_S.contains(&self.chunk_len_s) {
+            return Err(InvalidDefaults::ChunkLen);
+        }
+        if !OVERLAP_RANGE_S.contains(&self.overlap_s) {
+            return Err(InvalidDefaults::Overlap);
+        }
+        if self.overlap_s >= self.chunk_len_s {
+            return Err(InvalidDefaults::OverlapNotBelowChunk);
+        }
+        if !RMS_THRESHOLD_RANGE.contains(&tuning.skip_low_level_rms_threshold) {
+            return Err(InvalidDefaults::RmsThreshold);
+        }
+        if !PEAK_THRESHOLD_RANGE.contains(&tuning.skip_low_level_peak_abs_threshold) {
+            return Err(InvalidDefaults::PeakThreshold);
+        }
+        Ok(())
+    }
+
+    /// The options a new run starts with.
+    pub fn to_options(&self) -> TranscriptionOptions {
+        let tuning = &self.parakeet_tdt;
+        TranscriptionOptions {
+            model: ModelRef {
+                repo_id: self.model_repo_id.clone(),
+                revision: self.model_revision.clone(),
+            },
+            language: self.language.clone(),
+            return_timestamps: self.return_timestamps,
+            max_new_tokens: DEFAULT_MAX_NEW_TOKENS,
+            cpu_threads: self.cpu_threads,
+            parakeet_tdt: ParakeetTdtTuning {
+                skip_low_level: SkipLowLevelAudio {
+                    enabled: tuning.skip_low_level_enabled,
+                    rms_threshold: tuning.skip_low_level_rms_threshold,
+                    peak_abs_threshold: tuning.skip_low_level_peak_abs_threshold,
+                },
+                drop_punct_only: tuning.drop_punct_only,
+                encoder_backend: tuning.encoder_backend,
+                precision_override: tuning.precision_override,
+            },
+        }
+    }
+
     fn normalized(self) -> Self {
         let chunk_len_s = normalize_chunk_len_s(self.chunk_len_s);
         let mut overlap_s = normalize_overlap_s(self.overlap_s);
@@ -150,19 +223,69 @@ fn normalize_chunk_len_s(v: f32) -> f32 {
     if !v.is_finite() {
         return default_chunk_len_s();
     }
-    v.clamp(5.0, 120.0)
+    v.clamp(*CHUNK_LEN_RANGE_S.start(), *CHUNK_LEN_RANGE_S.end())
 }
 
 fn normalize_overlap_s(v: f32) -> f32 {
     if !v.is_finite() {
         return default_overlap_s();
     }
-    v.clamp(0.0, 30.0)
+    v.clamp(*OVERLAP_RANGE_S.start(), *OVERLAP_RANGE_S.end())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validation_names_the_first_value_out_of_range() {
+        let valid = TranscriptionDefaults::default();
+        assert_eq!(valid.validate(), Ok(()));
+        let with = |change: fn(&mut TranscriptionDefaults)| {
+            let mut defaults = valid.clone();
+            change(&mut defaults);
+            defaults.validate()
+        };
+        assert_eq!(
+            with(|d| d.cpu_threads = 65),
+            Err(InvalidDefaults::CpuThreads)
+        );
+        assert_eq!(
+            with(|d| d.chunk_len_s = 4.0),
+            Err(InvalidDefaults::ChunkLen)
+        );
+        assert_eq!(with(|d| d.overlap_s = 31.0), Err(InvalidDefaults::Overlap));
+        assert_eq!(
+            with(|d| {
+                d.chunk_len_s = 10.0;
+                d.overlap_s = 10.0;
+            }),
+            Err(InvalidDefaults::OverlapNotBelowChunk)
+        );
+        assert_eq!(
+            with(|d| d.parakeet_tdt.skip_low_level_rms_threshold = 0.3),
+            Err(InvalidDefaults::RmsThreshold)
+        );
+        assert_eq!(
+            with(|d| d.parakeet_tdt.skip_low_level_peak_abs_threshold = 1.5),
+            Err(InvalidDefaults::PeakThreshold)
+        );
+    }
+
+    #[test]
+    fn options_carry_the_defaults_and_the_token_budget() {
+        let defaults = TranscriptionDefaults {
+            language: Some("it".into()),
+            cpu_threads: 4,
+            ..TranscriptionDefaults::default()
+        };
+        let options = defaults.to_options();
+        assert_eq!(options.model.repo_id, defaults.model_repo_id);
+        assert_eq!(options.language.as_deref(), Some("it"));
+        assert_eq!(options.cpu_threads, 4);
+        assert_eq!(options.max_new_tokens, DEFAULT_MAX_NEW_TOKENS);
+        assert!(options.parakeet_tdt.drop_punct_only);
+    }
 
     #[test]
     fn chunking_is_clamped_and_overlap_stays_below_the_chunk() {

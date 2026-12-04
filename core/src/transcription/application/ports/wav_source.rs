@@ -10,6 +10,7 @@ pub struct DecodedWav {
 }
 
 pub trait WavSourcePort: Send + Sync {
+    fn is_file(&self, path: &Path) -> bool;
     fn read_f32_interleaved(&self, path: &Path) -> AppResult<DecodedWav>;
     /// Size and modification time, to detect a WAV changed under a checkpoint.
     fn fingerprint(&self, path: &Path) -> AppResult<TranscriptionRunWavRef>;

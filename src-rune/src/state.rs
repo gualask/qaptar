@@ -3,16 +3,14 @@ use std::{collections::BTreeMap, path::PathBuf};
 use crate::{
     maintenance::Action,
     settings::Draft,
-    transcription::{ChunkPreview, Progress, can_restart_run},
+    transcription::{ChunkPreview, Progress},
     tray::RecordingIcon,
 };
 use qaptar_core::{
     recording::{DiagnosticsService, RecordingService, RecordingState, WavToolsService},
     transcription::{
         TranscriptionService,
-        infrastructure::run_store::{
-            TranscriptionRunListItem, list_runs_in_dir, load_run_state, transcription_runs_dir,
-        },
+        domain::{TranscriptionRunListItem, checkpoint_is_recoverable},
     },
 };
 use qaptar_core::{transcription::TranscriptionDefaults, wiring::AppPreferences};
@@ -54,8 +52,6 @@ pub struct State {
     pub chunks: BTreeMap<u32, ChunkPreview>,
     pub show_chunks: bool,
     pub show_logs: bool,
-    pub transcribing: bool,
-    pub cancelling: bool,
     pub progress: Option<Progress>,
     pub message: Option<String>,
 }
@@ -77,7 +73,7 @@ impl State {
             ),
         };
         let (recorder, _, diagnostics, wav_tools, asr) =
-            qaptar_core::wiring::build_app_services(settings.as_ref());
+            qaptar_core::wiring::build_app_services(profile_dir.as_deref(), settings.as_ref());
         if let Some(dir) = &profile_dir {
             let output = settings
                 .as_ref()
@@ -115,8 +111,6 @@ impl State {
             chunks: BTreeMap::new(),
             show_chunks: false,
             show_logs: false,
-            transcribing: false,
-            cancelling: false,
             progress: None,
             message,
         };
@@ -156,10 +150,20 @@ impl State {
         )
     }
 
+    /// A transcription job is running or finishing.
+    pub fn transcribing(&self) -> bool {
+        self.asr.is_busy()
+    }
+
+    /// The user asked the running transcription to stop and it has not yet.
+    pub fn cancelling(&self) -> bool {
+        self.asr.is_cancelling()
+    }
+
     pub fn refresh_runs(&mut self) {
-        if let Some(dir) = &self.profile_dir {
-            match list_runs_in_dir(&transcription_runs_dir(dir), 50) {
-                Ok(response) => self.runs = response.items,
+        if self.profile_dir.is_some() {
+            match self.asr.list_runs() {
+                Ok(runs) => self.runs = runs,
                 Err(error) => self.message = Some(error.to_string()),
             }
         }
@@ -168,16 +172,14 @@ impl State {
     pub fn select_run(&mut self, path: PathBuf) {
         self.message = None;
         self.run_needs_recovery = false;
-        let final_text = path.with_extension("final.txt");
-        self.transcript = match std::fs::read_to_string(final_text) {
-            Ok(text) => Some(text),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        self.transcript = match self.asr.final_text(&path) {
+            Ok(text) => text,
             Err(error) => {
                 self.message = Some(error.to_string());
                 None
             }
         };
-        match load_run_state(&path) {
+        match self.asr.load_run(&path) {
             Ok(run) => {
                 self.wav = Some(PathBuf::from(run.wav.path));
                 self.chunks = run
@@ -195,7 +197,7 @@ impl State {
             }
             Err(error) => {
                 self.chunks.clear();
-                self.run_needs_recovery = can_restart_run(&error);
+                self.run_needs_recovery = checkpoint_is_recoverable(&error);
                 self.wav = self.runs.iter().find_map(|run| {
                     (std::path::Path::new(&run.run_state_path) == path)
                         .then(|| PathBuf::from(&run.wav_path))
@@ -212,12 +214,10 @@ impl State {
         self.chunks.clear();
         self.run = None;
         self.run_needs_recovery = false;
-        if let Some(dir) = &self.profile_dir {
-            match qaptar_core::transcription::infrastructure::run_store::compute_run_state_path(
-                dir, &path,
-            ) {
-                Ok(run) if run.is_file() => self.select_run(run),
-                Ok(_) => {}
+        if self.profile_dir.is_some() {
+            match self.asr.run_for_wav(&path) {
+                Ok(Some(run)) => self.select_run(run),
+                Ok(None) => {}
                 Err(error) => self.message = Some(error.to_string()),
             }
         }

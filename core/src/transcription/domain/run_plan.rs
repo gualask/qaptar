@@ -6,6 +6,9 @@ use super::{
     TranscriptionRunWavRef,
 };
 
+/// The token budget of one chunk when the user sets none.
+pub const DEFAULT_MAX_NEW_TOKENS: usize = 256;
+
 /// Checkpoints with another schema version are refused, not migrated.
 pub const RUN_STATE_SCHEMA_VERSION: u32 = 1;
 

@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::thread;
@@ -5,10 +6,10 @@ use std::thread;
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::service::state::TranscriptionJob;
 use crate::transcription::application::types::{
-    OnTranscriptionFinished, RedoChunkTranscriptionRequest, ResumeTranscriptionRequest,
-    StartTranscriptionRequest, TranscriptionState,
+    OnTranscriptionFinished, RedoChunkTranscriptionRequest, RestartOutcome,
+    ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest, TranscriptionState,
 };
-use crate::transcription::domain::Transcript;
+use crate::transcription::domain::{checkpoint_is_recoverable, Transcript};
 
 use super::job_runner::{
     finalize_job, run_worker, wav_path_for_run_state, FinalizeJobCtx, RunWorkerMode,
@@ -17,13 +18,12 @@ use super::job_runner::{
 use super::TranscriptionService;
 
 impl TranscriptionService {
-    pub fn start(&self, req: StartTranscriptionRequest) -> AppResult<()> {
+    /// Starts a run for the WAV, or returns the run it already has: a WAV
+    /// keeps one checkpoint, resumed rather than started again.
+    pub fn start(&self, req: StartTranscriptionRequest) -> AppResult<StartOutcome> {
         let StartTranscriptionRequest {
             wav_path,
-            run_state_path,
-            options,
-            chunk_len_s,
-            overlap_s,
+            defaults,
             on_started,
             on_progress,
             on_model_download,
@@ -32,16 +32,15 @@ impl TranscriptionService {
             on_finished,
         } = req;
 
-        if !wav_path.is_file() {
+        if !self.ports.wav_source.is_file(&wav_path) {
             return Err(AppError::invalid_input(format!(
                 "wav_path is not a file: {}",
                 wav_path.display()
             )));
         }
+        let run_state_path = self.ports.run_store.run_state_path(&wav_path)?;
         if self.ports.run_store.exists(&run_state_path) {
-            return Err(AppError::invalid_input(
-                "a transcription run already exists for this WAV + options (use resume/redo)",
-            ));
+            return Ok(StartOutcome::Existing { run_state_path });
         }
 
         let job_id = self.ensure_idle()?;
@@ -53,9 +52,9 @@ impl TranscriptionService {
         let mode = RunWorkerMode::StartNew {
             wav_path,
             run_state_path: run_state_path.clone(),
-            base_options: options,
-            chunk_len_s,
-            overlap_s,
+            base_options: defaults.to_options(),
+            chunk_len_s: defaults.chunk_len_s,
+            overlap_s: defaults.overlap_s,
         };
         let callbacks = WorkerCallbacks {
             on_started,
@@ -83,13 +82,36 @@ impl TranscriptionService {
                 job_id,
                 stop_requested_by_user,
                 stop_honored,
-                run_state_path,
+                run_state_path: run_state_path.clone(),
                 wav_path: wav_path_display,
             },
             on_finished,
         );
         self.attach_joiner(joiner);
-        Ok(())
+        Ok(StartOutcome::Started { run_state_path })
+    }
+
+    /// Starts the WAV's run again when its checkpoint cannot be read: the
+    /// broken files are archived first. A checkpoint that loads is kept.
+    pub fn restart(
+        &self,
+        run_state_path: &Path,
+        req: StartTranscriptionRequest,
+    ) -> AppResult<RestartOutcome> {
+        self.ensure_no_job()?;
+        if self.ports.run_store.run_state_path(&req.wav_path)? != run_state_path {
+            return Err(AppError::invalid_input(
+                "the checkpoint belongs to another WAV",
+            ));
+        }
+        match self.ports.run_store.load(run_state_path) {
+            Ok(_) => return Ok(RestartOutcome::Intact),
+            Err(error) if checkpoint_is_recoverable(&error) => {}
+            Err(error) => return Err(error),
+        }
+        let archive = self.ports.run_store.archive(run_state_path)?;
+        self.start(req)?;
+        Ok(RestartOutcome::Restarted { archive })
     }
 
     pub fn resume(&self, req: ResumeTranscriptionRequest) -> AppResult<()> {

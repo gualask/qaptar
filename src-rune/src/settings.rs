@@ -1,4 +1,12 @@
-use qaptar_core::transcription::TranscriptionDefaults;
+use std::ops::RangeInclusive;
+
+use qaptar_core::transcription::{
+    InvalidDefaults, TranscriptionDefaults,
+    application::preferences::{
+        CHUNK_LEN_RANGE_S, MAX_CPU_THREADS, OVERLAP_RANGE_S, PEAK_THRESHOLD_RANGE,
+        RMS_THRESHOLD_RANGE,
+    },
+};
 use rune::{TextEdit, Tx};
 
 use crate::state::State;
@@ -31,18 +39,14 @@ impl Draft {
             .text
             .trim()
             .parse::<u16>()
-            .ok()
-            .filter(|value| *value <= 64)
-            .ok_or("Thread CPU: inserisci un intero da 0 a 64.")?;
-        defaults.chunk_len_s = number(&self.chunk, "Durata blocco", 5., 120.)?;
-        defaults.overlap_s = number(&self.overlap, "Sovrapposizione", 0., 30.)?;
-        if defaults.overlap_s >= defaults.chunk_len_s {
-            return Err("La sovrapposizione deve essere inferiore alla durata del blocco.".into());
-        }
+            .map_err(|_| invalid_message(InvalidDefaults::CpuThreads))?;
+        defaults.chunk_len_s = number(&self.chunk, InvalidDefaults::ChunkLen)?;
+        defaults.overlap_s = number(&self.overlap, InvalidDefaults::Overlap)?;
         defaults.parakeet_tdt.skip_low_level_rms_threshold =
-            number(&self.rms, "Soglia RMS", 0., 0.2)?;
+            number(&self.rms, InvalidDefaults::RmsThreshold)?;
         defaults.parakeet_tdt.skip_low_level_peak_abs_threshold =
-            number(&self.peak, "Soglia di picco", 0., 1.)?;
+            number(&self.peak, InvalidDefaults::PeakThreshold)?;
+        defaults.validate().map_err(invalid_message)?;
         Ok(defaults)
     }
 }
@@ -113,12 +117,32 @@ fn field(value: impl ToString) -> TextEdit {
     TextEdit::new(value.to_string())
 }
 
-fn number(edit: &TextEdit, label: &str, min: f32, max: f32) -> Result<f32, String> {
+fn number(edit: &TextEdit, field: InvalidDefaults) -> Result<f32, String> {
     edit.text
         .trim()
         .replace(',', ".")
         .parse::<f32>()
-        .ok()
-        .filter(|value| (min..=max).contains(value))
-        .ok_or_else(|| format!("{label}: inserisci un numero da {min} a {max}."))
+        .map_err(|_| invalid_message(field))
+}
+
+fn invalid_message(invalid: InvalidDefaults) -> String {
+    let range = |label: &str, range: RangeInclusive<f32>| {
+        format!(
+            "{label}: inserisci un numero da {} a {}.",
+            range.start(),
+            range.end()
+        )
+    };
+    match invalid {
+        InvalidDefaults::CpuThreads => {
+            format!("Thread CPU: inserisci un intero da 0 a {MAX_CPU_THREADS}.")
+        }
+        InvalidDefaults::ChunkLen => range("Durata blocco", CHUNK_LEN_RANGE_S),
+        InvalidDefaults::Overlap => range("Sovrapposizione", OVERLAP_RANGE_S),
+        InvalidDefaults::OverlapNotBelowChunk => {
+            "La sovrapposizione deve essere inferiore alla durata del blocco.".into()
+        }
+        InvalidDefaults::RmsThreshold => range("Soglia RMS", RMS_THRESHOLD_RANGE),
+        InvalidDefaults::PeakThreshold => range("Soglia di picco", PEAK_THRESHOLD_RANGE),
+    }
 }

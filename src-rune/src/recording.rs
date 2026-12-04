@@ -55,7 +55,7 @@ pub fn start(state: &mut State, tx: &mut Tx) {
                                     Some(path.clone()),
                                 );
                                 let path = PathBuf::from(path);
-                                if !state.transcribing {
+                                if !state.transcribing() {
                                     state.select_wav(path.clone());
                                 }
                                 state.last_recording = Some(path);

@@ -31,7 +31,10 @@ pub use crate::recording::infrastructure::unsupported::recording_ports;
 #[cfg(windows)]
 pub use crate::recording::infrastructure::windows::recording_ports;
 
+/// Without a profile folder, runs cannot be kept; without preferences,
+/// recording settings are not saved.
 pub fn build_app_services(
+    config_dir: Option<&Path>,
     preferences: Option<&AppPreferences>,
 ) -> (
     RecordingService,
@@ -78,7 +81,7 @@ pub fn build_app_services(
         model_resolver,
         hardware: Arc::new(HostHardwareProbe),
         wav_source: Arc::new(FormatsWavSourcePort),
-        run_store: Arc::new(FsRunStore),
+        run_store: Arc::new(FsRunStore::new(config_dir.map(Path::to_path_buf))),
     });
 
     (

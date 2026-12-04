@@ -92,6 +92,31 @@ impl TranscriptionService {
         }
     }
 
+    /// Whether a job is running or finishing.
+    pub fn is_busy(&self) -> bool {
+        self.inner.lock().unwrap().job.is_some()
+    }
+
+    /// Whether the user asked the running job to stop and it has not yet.
+    pub fn is_cancelling(&self) -> bool {
+        let inner = self.inner.lock().unwrap();
+        inner.job.is_some()
+            && matches!(
+                inner.state,
+                TranscriptionState::Running {
+                    cancel_requested: true,
+                    ..
+                }
+            )
+    }
+
+    pub(crate) fn ensure_no_job(&self) -> AppResult<()> {
+        if self.is_busy() {
+            return Err(AppError::busy("already transcribing"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn ensure_idle(&self) -> AppResult<u64> {
         let mut inner = self.inner.lock().unwrap();
         if inner.job.is_some() {

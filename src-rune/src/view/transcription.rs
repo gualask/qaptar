@@ -41,7 +41,7 @@ pub(super) fn sidebar(state: &State) -> El {
 }
 
 pub(super) fn render(state: &State) -> El {
-    let ready = state.settings.is_some() && !state.transcribing;
+    let ready = state.settings.is_some() && !state.transcribing();
     if let Some(action @ Action::RestartRun(_)) = &state.confirmation {
         return maintenance::confirmation(action, ready && !state.recording_active());
     }
@@ -49,8 +49,8 @@ pub(super) fn render(state: &State) -> El {
         .chunks
         .values()
         .any(|chunk| chunk.status != ChunkStatus::Done);
-    let primary = if state.transcribing {
-        action("Annulla", !state.cancelling, true, transcription::cancel)
+    let primary = if state.transcribing() {
+        action("Annulla", !state.cancelling(), true, transcription::cancel)
     } else if state.run_needs_recovery {
         action(
             "Ricomincia…",
@@ -141,7 +141,7 @@ fn run_panel(state: &State, ready: bool) -> El {
             let path = PathBuf::from(&run.run_state_path);
             let selected = state.run.as_ref() == Some(&path);
             let filename = name(&run.wav_path);
-            let title = if selected && state.transcribing {
+            let title = if selected && state.transcribing() {
                 format!("{filename} · In corso")
             } else {
                 format!("{filename} · {}/{}", run.done_chunks, run.total_chunks)
@@ -164,13 +164,13 @@ fn run_panel(state: &State, ready: bool) -> El {
                 .child(runs),
         );
     }
-    if state.transcribing || state.run.is_some() {
+    if state.transcribing() || state.run.is_some() {
         top = top.child(run_progress(state));
     } else if state.runs.is_empty() {
         top = top.child(muted("I lavori salvati compariranno qui."));
     }
     if !state.chunks.is_empty() {
-        if state.transcribing {
+        if state.transcribing() {
             top = top.child(chunk_list(state, ready));
         } else {
             top = top.child(button(
@@ -223,7 +223,7 @@ fn run_progress(state: &State) -> El {
         }
     };
     let mut summary = col().w_full().gap(6.);
-    if state.cancelling {
+    if state.cancelling() {
         summary = summary.child(label("Interruzione in corso…"));
     } else {
         match &state.progress {
@@ -269,12 +269,12 @@ fn progress_bar(percent: u8) -> El {
 fn chunk_list(state: &State, ready: bool) -> El {
     let mut rows = col().gap(8.);
     let mut chunks = state.chunks.iter();
-    while let Some((&index, chunk)) = if state.transcribing {
+    while let Some((&index, chunk)) = if state.transcribing() {
         chunks.next_back()
     } else {
         chunks.next()
     } {
-        if state.transcribing && chunk.status == ChunkStatus::Pending {
+        if state.transcribing() && chunk.status == ChunkStatus::Pending {
             continue;
         }
         let mut item = row()
@@ -299,7 +299,7 @@ fn chunk_list(state: &State, ready: bool) -> El {
         rows = rows.child(item);
     }
     col()
-        .key(if state.transcribing {
+        .key(if state.transcribing() {
             "live-chunks"
         } else {
             "chunks"

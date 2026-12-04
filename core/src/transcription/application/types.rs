@@ -5,7 +5,8 @@ use serde::Serialize;
 
 use crate::shared::kernel::logging::LogLevel;
 use crate::transcription::application::ports::ModelDownloadProgress;
-use crate::transcription::domain::{Transcript, TranscriptionOptions, TranscriptionOptionsPatch};
+use crate::transcription::application::preferences::TranscriptionDefaults;
+use crate::transcription::domain::{Transcript, TranscriptionOptionsPatch};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TranscriptionProgress {
@@ -37,11 +38,28 @@ pub enum TranscriptionState {
     },
 }
 
+pub enum StartOutcome {
+    Started {
+        run_state_path: PathBuf,
+    },
+    /// The WAV already has a run; nothing was started.
+    Existing {
+        run_state_path: PathBuf,
+    },
+}
+
+pub enum RestartOutcome {
+    /// The checkpoint loads: nothing to restart.
+    Intact,
+    /// The broken files went to `archive` and a new run started.
+    Restarted { archive: PathBuf },
+}
+
 pub type OnTranscriptionStarted = Arc<dyn Fn(PathBuf) + Send + Sync + 'static>;
 pub type OnTranscriptionProgress = Arc<dyn Fn(TranscriptionProgress) + Send + Sync + 'static>;
 pub type OnModelDownloadProgress = Arc<dyn Fn(ModelDownloadProgress) + Send + Sync + 'static>;
-pub type OnTranscriptionFinished =
-    Arc<dyn Fn(TranscriptionState, Option<PathBuf>) + Send + Sync + 'static>;
+/// Called once the job is over, with the run's checkpoint path.
+pub type OnTranscriptionFinished = Arc<dyn Fn(TranscriptionState, PathBuf) + Send + Sync + 'static>;
 pub type OnTranscriptionLog = Arc<dyn Fn(LogLevel, String, Option<String>) + Send + Sync + 'static>;
 pub type OnTranscriptionChunk = Arc<
     dyn Fn(u32, crate::transcription::domain::ChunkStatus, String, Option<String>)
@@ -52,10 +70,8 @@ pub type OnTranscriptionChunk = Arc<
 
 pub struct StartTranscriptionRequest {
     pub wav_path: PathBuf,
-    pub run_state_path: PathBuf,
-    pub options: TranscriptionOptions,
-    pub chunk_len_s: f32,
-    pub overlap_s: f32,
+    /// The options and chunking a new run starts with.
+    pub defaults: TranscriptionDefaults,
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
     pub on_model_download: Option<OnModelDownloadProgress>,

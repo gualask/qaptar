@@ -1,16 +1,17 @@
 use std::path::Path;
 
+use qaptar_core::transcription::domain::KEEP_RECENT_RUNS;
 use rune::{El, row};
 
 use crate::{
-    maintenance::{self, Action, KEEP_RECENT},
+    maintenance::{self, Action},
     state::State,
 };
 
 use super::{button, label, name, panel};
 
 pub(super) fn render(state: &State) -> El {
-    let idle = !state.transcribing && !state.recording_active();
+    let idle = !state.transcribing() && !state.recording_active();
     if let Some(action) = &state.confirmation {
         return confirmation(action, idle);
     }
@@ -48,7 +49,7 @@ pub(super) fn render(state: &State) -> El {
     }
     runs.child(button(
         "Rilascia modello",
-        !state.transcribing,
+        !state.transcribing(),
         maintenance::release_model,
     ))
     .child(button("Ripara WAV…", idle, maintenance::choose_wav))
@@ -65,7 +66,7 @@ pub(super) fn confirmation(action: &Action, idle: bool) -> El {
     let message = match action {
         Action::DeleteRun(_) => "Eliminare il checkpoint e il TXT di questo lavoro? Il WAV resta nella cartella di registrazione.".into(),
         Action::RestartRun(_) => "Il checkpoint e gli eventuali risultati verranno conservati nella cartella recovery. Qaptar avvierà una nuova trascrizione dallo stesso WAV.".into(),
-        Action::CleanRuns => format!("Eliminare checkpoint e TXT dei lavori più vecchi e conservare gli ultimi {KEEP_RECENT}? I WAV restano nelle cartelle di registrazione."),
+        Action::CleanRuns => format!("Eliminare checkpoint e TXT dei lavori più vecchi e conservare gli ultimi {KEEP_RECENT_RUNS}? I WAV restano nelle cartelle di registrazione."),
         Action::RepairWav(path) => format!("Riparare l’intestazione di questo file WAV sul posto?\n{}", path.display()),
         Action::ResetSettings => "Ripristinare le preferenze predefinite di registrazione e trascrizione?".into(),
     };

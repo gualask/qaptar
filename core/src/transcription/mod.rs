@@ -4,12 +4,12 @@ pub mod infrastructure;
 
 pub use application::ports::TranscriptionPorts;
 pub use application::preferences::{
-    ParakeetTdtDefaults, TranscriptionDefaults, TranscriptionPreferences,
+    InvalidDefaults, ParakeetTdtDefaults, TranscriptionDefaults, TranscriptionPreferences,
 };
 pub use application::service::TranscriptionService;
 pub use application::types::{
     OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionFinished, OnTranscriptionLog,
-    OnTranscriptionProgress, OnTranscriptionStarted, RedoChunkTranscriptionRequest,
-    ResumeTranscriptionRequest, StartTranscriptionRequest, TranscriptionProgress,
+    OnTranscriptionProgress, OnTranscriptionStarted, RedoChunkTranscriptionRequest, RestartOutcome,
+    ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest, TranscriptionProgress,
     TranscriptionState,
 };

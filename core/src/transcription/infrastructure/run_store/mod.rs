@@ -1,22 +1,59 @@
-pub mod path;
-pub mod runs;
+mod path;
+mod runs;
 
 use std::path::{Path, PathBuf};
 
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::RunStorePort;
-use crate::transcription::domain::{TranscriptionRunState, RUN_STATE_SCHEMA_VERSION};
-
-pub use path::{compute_run_state_path, transcription_runs_dir};
-pub use runs::{
-    archive_run_files, clean_old_runs_in_dir, delete_run_files, list_runs_in_dir,
-    TranscriptionRunListItem, TranscriptionRunListResponse,
+use crate::transcription::domain::{
+    TranscriptionRunListItem, TranscriptionRunState, RUN_STATE_SCHEMA_VERSION,
 };
 
-/// Checkpoints as JSON files, written atomically with a `.bak` for recovery.
-pub struct FsRunStore;
+use path::{compute_run_state_path, transcription_runs_dir};
+use runs::{archive_run_files, clean_old_runs_in_dir, delete_run_files, list_runs_in_dir};
+
+/// Checkpoints as JSON files in the profile's runs folder, written atomically
+/// with a `.bak` for recovery.
+pub struct FsRunStore {
+    config_dir: Option<PathBuf>,
+}
+
+impl FsRunStore {
+    /// Without a profile folder every run operation fails.
+    pub fn new(config_dir: Option<PathBuf>) -> Self {
+        Self { config_dir }
+    }
+
+    fn config_dir(&self) -> AppResult<&Path> {
+        self.config_dir
+            .as_deref()
+            .ok_or_else(|| AppError::NotFound {
+                what: "profile folder".into(),
+            })
+    }
+
+    fn runs_dir(&self) -> AppResult<PathBuf> {
+        self.config_dir().map(transcription_runs_dir)
+    }
+}
 
 impl RunStorePort for FsRunStore {
+    fn run_state_path(&self, wav_path: &Path) -> AppResult<PathBuf> {
+        compute_run_state_path(self.config_dir()?, wav_path)
+    }
+
+    fn prepare_runs_dir(&self) -> AppResult<PathBuf> {
+        let dir = self.runs_dir()?;
+        std::fs::create_dir_all(&dir).map_err(|e| AppError::io_path("create runs dir", &dir, e))?;
+        Ok(dir)
+    }
+
+    fn owns(&self, run_state_path: &Path) -> bool {
+        self.runs_dir()
+            .is_ok_and(|dir| run_state_path.parent() == Some(dir.as_path()))
+            && run_state_path.extension().and_then(|e| e.to_str()) == Some("json")
+    }
+
     fn exists(&self, run_state_path: &Path) -> bool {
         run_state_path.is_file()
     }
@@ -29,6 +66,14 @@ impl RunStorePort for FsRunStore {
         save_run_state_atomic(run_state_path, state)
     }
 
+    fn read_final_text(&self, final_txt_path: &Path) -> AppResult<Option<String>> {
+        match std::fs::read_to_string(final_txt_path) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(AppError::io_path("read final txt", final_txt_path, e)),
+        }
+    }
+
     fn write_final_text(&self, final_txt_path: &Path, text: &str) -> AppResult<()> {
         std::fs::create_dir_all(final_txt_path.parent().unwrap_or_else(|| Path::new(".")))
             .map_err(|e| AppError::io_path("create final dir", final_txt_path, e))?;
@@ -39,9 +84,25 @@ impl RunStorePort for FsRunStore {
             "rename final txt",
         )
     }
+
+    fn list(&self, limit: u32) -> AppResult<Vec<TranscriptionRunListItem>> {
+        list_runs_in_dir(&self.runs_dir()?, limit)
+    }
+
+    fn archive(&self, run_state_path: &Path) -> AppResult<PathBuf> {
+        archive_run_files(run_state_path)
+    }
+
+    fn delete(&self, run_state_path: &Path) -> AppResult<()> {
+        delete_run_files(run_state_path)
+    }
+
+    fn delete_all_but_newest(&self, keep: u32) -> AppResult<u32> {
+        clean_old_runs_in_dir(&self.runs_dir()?, keep)
+    }
 }
 
-pub fn load_run_state(path: &Path) -> AppResult<TranscriptionRunState> {
+fn load_run_state(path: &Path) -> AppResult<TranscriptionRunState> {
     if !path.exists() {
         try_recover_from_bak(path);
     }
@@ -58,7 +119,7 @@ pub fn load_run_state(path: &Path) -> AppResult<TranscriptionRunState> {
     Ok(state)
 }
 
-pub fn save_run_state_atomic(path: &Path, state: &TranscriptionRunState) -> AppResult<()> {
+fn save_run_state_atomic(path: &Path, state: &TranscriptionRunState) -> AppResult<()> {
     let dir = path
         .parent()
         .ok_or_else(|| AppError::invalid_input("invalid run_state_path"))?;
@@ -103,7 +164,7 @@ fn try_recover_from_bak(path: &Path) {
 
 /// Sweep a directory restoring orphan `*.json.bak` files left by interrupted
 /// atomic writes (i.e. the `.json` sibling does not exist).
-pub fn recover_orphan_bak_files_in_dir(dir: &Path) {
+fn recover_orphan_bak_files_in_dir(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -212,7 +273,7 @@ mod tests {
         let path = dir.join("Riunione.hash.json");
         std::fs::write(&path, include_str!("fixtures/checkpoint_v1.json")).unwrap();
 
-        let state = FsRunStore.load(&path).unwrap();
+        let state = FsRunStore::new(None).load(&path).unwrap();
 
         assert_eq!(state.schema_version, RUN_STATE_SCHEMA_VERSION);
         assert_eq!(state.wav.path, "C:\\Registrazioni\\Riunione.wav");

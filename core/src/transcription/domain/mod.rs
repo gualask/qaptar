@@ -5,6 +5,7 @@ mod merge_timestamped_chunks;
 mod parakeet_choice;
 mod run_plan;
 mod run_state;
+mod runs;
 mod supported_models;
 
 pub use hardware::{ArchKind, HardwareCapabilities, OsKind};
@@ -12,11 +13,15 @@ pub use merge_timestamped_chunks::merge_timestamped_chunks;
 pub use parakeet_choice::{resolve_parakeet_choice, ParakeetChoiceReason, ResolvedParakeetChoice};
 pub use run_plan::{
     apply_options_patch, compute_chunk_plan, final_text_if_complete, new_run_state,
-    validate_override_patch, RUN_STATE_SCHEMA_VERSION,
+    validate_override_patch, DEFAULT_MAX_NEW_TOKENS, RUN_STATE_SCHEMA_VERSION,
 };
 pub use run_state::{
     ChunkRunState, ChunkStatus, TranscriptionChunkResult, TranscriptionRunChunking,
     TranscriptionRunState, TranscriptionRunWavRef,
+};
+pub use runs::{
+    checkpoint_is_recoverable, final_text_path, TranscriptionRunListItem, KEEP_RECENT_RUNS,
+    RUN_LIST_LIMIT,
 };
 pub use supported_models::{
     is_supported_transcription_model, is_supported_transcription_repo_id,

@@ -1,12 +1,12 @@
 use std::{path::PathBuf, sync::Arc};
 
-use qaptar_core::shared::kernel::{error::AppError, logging::AppLogStore};
+use qaptar_core::shared::kernel::logging::AppLogStore;
 use qaptar_core::transcription::{
     OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionFinished, OnTranscriptionLog,
-    OnTranscriptionProgress, RedoChunkTranscriptionRequest, ResumeTranscriptionRequest,
-    StartTranscriptionRequest, TranscriptionDefaults, TranscriptionState,
-    domain::{ChunkStatus, ModelRef, ParakeetTdtTuning, SkipLowLevelAudio, TranscriptionOptions},
-    infrastructure::run_store::{archive_run_files, compute_run_state_path, load_run_state},
+    OnTranscriptionProgress, RedoChunkTranscriptionRequest, RestartOutcome,
+    ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest, TranscriptionDefaults,
+    TranscriptionState,
+    domain::{ChunkStatus, final_text_path},
 };
 use rune::{AppHandle, FileDialogOptions, Tx};
 
@@ -32,7 +32,7 @@ pub fn choose_wav(_: &mut State, tx: &mut Tx) {
         }
         .filter("Audio WAV", &["wav"]),
         |state: &mut State, answer, _| {
-            if state.transcribing {
+            if state.transcribing() {
                 return;
             }
             match answer {
@@ -45,57 +45,43 @@ pub fn choose_wav(_: &mut State, tx: &mut Tx) {
 }
 
 pub fn start(state: &mut State, _: &mut Tx) {
-    if state.transcribing {
-        return;
-    }
-    let (Some(wav), Some(dir), Some(settings), Some(window)) = (
-        &state.wav,
-        &state.profile_dir,
-        &state.settings,
-        &state.window,
-    ) else {
+    let Some(request) = start_request(state) else {
         return;
     };
-    let run_path = match compute_run_state_path(dir, wav) {
-        Ok(path) => path,
-        Err(error) => {
-            state.message = Some(error.to_string());
-            return;
+    match state.asr.start(request) {
+        Ok(StartOutcome::Started { run_state_path }) => job_started(state, run_state_path),
+        Ok(StartOutcome::Existing { run_state_path }) => {
+            state.refresh_runs();
+            state.select_run(run_state_path);
         }
-    };
-    if run_path.exists() {
-        state.refresh_runs();
-        state.select_run(run_path);
-        return;
+        Err(error) => state.message = Some(error.to_string()),
     }
-    let defaults = state
+}
+
+/// A new run for the selected WAV, with the session's options or the saved ones.
+fn start_request(state: &State) -> Option<StartTranscriptionRequest> {
+    if state.transcribing() {
+        return None;
+    }
+    let (Some(wav), Some(settings), Some(window)) = (&state.wav, &state.settings, &state.window)
+    else {
+        return None;
+    };
+    let defaults: TranscriptionDefaults = state
         .session_transcription
         .clone()
         .unwrap_or_else(|| settings.transcription.get());
-    let (progress, download, chunk, finished) = callbacks(window, run_path.clone());
-    let result = state.asr.start(StartTranscriptionRequest {
+    let (progress, download, chunk, finished) = callbacks(window);
+    Some(StartTranscriptionRequest {
         wav_path: wav.clone(),
-        run_state_path: run_path.clone(),
-        options: options(&defaults),
-        chunk_len_s: defaults.chunk_len_s,
-        overlap_s: defaults.overlap_s,
+        defaults,
         on_started: None,
         on_progress: Some(progress),
         on_model_download: Some(download),
         on_log: Some(log_callback(window)),
         on_chunk: Some(chunk),
         on_finished: Some(finished),
-    });
-    job_requested(state, result, run_path);
-}
-
-pub fn can_restart_run(error: &AppError) -> bool {
-    use std::io::ErrorKind::{InvalidData, NotFound};
-    matches!(error, AppError::InvalidInput { .. })
-        || matches!(
-            error,
-            AppError::IoPath { source, .. } if matches!(source.kind(), InvalidData | NotFound)
-        )
+    })
 }
 
 pub fn request_restart(state: &mut State, _: &mut Tx) {
@@ -106,56 +92,33 @@ pub fn request_restart(state: &mut State, _: &mut Tx) {
     }
 }
 
-pub fn restart(state: &mut State, tx: &mut Tx, path: PathBuf) {
-    let (Some(wav), Some(profile)) = (&state.wav, &state.profile_dir) else {
-        return;
-    };
+pub fn restart(state: &mut State, _: &mut Tx, path: PathBuf) {
     if !state.run_needs_recovery || state.run.as_ref() != Some(&path) {
         return;
     }
-    match compute_run_state_path(profile, wav) {
-        Ok(expected) if expected == path => {}
-        Ok(_) => {
-            state.message = Some("Il checkpoint selezionato appartiene a un altro WAV.".into());
-            return;
-        }
-        Err(error) => {
-            state.message = Some(error.to_string());
-            return;
-        }
-    }
-    match load_run_state(&path) {
-        Ok(_) => {
-            state.select_run(path);
-            return;
-        }
-        Err(error) if can_restart_run(&error) => {}
-        Err(error) => {
-            state.message = Some(error.to_string());
-            return;
-        }
-    }
-    match archive_run_files(&path) {
-        Ok(archive) => {
-            state.select_wav(wav.clone());
+    let (Some(wav), Some(request)) = (state.wav.clone(), start_request(state)) else {
+        return;
+    };
+    match state.asr.restart(&path, request) {
+        Ok(RestartOutcome::Intact) => state.select_run(path),
+        Ok(RestartOutcome::Restarted { archive }) => {
+            state.select_wav(wav);
             state.refresh_runs();
-            start(state, tx);
-            if state.message.is_none() {
-                state.message = Some(format!("Checkpoint archiviato in {}.", archive.display()));
-            }
+            job_started(state, path);
+            state.message = Some(format!("Checkpoint archiviato in {}.", archive.display()));
         }
         Err(error) => state.message = Some(error.to_string()),
     }
 }
 
 pub fn resume(state: &mut State, _: &mut Tx) {
-    if state.transcribing {
+    if state.transcribing() {
         return;
     }
     let (Some(path), Some(window)) = (state.run.clone(), &state.window) else {
         return;
     };
-    let (progress, download, chunk, finished) = callbacks(window, path.clone());
+    let (progress, download, chunk, finished) = callbacks(window);
     let result = state.asr.resume(ResumeTranscriptionRequest {
         run_state_path: path.clone(),
         overrides: Default::default(),
@@ -171,13 +134,13 @@ pub fn resume(state: &mut State, _: &mut Tx) {
 }
 
 pub fn redo(state: &mut State, index: u32) {
-    if state.transcribing {
+    if state.transcribing() {
         return;
     }
     let (Some(path), Some(window)) = (state.run.clone(), &state.window) else {
         return;
     };
-    let (progress, download, chunk, finished) = callbacks(window, path.clone());
+    let (progress, download, chunk, finished) = callbacks(window);
     let result = state.asr.redo_chunk(RedoChunkTranscriptionRequest {
         run_state_path: path.clone(),
         chunk_index: index,
@@ -218,8 +181,7 @@ pub fn export_txt(state: &mut State, tx: &mut Tx) {
 }
 
 pub fn cancel(state: &mut State, _: &mut Tx) {
-    let result = state.asr.cancel().map(|_| ());
-    state.cancelling = state.transcribing && result.is_ok();
+    let result = state.asr.cancel();
     state.report(result);
 }
 
@@ -234,7 +196,7 @@ pub fn copy(state: &mut State, tx: &mut Tx) {
 
 pub fn open_txt(state: &mut State, tx: &mut Tx) {
     if let Some(path) = &state.run {
-        let result = tx.open_path(path.with_extension("final.txt"));
+        let result = tx.open_path(final_text_path(path));
         state.report(result);
     }
 }
@@ -245,17 +207,18 @@ fn job_requested(
     path: PathBuf,
 ) {
     if result.is_ok() {
-        state.transcribing = true;
-        state.cancelling = false;
-        state.progress = Some(Progress::Preparing);
-        state.run = Some(path);
+        job_started(state, path);
     }
     state.report(result);
 }
 
+fn job_started(state: &mut State, run_state_path: PathBuf) {
+    state.progress = Some(Progress::Preparing);
+    state.run = Some(run_state_path);
+}
+
 fn callbacks(
     window: &AppHandle<State>,
-    requested_path: PathBuf,
 ) -> (
     OnTranscriptionProgress,
     OnModelDownloadProgress,
@@ -266,7 +229,7 @@ fn callbacks(
     let progress = Arc::new(
         move |progress: qaptar_core::transcription::TranscriptionProgress| {
             handle.update(move |state, _| {
-                if state.transcribing {
+                if state.transcribing() {
                     state.progress = Some(Progress::Chunks(progress));
                 }
             });
@@ -276,7 +239,7 @@ fn callbacks(
     let download = Arc::new(
         move |progress: qaptar_core::transcription::application::ports::ModelDownloadProgress| {
             handle.update(move |state, _| {
-                if state.transcribing {
+                if state.transcribing() {
                     state.progress = Some(Progress::Download(progress));
                 }
             });
@@ -285,7 +248,7 @@ fn callbacks(
     let handle = window.clone();
     let chunk = Arc::new(move |index, status, text, error| {
         handle.update(move |state, _| {
-            if state.transcribing {
+            if state.transcribing() {
                 state.chunks.insert(
                     index,
                     ChunkPreview {
@@ -298,11 +261,8 @@ fn callbacks(
         });
     });
     let handle = window.clone();
-    let finished = Arc::new(move |result, path: Option<PathBuf>| {
-        let path = path.unwrap_or_else(|| requested_path.clone());
+    let finished = Arc::new(move |result, path: PathBuf| {
         handle.update(move |state, _| {
-            state.transcribing = false;
-            state.cancelling = false;
             state.progress = None;
             let message = match result {
                 TranscriptionState::Completed { .. } => None,
@@ -313,7 +273,7 @@ fn callbacks(
                 _ => None,
             };
             state.refresh_runs();
-            if path.is_file() {
+            if state.asr.run_exists(&path) {
                 state.select_run(path);
             } else {
                 state.run = None;
@@ -335,28 +295,4 @@ fn log_callback(window: &AppHandle<State>) -> OnTranscriptionLog {
             state.asr.append_log_entry(level, message, path);
         });
     })
-}
-
-fn options(defaults: &TranscriptionDefaults) -> TranscriptionOptions {
-    let tuning = &defaults.parakeet_tdt;
-    TranscriptionOptions {
-        model: ModelRef {
-            repo_id: defaults.model_repo_id.clone(),
-            revision: defaults.model_revision.clone(),
-        },
-        language: defaults.language.clone(),
-        return_timestamps: defaults.return_timestamps,
-        max_new_tokens: 256,
-        cpu_threads: defaults.cpu_threads,
-        parakeet_tdt: ParakeetTdtTuning {
-            skip_low_level: SkipLowLevelAudio {
-                enabled: tuning.skip_low_level_enabled,
-                rms_threshold: tuning.skip_low_level_rms_threshold,
-                peak_abs_threshold: tuning.skip_low_level_peak_abs_threshold,
-            },
-            drop_punct_only: tuning.drop_punct_only,
-            encoder_backend: tuning.encoder_backend,
-            precision_override: tuning.precision_override,
-        },
-    }
 }

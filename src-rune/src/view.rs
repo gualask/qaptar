@@ -76,7 +76,7 @@ fn sidebar(state: &State) -> El {
     if state.recording_active() && state.workspace != Workspace::Recording {
         section = section.child(muted("Registrazione in corso").wrap());
     }
-    if state.transcribing && state.workspace != Workspace::Transcription {
+    if state.transcribing() && state.workspace != Workspace::Transcription {
         section = section.child(muted("Trascrizione in corso").wrap());
     }
     col()
@@ -114,7 +114,7 @@ fn sidebar(state: &State) -> El {
                 ))
                 .child(button(
                     "Esci",
-                    !state.recording_active() && !state.transcribing,
+                    !state.recording_active() && !state.transcribing(),
                     |_, tx| tx.quit(),
                 )),
         )

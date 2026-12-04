@@ -158,7 +158,7 @@ pub(super) fn finalize_job(
     result: AppResult<Transcript>,
     on_finished: Option<OnTranscriptionFinished>,
 ) {
-    let (state_to_emit, cancelled) = {
+    let state_to_emit = {
         let mut inner = inner_for_joiner.lock().unwrap();
         let Some(job) = inner.job.as_ref() else {
             return;
@@ -183,18 +183,11 @@ pub(super) fn finalize_job(
                 message: e.to_string(),
             },
         };
-        (inner.state.clone(), cancelled)
+        inner.state.clone()
     };
 
     if let Some(cb) = on_finished {
-        cb(
-            state_to_emit,
-            if cancelled {
-                Some(ctx.run_state_path)
-            } else {
-                None
-            },
-        );
+        cb(state_to_emit, ctx.run_state_path);
     }
 }
 
