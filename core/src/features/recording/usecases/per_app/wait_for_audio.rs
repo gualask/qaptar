@@ -9,7 +9,7 @@ use super::Deps;
 
 const COMPONENT: &str = "per_app";
 
-pub(super) fn resolve_windows_per_app_pid_wait_for_audio(
+pub(super) fn resolve_per_app_pid_wait_for_audio(
     deps: &Deps<'_>,
     selection: &AppSelector,
     render_device_id: Option<&str>,

@@ -103,11 +103,8 @@ impl RecordingService {
         let inner_for_state = Arc::clone(&self.inner);
         let recorder_in_thread = Arc::clone(&self.ports.recorder);
 
-        #[cfg(windows)]
         let processes_in_thread = Arc::clone(&self.ports.processes);
-        #[cfg(windows)]
         let audio_sessions_in_thread = Arc::clone(&self.ports.audio_sessions);
-        #[cfg(windows)]
         let process_loopback_in_thread = Arc::clone(&self.ports.process_loopback);
         let controls = RecordingControls {
             stop: stop_in_thread,
@@ -117,13 +114,7 @@ impl RecordingService {
             on_level_meter,
         };
         let recording_thread = thread::spawn(move || {
-            #[cfg(not(windows))]
-            let per_app_deps = crate::features::recording::usecases::windows_per_app::Deps {
-                _phantom: std::marker::PhantomData,
-            };
-
-            #[cfg(windows)]
-            let per_app_deps = crate::features::recording::usecases::windows_per_app::Deps {
+            let per_app_deps = crate::features::recording::usecases::per_app::Deps {
                 processes: processes_in_thread.as_ref(),
                 audio_sessions: audio_sessions_in_thread.as_ref(),
                 process_loopback: process_loopback_in_thread.as_ref(),
@@ -135,6 +126,7 @@ impl RecordingService {
                     render_device_id_in_thread.as_deref(),
                     wait_for_audio_in_thread,
                     &controls.stop,
+                    recorder_in_thread.as_ref(),
                     &per_app_deps,
                 )? {
                     Some(t) => t,

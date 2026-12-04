@@ -8,6 +8,10 @@ use crate::shared::error::{AppError, AppResult};
 pub struct MacRecorder;
 
 impl RecorderPort for MacRecorder {
+    fn supports_app_capture(&self) -> bool {
+        false
+    }
+
     fn record_to_wav(&self, req: RecordToWavRequest<'_>) -> AppResult<()> {
         let out_spec = req.profile.spec();
 

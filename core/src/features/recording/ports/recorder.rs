@@ -15,4 +15,7 @@ pub struct RecordToWavRequest<'a> {
 
 pub trait RecorderPort: Send + Sync {
     fn record_to_wav(&self, req: RecordToWavRequest<'_>) -> AppResult<()>;
+
+    /// Whether this recorder can capture a single application (`CaptureMode::App`).
+    fn supports_app_capture(&self) -> bool;
 }

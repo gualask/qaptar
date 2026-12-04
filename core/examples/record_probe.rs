@@ -1,5 +1,5 @@
 //! Native recording smoke probe: exercises the real system-mix recording path
-//! (`MacRecorder::record_to_wav`) without launching the app, in app-like
+//! (the platform recorder chosen by `wiring::recording_ports`) without launching the app, in app-like
 //! conditions (level meter callback enabled).
 //!
 //! Use it to answer "is the bug in the UI or in the native layer?" and to
@@ -23,8 +23,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use qaptar_core::domain::{AudioProfile, CaptureMode, MicMode, RecordingControls};
-use qaptar_core::features::recording::ports::recorder::{RecordToWavRequest, RecorderPort};
-use qaptar_core::infrastructure::macos::recording::recorder_port::MacRecorder;
+use qaptar_core::features::recording::ports::recorder::RecordToWavRequest;
 
 fn env_parse<T: std::str::FromStr>(name: &str, default: T) -> T {
     std::env::var(name)
@@ -42,6 +41,7 @@ fn main() {
     };
     println!("mic_mode: {mic_mode:?}, sessions: {sessions}, stop_ms: {stop_ms}");
 
+    let recorder = qaptar_core::wiring::recording_ports().recorder;
     for session in 0..sessions {
         let path = std::env::temp_dir().join(format!("qaptar-record-probe-{session}.wav"));
 
@@ -64,7 +64,7 @@ fn main() {
         });
 
         let started = std::time::Instant::now();
-        let result = MacRecorder.record_to_wav(RecordToWavRequest {
+        let result = recorder.record_to_wav(RecordToWavRequest {
             path: &path,
             profile: AudioProfile::Speech,
             mode: CaptureMode::SystemMix,

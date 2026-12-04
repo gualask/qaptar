@@ -11,7 +11,7 @@ pub use audio_sessions::AudioSessionsPort;
 pub use process_loopback::ProcessLoopbackPort;
 pub use processes::ProcessesPort;
 pub use recorder::{RecordToWavRequest, RecorderPort};
-pub use recording::RecordingPorts;
+pub use recording::{PlatformRecordingPorts, RecordingPorts};
 pub use render_devices::RenderDevicesPort;
 pub use startup_probe::StartupProbePort;
 pub use wav_tools::WavToolsPort;

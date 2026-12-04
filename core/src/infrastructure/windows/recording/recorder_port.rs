@@ -8,6 +8,10 @@ use crate::shared::error::{AppError, AppResult};
 pub struct WindowsRecorder;
 
 impl RecorderPort for WindowsRecorder {
+    fn supports_app_capture(&self) -> bool {
+        true
+    }
+
     fn record_to_wav(&self, req: RecordToWavRequest<'_>) -> AppResult<()> {
         let out_spec = req.profile.spec();
 

@@ -1,32 +1,18 @@
-#[cfg(windows)]
 mod match_candidates;
-#[cfg(windows)]
 mod wait_for_audio;
 
-#[cfg(windows)]
+use crate::features::recording::ports::AudioSessionsPort;
+use crate::features::recording::ports::ProcessLoopbackPort;
+use crate::features::recording::ports::ProcessesPort;
 use crate::shared::error::{AppError, AppResult};
 
-#[cfg(windows)]
-use crate::features::recording::ports::AudioSessionsPort;
-#[cfg(windows)]
-use crate::features::recording::ports::ProcessLoopbackPort;
-#[cfg(windows)]
-use crate::features::recording::ports::ProcessesPort;
-
-#[cfg(windows)]
 pub struct Deps<'a> {
     pub processes: &'a dyn ProcessesPort,
     pub audio_sessions: &'a dyn AudioSessionsPort,
     pub process_loopback: &'a dyn ProcessLoopbackPort,
 }
 
-#[cfg(not(windows))]
-pub struct Deps<'a> {
-    pub(crate) _phantom: std::marker::PhantomData<&'a ()>,
-}
-
-#[cfg(windows)]
-pub fn resolve_windows_per_app_pid(
+pub fn resolve_per_app_pid(
     deps: &Deps<'_>,
     selection: &crate::domain::AppSelector,
 ) -> AppResult<u32> {
@@ -56,17 +42,11 @@ pub fn resolve_windows_per_app_pid(
     Ok(candidates[0])
 }
 
-#[cfg(windows)]
-pub fn resolve_windows_per_app_pid_wait_for_audio(
+pub fn resolve_per_app_pid_wait_for_audio(
     deps: &Deps<'_>,
     selection: &crate::domain::AppSelector,
     render_device_id: Option<&str>,
     stop: &std::sync::atomic::AtomicBool,
 ) -> AppResult<Option<u32>> {
-    wait_for_audio::resolve_windows_per_app_pid_wait_for_audio(
-        deps,
-        selection,
-        render_device_id,
-        stop,
-    )
+    wait_for_audio::resolve_per_app_pid_wait_for_audio(deps, selection, render_device_id, stop)
 }

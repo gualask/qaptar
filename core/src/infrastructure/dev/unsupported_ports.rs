@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::domain::{CaptureMode, MicMode};
 use crate::features::recording::dto::{ProcessInfo, RenderDeviceInfo};
 use crate::features::recording::ports::audio_sessions::AudioSessionsPort;
@@ -6,11 +8,16 @@ use crate::features::recording::ports::processes::ProcessesPort;
 use crate::features::recording::ports::recorder::{RecordToWavRequest, RecorderPort};
 use crate::features::recording::ports::render_devices::RenderDevicesPort;
 use crate::features::recording::ports::startup_probe::StartupProbePort;
+use crate::features::recording::ports::PlatformRecordingPorts;
 use crate::shared::error::{AppError, AppResult};
 
 pub struct UnsupportedRecorderPort;
 
 impl RecorderPort for UnsupportedRecorderPort {
+    fn supports_app_capture(&self) -> bool {
+        false
+    }
+
     fn record_to_wav(&self, _req: RecordToWavRequest<'_>) -> AppResult<()> {
         Err(AppError::unsupported_platform("recording"))
     }
@@ -68,5 +75,16 @@ impl StartupProbePort for UnsupportedStartupProbePort {
         _render_device_id: Option<&str>,
     ) -> Vec<String> {
         vec!["unsupported platform: recording".to_string()]
+    }
+}
+
+pub fn recording_ports() -> PlatformRecordingPorts {
+    PlatformRecordingPorts {
+        recorder: Arc::new(UnsupportedRecorderPort),
+        processes: Arc::new(UnsupportedProcessesPort),
+        audio_sessions: Arc::new(UnsupportedAudioSessionsPort),
+        process_loopback: Arc::new(UnsupportedProcessLoopbackPort),
+        render_devices: Arc::new(UnsupportedRenderDevicesPort),
+        startup_probe: Arc::new(UnsupportedStartupProbePort),
     }
 }
