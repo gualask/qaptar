@@ -1,6 +1,4 @@
-use qaptar_core::features::transcription::domain::{
-    ParakeetEncoderBackend, ParakeetPrecisionOverride,
-};
+use qaptar_core::transcription::domain::{ParakeetEncoderBackend, ParakeetPrecisionOverride};
 use rune::{El, TextEdit, TextStyle, col, oklch, row, text_input};
 
 use crate::{

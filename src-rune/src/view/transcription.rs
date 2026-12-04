@@ -8,7 +8,7 @@ use crate::{
     state::State,
     transcription::{self, Progress},
 };
-use qaptar_core::features::transcription::domain::ChunkStatus;
+use qaptar_core::transcription::domain::ChunkStatus;
 use rune::{El, ScrollSpec, Shape, canvas_with, col, row};
 
 pub(super) fn sidebar(state: &State) -> El {

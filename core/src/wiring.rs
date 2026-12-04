@@ -1,25 +1,27 @@
 use std::sync::Arc;
 
-use crate::features::recording::ports::{PlatformRecordingPorts, WavToolsPort};
-use crate::features::recording::{
+use crate::recording::application::ports::{PlatformRecordingPorts, WavToolsPort};
+use crate::recording::infrastructure::wav_tools::FormatsWavToolsPort;
+use crate::recording::{
     DiagnosticsPorts, DiagnosticsService, RecordingPorts, RecordingService, SystemQueryPorts,
     SystemQueryService, WavToolsPorts, WavToolsService,
 };
-use crate::features::transcription::ports::ModelResolverPort;
-use crate::features::transcription::{TranscriptionPorts, TranscriptionService};
-use crate::infrastructure::dev::unsupported_transcription::UnsupportedModelResolver;
-use crate::infrastructure::formats::ports::{FormatsWavSourcePort, FormatsWavToolsPort};
-use crate::infrastructure::system::ports::HostHardwareProbe;
-use crate::infrastructure::transcription::hf_hub_model_resolver::HfHubModelResolver;
-use crate::infrastructure::transcription::ort_transcription_engine::OrtTranscriptionEngine;
+use crate::transcription::application::ports::ModelResolverPort;
+use crate::transcription::infrastructure::hardware_detect::HostHardwareProbe;
+use crate::transcription::infrastructure::hf_hub_model_resolver::HfHubModelResolver;
+use crate::transcription::infrastructure::ort::ort_transcription_engine::OrtTranscriptionEngine;
+use crate::transcription::infrastructure::run_store::FsRunStore;
+use crate::transcription::infrastructure::unsupported::UnsupportedModelResolver;
+use crate::transcription::infrastructure::wav_source::FormatsWavSourcePort;
+use crate::transcription::{TranscriptionPorts, TranscriptionService};
 
 // The only place that chooses among the platforms.
-#[cfg(all(not(windows), not(target_os = "macos")))]
-pub use crate::infrastructure::dev::unsupported_ports::recording_ports;
 #[cfg(target_os = "macos")]
-pub use crate::infrastructure::macos::recording_ports;
+pub use crate::recording::infrastructure::macos::recording_ports;
+#[cfg(all(not(windows), not(target_os = "macos")))]
+pub use crate::recording::infrastructure::unsupported::recording_ports;
 #[cfg(windows)]
-pub use crate::infrastructure::windows::recording_ports;
+pub use crate::recording::infrastructure::windows::recording_ports;
 
 pub fn build_app_services() -> (
     RecordingService,
@@ -62,6 +64,7 @@ pub fn build_app_services() -> (
         model_resolver,
         hardware: Arc::new(HostHardwareProbe),
         wav_source: Arc::new(FormatsWavSourcePort),
+        run_store: Arc::new(FsRunStore),
     });
 
     (

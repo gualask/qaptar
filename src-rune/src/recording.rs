@@ -3,14 +3,12 @@ pub mod live;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use qaptar_core::{
-    features::recording::{
+    recording::{
         LogLevel, RecordingState, StartRecordingRequest,
         domain::{CaptureMode, MicMode},
+        infrastructure::output_dir::{normalize_dir_for_display, resolve_output_dir_or_default},
     },
-    shared::{
-        kernel::diagnostic::debug_log,
-        paths::{normalize_dir_for_display, resolve_output_dir_or_default},
-    },
+    shared::kernel::diagnostic::debug_log,
 };
 use rune::{FileDialogOptions, Tx};
 

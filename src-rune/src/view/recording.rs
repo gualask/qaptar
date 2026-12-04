@@ -6,7 +6,7 @@ use crate::{
     state::{State, Workspace},
     transcription,
 };
-use qaptar_core::features::recording::{
+use qaptar_core::recording::{
     RecordingState,
     domain::{AudioProfile, MicMode},
 };

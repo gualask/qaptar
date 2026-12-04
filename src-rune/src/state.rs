@@ -6,16 +6,16 @@ use crate::{
     transcription::{ChunkPreview, Progress, can_restart_run},
     tray::RecordingIcon,
 };
-use qaptar_core::features::{
+use qaptar_core::shared::settings_service::{SettingsService, TranscriptionDefaults};
+use qaptar_core::{
     recording::{DiagnosticsService, RecordingService, RecordingState, WavToolsService},
     transcription::{
         TranscriptionService,
-        usecases::{
+        infrastructure::run_store::{
             TranscriptionRunListItem, list_runs_in_dir, load_run_state, transcription_runs_dir,
         },
     },
 };
-use qaptar_core::shared::settings_service::{SettingsService, TranscriptionDefaults};
 use rune::{AppHandle, Tray};
 
 use crate::recording::live::LiveRecording;
@@ -214,8 +214,9 @@ impl State {
         self.run = None;
         self.run_needs_recovery = false;
         if let Some(dir) = &self.profile_dir {
-            match qaptar_core::features::transcription::usecases::compute_run_state_path(dir, &path)
-            {
+            match qaptar_core::transcription::infrastructure::run_store::compute_run_state_path(
+                dir, &path,
+            ) {
                 Ok(run) if run.is_file() => self.select_run(run),
                 Ok(_) => {}
                 Err(error) => self.message = Some(error.to_string()),

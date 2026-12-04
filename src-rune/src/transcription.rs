@@ -1,15 +1,15 @@
 use std::{path::PathBuf, sync::Arc};
 
-use qaptar_core::features::transcription::{
+use qaptar_core::shared::{
+    kernel::{error::AppError, logging::AppLogStore},
+    settings_service::TranscriptionDefaults,
+};
+use qaptar_core::transcription::{
     OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionFinished, OnTranscriptionLog,
     OnTranscriptionProgress, RedoChunkTranscriptionRequest, ResumeTranscriptionRequest,
     StartTranscriptionRequest, TranscriptionState,
     domain::{ChunkStatus, ModelRef, ParakeetTdtTuning, SkipLowLevelAudio, TranscriptionOptions},
-    usecases::{archive_run_files, compute_run_state_path, load_run_state},
-};
-use qaptar_core::shared::{
-    kernel::{error::AppError, logging::AppLogStore},
-    settings_service::TranscriptionDefaults,
+    infrastructure::run_store::{archive_run_files, compute_run_state_path, load_run_state},
 };
 use rune::{AppHandle, FileDialogOptions, Tx};
 
@@ -23,8 +23,8 @@ pub struct ChunkPreview {
 
 pub enum Progress {
     Preparing,
-    Download(qaptar_core::features::transcription::ports::ModelDownloadProgress),
-    Chunks(qaptar_core::features::transcription::TranscriptionProgress),
+    Download(qaptar_core::transcription::application::ports::ModelDownloadProgress),
+    Chunks(qaptar_core::transcription::TranscriptionProgress),
 }
 
 pub fn choose_wav(_: &mut State, tx: &mut Tx) {
@@ -267,7 +267,7 @@ fn callbacks(
 ) {
     let handle = window.clone();
     let progress = Arc::new(
-        move |progress: qaptar_core::features::transcription::TranscriptionProgress| {
+        move |progress: qaptar_core::transcription::TranscriptionProgress| {
             handle.update(move |state, _| {
                 if state.transcribing {
                     state.progress = Some(Progress::Chunks(progress));
@@ -277,7 +277,7 @@ fn callbacks(
     );
     let handle = window.clone();
     let download = Arc::new(
-        move |progress: qaptar_core::features::transcription::ports::ModelDownloadProgress| {
+        move |progress: qaptar_core::transcription::application::ports::ModelDownloadProgress| {
             handle.update(move |state, _| {
                 if state.transcribing {
                     state.progress = Some(Progress::Download(progress));

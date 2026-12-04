@@ -1,4 +1,4 @@
-use qaptar_core::features::recording::RecordingState;
+use qaptar_core::recording::RecordingState;
 use rune::TrayIcon;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

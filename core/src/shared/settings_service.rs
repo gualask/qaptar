@@ -3,7 +3,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-use crate::features::recording::domain::{AudioProfile, CaptureMode, MicMode};
+use crate::recording::domain::{AudioProfile, CaptureMode, MicMode};
 use crate::shared::kernel::error::{AppError, AppResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,9 +34,9 @@ pub struct ParakeetTdtDefaults {
     #[serde(default = "default_drop_punct_only")]
     pub drop_punct_only: bool,
     #[serde(default)]
-    pub encoder_backend: crate::features::transcription::domain::ParakeetEncoderBackend,
+    pub encoder_backend: crate::transcription::domain::ParakeetEncoderBackend,
     #[serde(default)]
-    pub precision_override: crate::features::transcription::domain::ParakeetPrecisionOverride,
+    pub precision_override: crate::transcription::domain::ParakeetPrecisionOverride,
 }
 
 impl Default for ParakeetTdtDefaults {
@@ -46,9 +46,8 @@ impl Default for ParakeetTdtDefaults {
             skip_low_level_rms_threshold: default_skip_low_level_rms_threshold(),
             skip_low_level_peak_abs_threshold: default_skip_low_level_peak_abs_threshold(),
             drop_punct_only: default_drop_punct_only(),
-            encoder_backend: crate::features::transcription::domain::ParakeetEncoderBackend::Auto,
-            precision_override:
-                crate::features::transcription::domain::ParakeetPrecisionOverride::Auto,
+            encoder_backend: crate::transcription::domain::ParakeetEncoderBackend::Auto,
+            precision_override: crate::transcription::domain::ParakeetPrecisionOverride::Auto,
         }
     }
 }

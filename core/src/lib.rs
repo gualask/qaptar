@@ -1,4 +1,4 @@
-pub mod features;
-pub mod infrastructure;
+pub mod recording;
 pub mod shared;
+pub mod transcription;
 pub mod wiring;

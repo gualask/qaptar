@@ -5,7 +5,7 @@ use std::{
 };
 
 use qaptar_core::{
-    features::recording::{
+    recording::{
         RecordingState,
         domain::{LevelMeterSample, LevelMeterSource, OnLevelMeter},
     },

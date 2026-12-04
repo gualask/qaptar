@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use qaptar_core::features::transcription::usecases::{
+use qaptar_core::transcription::infrastructure::run_store::{
     clean_old_runs_in_dir, delete_run_files, transcription_runs_dir,
 };
 use rune::{FileDialogOptions, Tx};
