@@ -43,14 +43,6 @@ pub enum AppError {
     /// name; the module's interface finds it with `AppError::rule`.
     #[error(transparent)]
     Rule(Box<dyn std::error::Error + Send + Sync>),
-
-    #[cfg(windows)]
-    #[error("{op} failed: {source}")]
-    Windows {
-        op: &'static str,
-        #[source]
-        source: windows::core::Error,
-    },
 }
 
 impl AppError {
@@ -105,11 +97,6 @@ impl AppError {
             Self::Rule(error) => error.downcast_ref::<T>(),
             _ => None,
         }
-    }
-
-    #[cfg(windows)]
-    pub fn windows(op: &'static str, source: windows::core::Error) -> Self {
-        Self::Windows { op, source }
     }
 }
 

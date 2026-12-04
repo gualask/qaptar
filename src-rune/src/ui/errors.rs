@@ -62,7 +62,5 @@ pub fn core_error_text(error: &AppError) -> String {
             format!("Impossibile accedere a {} ({source}).", path.display())
         }
         AppError::Rule(rule) => format!("Operazione non riuscita: {rule}."),
-        #[cfg(windows)]
-        AppError::Windows { op, source } => format!("Errore di sistema ({op}): {source}."),
     }
 }
