@@ -1,3 +1,4 @@
+use std::fmt;
 use std::path::PathBuf;
 
 use crate::shared::kernel::logging::LogLevel;
@@ -45,6 +46,40 @@ impl TranscriptionEvent {
             Self::ChunkFailed { .. } => LogLevel::Error,
             Self::KvCacheFallback | Self::EngineWarning(_) => LogLevel::Warn,
             _ => LogLevel::Info,
+        }
+    }
+}
+
+/// The English line of the diagnostic log; the user reads the shell's.
+impl fmt::Display for TranscriptionEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DecodingWav { wav_path } => write!(f, "decoding WAV {}", wav_path.display()),
+            Self::WavDecoded { duration_s } => write!(f, "WAV decoded ({duration_s:.1} s)"),
+            Self::AudioStats {
+                peak_abs,
+                rms,
+                mean,
+            } => write!(
+                f,
+                "audio stats (mono 16 kHz): peak {peak_abs:.4}, rms {rms:.4}, mean {mean:.5}"
+            ),
+            Self::ResolvingModel => write!(f, "resolving model"),
+            Self::ModelReady { repo_id, revision } => {
+                write!(f, "model ready: {repo_id}@{revision}")
+            }
+            Self::TranscribingChunk { number, total } => {
+                write!(f, "transcribing chunk {number}/{total}")
+            }
+            Self::ChunkFailed {
+                number,
+                total,
+                error,
+            } => write!(f, "chunk {number}/{total} failed: {error}"),
+            Self::Cancelling => write!(f, "cancelling"),
+            Self::FinalizingTranscript => write!(f, "finalizing transcript"),
+            Self::KvCacheFallback => write!(f, "KV cache failed, using the fallback decoding"),
+            Self::EngineWarning(warning) => write!(f, "engine warning: {warning}"),
         }
     }
 }

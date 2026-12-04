@@ -25,7 +25,8 @@ Questo documento descrive come qaptar gestisce i messaggi verso la GUI e come (o
 - Scopo: diagnosi tecnica (WASAPI, activation, per-app PID resolve, ecc.).
 - Dove viene scritto: **stesso path del WAV**, con estensione `.log` (es: `.../qaptar-xyz.wav` → `.../qaptar-xyz.log`).
 - Toggle: runtime-only (non persistito in config), attivabile in **Mostra log → Attiva file di log**.
-- Sessione: `RecordingService` la apre quando conosce il path del WAV e la chiude a fine registrazione.
+- Sessione: la apre il servizio che lavora su un WAV, `RecordingService` quando ne sceglie il path e `TranscriptionService` quando il job lo carica, e la chiude a fine job. Il file si apre in append: una trascrizione aggiunge le sue righe al log della registrazione dello stesso WAV.
+- Sovrapposizioni: registrazione e trascrizione possono girare insieme, ma il file aperto è uno. L’ultima sessione aperta riceve le righe, e ogni servizio chiude solo la sessione del proprio WAV.
 - Dove vive nel codice:
   - writer del file: [debug_log.rs](../core/src/shared/kernel/diagnostic/debug_log.rs)
 - I messaggi sono in inglese.
@@ -80,19 +81,26 @@ Per `mic_mode=auto`:
 
 Questi eventi sono emessi su transizioni stato (non in loop ad alta frequenza), quindi l’impatto prestazionale è trascurabile.
 
-### Header e “session config”
+### Ciclo di vita della sessione
 
-All’inizio di una sessione (quando viene determinato il path del WAV) vengono scritti:
+Ogni sessione si apre con `component=session msg="start"`, con `wav_path` e `app_version`, e si chiude con `msg="finished"` e il campo `outcome`.
 
-- `component=session msg="start"` con `wav_path` e `app_version`
-- `component=session msg="config"` con dettagli utili (job_id, out_dir, label, filestamp, profile, mic_mode, wait_for_audio, render_device_id, target e, per un’app, selector_type e selector_value)
+Registrazione:
 
-## Canali indipendenti
+- `msg="config"` con i dettagli (job_id, out_dir, label, filestamp, profile, mic_mode, wait_for_audio, render_device_id, target e, per un’app, selector_type e selector_value)
+- `msg="capture started"`, quando la cattura parte (per un’app, dopo l’attesa del suo audio)
+- `component=startup_probe`, una riga per ogni formato rilevato all’avvio
+- `msg="stop requested"`
+- in chiusura: `finished` con `outcome="saved"` o `outcome="error"` ed `error`; oppure `force stopped` o `stop timed out` con `partial_wav`
 
-I due canali non si scambiano messaggi:
+Trascrizione:
 
-- un messaggio UI (`append_log` / `append_log_entry` dei servizi) resta nella lista in memoria e non viene scritto nel file `.log`;
-- un evento scritto con `debug_log::event(...)` va solo nel file e non compare nella console UI.
+- `component=transcription`, una riga per ogni `TranscriptionEvent`, nel testo inglese del suo `Display`
+- in chiusura: `finished` con `outcome` `completed`, `cancelled` o `error`
+
+## Console e file
+
+Ogni momento che la console mostra in italiano, il core lo scrive nel file in inglese (sezione precedente). La regola è **one-way**: il file può contenere più dettaglio della console, ma non il contrario. Un evento scritto con `debug_log::event(...)` va solo nel file.
 
 ### Caso trascrizione: warning KV cache
 

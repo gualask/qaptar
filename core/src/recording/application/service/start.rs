@@ -158,6 +158,12 @@ impl RecordingService {
                 };
             }
 
+            crate::shared::kernel::diagnostic::debug_log::event(
+                "info",
+                "session",
+                "capture started",
+                &[],
+            );
             if let Some(cb) = on_started_in_thread {
                 cb(path_string_in_thread.clone());
             }
@@ -198,6 +204,7 @@ impl RecordingService {
                 }
             };
 
+            // A job taken by a force-stop has already ended its session.
             let (state_to_emit, stop_was_user) = {
                 let mut inner = inner_for_joiner.lock().unwrap();
                 let Some(job) = inner.job.as_ref() else {
@@ -220,22 +227,29 @@ impl RecordingService {
                 )
             };
 
+            match &state_to_emit {
+                RecordingState::Error {
+                    failure: RecordingFailure::Capture(error),
+                } => crate::shared::kernel::diagnostic::debug_log::end_session_for_wav(
+                    &path_for_joiner,
+                    "error",
+                    "finished",
+                    &[("outcome", "error"), ("error", &error.to_string())],
+                ),
+                _ => crate::shared::kernel::diagnostic::debug_log::end_session_for_wav(
+                    &path_for_joiner,
+                    "info",
+                    "finished",
+                    &[("outcome", "saved")],
+                ),
+            }
+
             if let Some(cb) = on_finished_for_joiner {
                 cb(
                     state_to_emit,
                     stop_was_user,
                     path_for_joiner.display().to_string(),
                 );
-            }
-
-            if crate::shared::kernel::diagnostic::debug_log::is_enabled() {
-                crate::shared::kernel::diagnostic::debug_log::event(
-                    "info",
-                    "session",
-                    "finished",
-                    &[],
-                );
-                crate::shared::kernel::diagnostic::debug_log::stop_session();
             }
         });
 

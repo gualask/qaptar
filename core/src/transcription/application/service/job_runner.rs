@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::shared::kernel::diagnostic::debug_log;
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::{
     RunStorePort, TranscriptionEngineRequest, TranscriptionPorts,
@@ -88,6 +89,42 @@ struct ProcessPendingChunksArgs<'a> {
     stop_honored: &'a Arc<AtomicBool>,
 }
 
+impl WorkerCallbacks {
+    /// Also writes the job's events to the diagnostic log, in a session
+    /// opened for the WAV once the job knows it.
+    fn with_debug_log(self) -> Self {
+        let WorkerCallbacks {
+            on_started,
+            on_progress,
+            on_model_download,
+            on_event,
+            on_chunk,
+        } = self;
+        Self {
+            on_started: Some(Arc::new(move |wav_path: PathBuf| {
+                debug_log::start_session_for_wav(&wav_path);
+                if let Some(cb) = &on_started {
+                    cb(wav_path);
+                }
+            })),
+            on_event: Some(Arc::new(move |event: TranscriptionEvent| {
+                debug_log::event(
+                    event.level().as_str(),
+                    TRANSCRIPTION_DEBUG_COMPONENT,
+                    event.to_string(),
+                    &[],
+                );
+                if let Some(cb) = &on_event {
+                    cb(event);
+                }
+            })),
+            on_progress,
+            on_model_download,
+            on_chunk,
+        }
+    }
+}
+
 pub(super) fn run_worker(
     mode: RunWorkerMode,
     callbacks: WorkerCallbacks,
@@ -95,6 +132,7 @@ pub(super) fn run_worker(
     stop: &Arc<AtomicBool>,
     stop_honored: &Arc<AtomicBool>,
 ) -> AppResult<Transcript> {
+    let callbacks = callbacks.with_debug_log();
     match mode {
         RunWorkerMode::StartNew {
             wav_path,
@@ -155,6 +193,29 @@ pub(super) fn finalize_job(
     result: AppResult<Transcript>,
     on_finished: Option<OnTranscriptionFinished>,
 ) {
+    let cancelled = ctx.stop_requested_by_user.load(Ordering::Relaxed)
+        && ctx.stop_honored.load(Ordering::Relaxed);
+    match &result {
+        Ok(_) if cancelled => debug_log::end_session_for_wav(
+            &ctx.wav_path,
+            "info",
+            "finished",
+            &[("outcome", "cancelled")],
+        ),
+        Ok(_) => debug_log::end_session_for_wav(
+            &ctx.wav_path,
+            "info",
+            "finished",
+            &[("outcome", "completed")],
+        ),
+        Err(error) => debug_log::end_session_for_wav(
+            &ctx.wav_path,
+            "error",
+            "finished",
+            &[("outcome", "error"), ("error", &error.to_string())],
+        ),
+    }
+
     let state_to_emit = {
         let mut inner = inner_for_joiner.lock().unwrap();
         let Some(job) = inner.job.as_ref() else {
@@ -165,8 +226,6 @@ pub(super) fn finalize_job(
         }
 
         inner.job = None;
-        let cancelled = ctx.stop_requested_by_user.load(Ordering::Relaxed)
-            && ctx.stop_honored.load(Ordering::Relaxed);
         inner.state = match result {
             Ok(_) if cancelled => TranscriptionState::Cancelled {
                 wav_path: ctx.wav_path.clone(),

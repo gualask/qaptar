@@ -10,6 +10,17 @@ pub enum LogLevel {
     Error,
 }
 
+impl LogLevel {
+    /// The level as the diagnostic log writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Warn => "warn",
+            Self::Error => "error",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct LogEntry {
     pub ts_ms: u64,

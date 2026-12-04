@@ -198,6 +198,7 @@ impl RecordingService {
         job.stop.store(true, Ordering::SeqCst);
 
         let job_id = job.id;
+        debug_log::event("info", "session", "stop requested", &[]);
         inner.state = RecordingState::Stopping {
             path: job.path.clone(),
             requested_at_ms: now_ms(),
@@ -231,6 +232,12 @@ impl RecordingService {
         inner.state = RecordingState::Error {
             failure: RecordingFailure::ForceStopped,
         };
+        debug_log::end_session_for_wav(
+            &job.path,
+            "warn",
+            "force stopped",
+            &[("partial_wav", &job.path)],
+        );
         Ok(ForceStopOutcome {
             state: inner.state.clone(),
             partial_wav: Some(job.path),
@@ -281,13 +288,18 @@ fn force_stop_if_still_stopping(inner: &Mutex<Inner>, job_id: u64) {
         inner.state = RecordingState::Error {
             failure: RecordingFailure::StopTimedOut,
         };
+        debug_log::end_session_for_wav(
+            &job.path,
+            "warn",
+            "stop timed out",
+            &[("partial_wav", &job.path)],
+        );
         let outcome = ForceStopOutcome {
             state: inner.state.clone(),
             partial_wav: Some(job.path),
         };
         (outcome, job.on_force_stopped)
     };
-    debug_log::stop_session();
     if let Some(callback) = callback {
         callback(outcome);
     }
