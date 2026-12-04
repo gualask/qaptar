@@ -10,7 +10,7 @@ Power-user tecnici (dev, ricercatori, giornalisti) che registrano audio di siste
 
 ## Product Purpose
 
-App nativa macOS in Rune e Rust per catturare l’audio in uscita dal sistema opzionalmente con microfono, salvando WAV ad alta qualità destinati a pipeline di trascrizione. Successo = l'utente avvia/ferma una registrazione senza pensare, sa sempre cosa sta registrando, e i file finiscono dove se li aspetta con la qualità giusta.
+App nativa in Rune e Rust per Windows e macOS, che cattura l’audio in uscita dal sistema o, su Windows, da una singola app, opzionalmente con microfono, salvando WAV ad alta qualità destinati a pipeline di trascrizione. Successo = l'utente avvia/ferma una registrazione senza pensare, sa sempre cosa sta registrando, e i file finiscono dove se li aspetta con la qualità giusta.
 
 ## Brand Personality
 
