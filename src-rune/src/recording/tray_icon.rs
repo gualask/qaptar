@@ -20,6 +20,17 @@ impl From<&RecordingState> for RecordingIcon {
     }
 }
 
+/// The tray tooltip for the recording state.
+pub fn tooltip(state: &RecordingState) -> &'static str {
+    match state {
+        RecordingState::Idle => "Qaptar · Pronto",
+        RecordingState::Starting { .. } => "Qaptar · Avvio registrazione",
+        RecordingState::Recording { .. } => "Qaptar · Registrazione in corso",
+        RecordingState::Stopping { .. } => "Qaptar · Salvataggio WAV",
+        RecordingState::Error { .. } => "Qaptar · Errore di registrazione",
+    }
+}
+
 impl RecordingIcon {
     pub fn image(self) -> TrayIcon {
         const SIZE: usize = 20;

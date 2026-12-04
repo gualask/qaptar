@@ -1,21 +1,19 @@
-mod maintenance;
+mod app;
 mod recording;
-mod settings;
-mod state;
 mod transcription;
-mod tray;
 mod ui;
-mod view;
 
+use app::state::State;
+use recording::tray_icon::RecordingIcon;
 use rune::{App, AppSpec, Tray, TrayEvent, TrayItem, TraySpec};
-use tray::RecordingIcon;
+use ui::UiHost;
 
 fn main() {
-    let mut spec = AppSpec::new("Qaptar", (1000., 690.), state::State::load, view::render);
+    let mut spec = AppSpec::new("Qaptar", (1000., 690.), State::load, app::view::render);
     spec.min_size = Some((720., 480.));
-    spec.poll = Some(recording::live::poll);
+    spec.poll = Some(recording::live::poll::<State>);
     let app = App::new(spec).on_quit_request(|state, _| {
-        if state.recording_active() || state.transcribing() {
+        if state.busy() {
             state.message = Some("Ferma le operazioni prima di uscire da Qaptar.".into());
             rune::QuitResponse::Defer
         } else {
@@ -27,7 +25,7 @@ fn main() {
     #[cfg(any(debug_assertions, feature = "tooling"))]
     if rune::tooling::Args::parse().headless() {
         app.init(move || {
-            let mut state = state::State::load();
+            let mut state = State::load();
             state.window = Some(handle);
             state
         })
@@ -45,7 +43,7 @@ fn main() {
             TrayEvent::Menu(id) if id == "quit" => {
                 let window = tray_handle.clone();
                 tray_handle.update(move |state, tx| {
-                    if state.recording_active() || state.transcribing() {
+                    if state.busy() {
                         state.message =
                             Some("Ferma le operazioni prima di uscire da Qaptar.".into());
                         window.open();
@@ -62,7 +60,7 @@ fn main() {
         Err(error) => {
             eprintln!("Qaptar tray: {error}");
             app.on_close_request(|state, _| {
-                if state.recording_active() || state.transcribing() {
+                if state.busy() {
                     state.message = Some("Ferma le operazioni prima di chiudere Qaptar.".into());
                     rune::CloseResponse::Defer
                 } else {
@@ -72,7 +70,7 @@ fn main() {
         }
     };
     app.init(move || {
-        let mut state = state::State::load();
+        let mut state = State::load();
         state.window = Some(handle);
         state.tray = tray.ok();
         state

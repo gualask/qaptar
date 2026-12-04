@@ -1,9 +1,8 @@
 use rune::{Color, El, Shape, canvas_with, col, oklch, row};
 use rune_kit::{Kit, Slider};
 
-use crate::{recording::live::HISTORY_MS, settings, state::State};
-
-use super::super::{accent, label, muted, outline};
+use super::{RecordingHost, RecordingScreen, handlers, live::HISTORY_MS};
+use crate::ui::{accent, label, muted, outline};
 
 fn channel_color(channel: usize) -> Color {
     if channel == 0 {
@@ -13,8 +12,8 @@ fn channel_color(channel: usize) -> Color {
     }
 }
 
-pub fn chart(state: &State) -> El {
-    let history = state.live_recording.history.clone();
+pub fn chart(screen: &RecordingScreen) -> El {
+    let history = screen.live.history.clone();
     let graph = canvas_with(move |[width, height], _| {
         let mut shape = Shape::new();
         for row in 1..4 {
@@ -55,9 +54,13 @@ pub fn chart(state: &State) -> El {
     )
 }
 
-pub fn channel(state: &State, index: usize, title: &'static str) -> El {
-    let gain = settings::gains(state)[index];
-    let level = state.live_recording.levels[index];
+pub fn channel<S: RecordingHost>(
+    screen: &RecordingScreen,
+    index: usize,
+    title: &'static str,
+) -> El {
+    let gain = screen.gains()[index];
+    let level = screen.live.levels[index];
     let peak = level.map_or_else(
         || "—".into(),
         |sample| format!("{:.0} dBFS", sample.peak_dbfs),
@@ -98,9 +101,9 @@ pub fn channel(state: &State, index: usize, title: &'static str) -> El {
                         .label(format!("Guadagno {title}"))
                         .hide_label()
                         .value_text(format!("{gain:.0} dB"))
-                        .disabled(state.settings.is_none())
-                        .on_change(move |state: &mut State, value, done| {
-                            settings::change_gain(state, index, value, done)
+                        .disabled(screen.preferences.is_none())
+                        .on_change(move |state: &mut S, value, done| {
+                            handlers::change_gain(state, index, value, done)
                         })
                         .build(&Kit::neutral(true)),
                 )

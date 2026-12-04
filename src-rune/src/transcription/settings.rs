@@ -9,7 +9,8 @@ use qaptar_core::transcription::{
 };
 use rune::{TextEdit, Tx};
 
-use crate::{state::State, ui::errors::UserText};
+use super::TranscriptionHost;
+use crate::ui::errors::UserText;
 
 pub struct Draft {
     pub transcription: TranscriptionDefaults,
@@ -51,62 +52,35 @@ impl Draft {
     }
 }
 
-pub fn open(state: &mut State, _: &mut Tx) {
-    if let Some(settings) = &state.settings {
-        let defaults = state
-            .session_transcription
-            .clone()
-            .unwrap_or_else(|| settings.transcription.get());
-        state.settings_draft = Some(Draft::new(defaults));
-        state.show_settings = true;
-        state.show_maintenance = false;
-        state.confirmation = None;
-        state.message = None;
-    }
-}
-
-pub fn gains(state: &State) -> [f32; 2] {
-    state.pending_gains.unwrap_or_else(|| {
-        let (output, mic) = state
-            .settings
-            .as_ref()
-            .map(|settings| settings.recording.gains_db())
-            .unwrap_or_default();
-        [output, mic]
-    })
-}
-
-pub fn change_gain(state: &mut State, channel: usize, value: f32, done: bool) {
-    if state.settings.is_none() {
+pub fn open<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
+    let screen = state.transcription_mut();
+    if screen.preferences.is_none() {
         return;
     }
-    let mut gains = gains(state);
-    gains[channel] = value;
-    let [output, mic] = gains;
-    let result = state.recorder.set_gains_db(output, mic, done);
-    state.pending_gains = (!done).then_some(gains);
-    if done {
-        state.report(result);
+    if let Some(defaults) = screen.defaults() {
+        screen.draft = Some(Draft::new(defaults));
+        state.show_settings();
     }
 }
 
-pub fn apply_transcription(state: &mut State, save: bool) {
-    let (Some(draft), Some(settings)) = (&state.settings_draft, &state.settings) else {
+/// Applies the draft to this session's new runs, or saves it.
+pub fn apply<S: TranscriptionHost>(state: &mut S, save: bool) {
+    let screen = state.transcription_mut();
+    let (Some(draft), Some(preferences)) = (&screen.draft, screen.preferences.clone()) else {
         return;
     };
     let result = draft.transcription_defaults().and_then(|defaults| {
         if save {
-            settings
-                .transcription
+            preferences
                 .set(defaults)
                 .map_err(|error| error.user_text())?;
-            state.session_transcription = None;
+            screen.session_defaults = None;
         } else {
-            state.session_transcription = Some(defaults);
+            screen.session_defaults = Some(defaults);
         }
         Ok(())
     });
-    state.message = Some(match result {
+    state.say(match result {
         Ok(()) if save => "Preferenze di trascrizione salvate.".into(),
         Ok(()) => "Opzioni applicate alle nuove trascrizioni di questa sessione.".into(),
         Err(error) => error,

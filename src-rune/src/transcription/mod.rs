@@ -1,0 +1,13 @@
+//! The transcription capability's interface: its screen, handlers and views.
+
+pub mod handlers;
+mod host;
+pub mod messages;
+pub mod runs_view;
+mod screen;
+pub mod settings;
+pub mod settings_view;
+pub mod view;
+
+pub use host::TranscriptionHost;
+pub use screen::{ChunkPreview, Progress, TranscriptionScreen};

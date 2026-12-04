@@ -1,26 +1,21 @@
-mod levels;
-
-use super::{action, button, card, heading, label, muted, panel, switch_workspace};
-use crate::{
-    recording,
-    state::{State, Workspace},
-    transcription,
-};
+use super::{RecordingHost, handlers, levels, messages};
+use crate::ui::{action, button, card, heading, label, muted, panel};
 use qaptar_core::recording::{
     RecordingState,
     domain::{AudioProfile, CaptureMode, MicMode},
 };
 use rune::{El, col, row};
 
-pub(super) fn sidebar(state: &State) -> El {
-    let Some(settings) = state
-        .settings
+pub fn sidebar<S: RecordingHost>(state: &S) -> El {
+    let screen = state.recording();
+    let Some(settings) = screen
+        .preferences
         .as_ref()
-        .map(|settings| settings.recording.get())
+        .map(|preferences| preferences.get())
     else {
         return col();
     };
-    let adjustable = !state.recording_active();
+    let adjustable = !screen.active();
     let microphone = settings.mic_mode.effective_for(&CaptureMode::SystemMix) != MicMode::Off;
     let mut profiles = col().gap(5.);
     for (profile, title) in [
@@ -33,12 +28,7 @@ pub(super) fn sidebar(state: &State) -> El {
                 title,
                 adjustable,
                 profile == settings.profile,
-                move |state, _| {
-                    if let Some(settings) = &state.settings {
-                        let result = settings.recording.set_profile(profile);
-                        state.report(result);
-                    }
-                },
+                move |state: &mut S, _| handlers::set_profile(state, profile),
             )
             .w_full(),
         );
@@ -59,41 +49,49 @@ pub(super) fn sidebar(state: &State) -> El {
         .child(
             row()
                 .gap(6.)
-                .child(action("Spento", adjustable, !microphone, |state, _| {
-                    set_mic(state, MicMode::Off)
-                }))
-                .child(action("Acceso", adjustable, microphone, |state, _| {
-                    set_mic(state, MicMode::On)
-                })),
+                .child(action(
+                    "Spento",
+                    adjustable,
+                    !microphone,
+                    |state: &mut S, _| handlers::set_mic(state, MicMode::Off),
+                ))
+                .child(action(
+                    "Acceso",
+                    adjustable,
+                    microphone,
+                    |state: &mut S, _| handlers::set_mic(state, MicMode::On),
+                )),
         )
 }
 
-pub(super) fn render(state: &State) -> El {
-    let active = state.recording_active();
-    let elapsed = state.live_recording.elapsed;
-    let (status, primary) = match &state.recording {
+pub fn render<S: RecordingHost>(state: &S) -> El {
+    let screen = state.recording();
+    let active = screen.active();
+    let elapsed = screen.live.elapsed;
+    let can_record = screen.preferences.is_some();
+    let (status, primary) = match &screen.state {
         RecordingState::Idle => (
             "Pronto".into(),
-            action("Registra", state.settings.is_some(), true, recording::start),
+            action("Registra", can_record, true, handlers::start::<S>),
         ),
         RecordingState::Starting { .. } => (
             "Avvio in corso…".into(),
-            action("Stop", true, true, recording::stop),
+            action("Stop", true, true, handlers::stop::<S>),
         ),
         RecordingState::Recording { .. } => (
             "Registrazione in corso".into(),
-            action("Stop", true, true, recording::stop),
+            action("Stop", true, true, handlers::stop::<S>),
         ),
         RecordingState::Stopping { .. } => (
             "Salvataggio WAV…".into(),
-            action("Stop", false, true, recording::stop),
+            action("Stop", false, true, handlers::stop::<S>),
         ),
         RecordingState::Error { failure } => (
-            crate::recording::messages::failure_text(failure),
-            action("Registra", state.settings.is_some(), true, recording::start),
+            messages::failure_text(failure),
+            action("Registra", can_record, true, handlers::start::<S>),
         ),
     };
-    let output = state.recorder.output_dir();
+    let output = screen.recorder.output_dir();
     let mut body = col()
         .gap(14.)
         .w_full()
@@ -120,20 +118,20 @@ pub(super) fn render(state: &State) -> El {
                         .flex_wrap()
                         .child(button(
                             "Cambia cartella…",
-                            !active && state.settings.is_some(),
-                            recording::choose_output,
+                            !active && can_record,
+                            handlers::choose_output::<S>,
                         ))
                         .child(button(
                             "Apri cartella",
-                            state.settings.is_some(),
-                            recording::open_output,
+                            can_record,
+                            handlers::open_output::<S>,
                         )),
                 ),
         );
-    if matches!(state.recording, RecordingState::Error { .. }) {
-        body = body.child(button("Azzera errore", true, recording::reset));
+    if matches!(screen.state, RecordingState::Error { .. }) {
+        body = body.child(button("Azzera errore", true, handlers::reset::<S>));
     }
-    if !active && let Some(path) = &state.last_recording {
+    if !active && let Some(path) = &screen.last_recording {
         let filename = path.file_name().unwrap_or(path.as_os_str());
         body = body.child(
             card()
@@ -143,49 +141,31 @@ pub(super) fn render(state: &State) -> El {
                     row()
                         .gap(6.)
                         .flex_wrap()
-                        .child(button("Mostra nel Finder", true, |state, tx| {
-                            if let Some(path) = &state.last_recording {
-                                let result = tx.reveal_path(path);
-                                state.report(result);
-                            }
-                        }))
+                        .child(button(
+                            "Mostra nel Finder",
+                            true,
+                            handlers::reveal_last::<S>,
+                        ))
                         .child(button(
                             "Trascrivi",
-                            !state.transcribing() && state.settings.is_some(),
-                            transcribe_last_recording,
+                            state.can_transcribe(),
+                            handlers::transcribe_last::<S>,
                         )),
                 ),
         );
     }
     body.child(
-        panel("Livelli audio").child(levels::chart(state)).child(
+        panel("Livelli audio").child(levels::chart(screen)).child(
             row()
                 .gap(16.)
                 .flex_wrap()
-                .child(levels::channel(state, 0, "Sistema"))
-                .child(levels::channel(state, 1, "Microfono")),
+                .child(levels::channel::<S>(screen, 0, "Sistema"))
+                .child(levels::channel::<S>(screen, 1, "Microfono")),
         ),
     )
 }
 
-fn transcribe_last_recording(state: &mut State, tx: &mut rune::Tx) {
-    if state.transcribing() {
-        return;
-    }
-    if let Some(path) = state.last_recording.clone() {
-        switch_workspace(state, Workspace::Transcription);
-        if state.wav.as_ref() != Some(&path) {
-            state.select_wav(path);
-        }
-        if state.run.is_none() {
-            transcription::start(state, tx);
-        }
-    }
-}
-
-fn set_mic(state: &mut State, mode: MicMode) {
-    if let Some(settings) = &state.settings {
-        let result = settings.recording.set_mic_mode(mode);
-        state.report(result);
-    }
+/// The maintenance entry that repairs a WAV left unfinished.
+pub fn repair_button<S: RecordingHost>(idle: bool) -> El {
+    button("Ripara WAV…", idle, handlers::choose_wav_to_repair::<S>)
 }

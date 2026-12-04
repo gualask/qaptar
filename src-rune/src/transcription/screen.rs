@@ -1,0 +1,184 @@
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+
+use qaptar_core::{
+    shared::kernel::error::AppResult,
+    transcription::{
+        TranscriptionDefaults, TranscriptionPreferences, TranscriptionProgress,
+        TranscriptionService,
+        application::ports::ModelDownloadProgress,
+        domain::{ChunkStatus, TranscriptionRunListItem, checkpoint_is_recoverable},
+    },
+};
+
+use super::settings::Draft;
+
+pub struct ChunkPreview {
+    pub status: ChunkStatus,
+    pub text: String,
+    pub error: Option<String>,
+}
+
+pub enum Progress {
+    Preparing,
+    Download(ModelDownloadProgress),
+    Chunks(TranscriptionProgress),
+}
+
+/// What the transcription screen shows, and the service it drives.
+pub struct TranscriptionScreen {
+    pub asr: TranscriptionService,
+    /// Missing when the profile could not be loaded.
+    pub preferences: Option<Arc<TranscriptionPreferences>>,
+    /// Runs are kept in the profile folder: without one there are none.
+    pub has_profile: bool,
+    /// Options for this session's new runs, in place of the saved ones.
+    pub session_defaults: Option<TranscriptionDefaults>,
+    /// The settings being edited.
+    pub draft: Option<Draft>,
+    pub wav: Option<PathBuf>,
+    pub run: Option<PathBuf>,
+    /// The selected run's checkpoint cannot be read; it can be restarted.
+    pub run_needs_recovery: bool,
+    pub runs: Vec<TranscriptionRunListItem>,
+    pub transcript: Option<String>,
+    pub chunks: BTreeMap<u32, ChunkPreview>,
+    pub show_chunks: bool,
+    pub progress: Option<Progress>,
+}
+
+impl TranscriptionScreen {
+    pub fn new(
+        asr: TranscriptionService,
+        preferences: Option<Arc<TranscriptionPreferences>>,
+        has_profile: bool,
+    ) -> Self {
+        Self {
+            asr,
+            preferences,
+            has_profile,
+            session_defaults: None,
+            draft: None,
+            wav: None,
+            run: None,
+            run_needs_recovery: false,
+            runs: Vec::new(),
+            transcript: None,
+            chunks: BTreeMap::new(),
+            show_chunks: false,
+            progress: None,
+        }
+    }
+
+    /// A transcription job is running or finishing.
+    pub fn transcribing(&self) -> bool {
+        self.asr.is_busy()
+    }
+
+    /// The user asked the running transcription to stop and it has not yet.
+    pub fn cancelling(&self) -> bool {
+        self.asr.is_cancelling()
+    }
+
+    /// The options of a new run: this session's, or the saved ones.
+    pub fn defaults(&self) -> Option<TranscriptionDefaults> {
+        self.session_defaults.clone().or_else(|| {
+            self.preferences
+                .as_ref()
+                .map(|preferences| preferences.get())
+        })
+    }
+
+    pub fn refresh_runs(&mut self) -> AppResult<()> {
+        if self.has_profile {
+            self.runs = self.asr.list_runs()?;
+        }
+        Ok(())
+    }
+
+    /// Shows a run; a checkpoint that cannot be read leaves it selected, to be
+    /// restarted.
+    pub fn select_run(&mut self, path: PathBuf) -> AppResult<()> {
+        let mut outcome = Ok(());
+        self.run_needs_recovery = false;
+        self.transcript = match self.asr.final_text(&path) {
+            Ok(text) => text,
+            Err(error) => {
+                outcome = Err(error);
+                None
+            }
+        };
+        match self.asr.load_run(&path) {
+            Ok(run) => {
+                self.wav = Some(PathBuf::from(run.wav.path));
+                self.chunks = run
+                    .chunks
+                    .into_iter()
+                    .map(|chunk| {
+                        let preview = ChunkPreview {
+                            status: chunk.status,
+                            text: chunk.result.map(|result| result.text).unwrap_or_default(),
+                            error: chunk.error,
+                        };
+                        (chunk.index, preview)
+                    })
+                    .collect();
+            }
+            Err(error) => {
+                self.chunks.clear();
+                self.run_needs_recovery = checkpoint_is_recoverable(&error);
+                self.wav = self.runs.iter().find_map(|run| {
+                    (std::path::Path::new(&run.run_state_path) == path)
+                        .then(|| PathBuf::from(&run.wav_path))
+                });
+                outcome = Err(error);
+            }
+        }
+        self.run = Some(path);
+        outcome
+    }
+
+    /// Selects a WAV, and its run when it has one.
+    pub fn select_wav(&mut self, path: PathBuf) -> AppResult<()> {
+        self.transcript = None;
+        self.chunks.clear();
+        self.run = None;
+        self.run_needs_recovery = false;
+        let outcome = if self.has_profile {
+            match self.asr.run_for_wav(&path) {
+                Ok(Some(run)) => self.select_run(run),
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            }
+        } else {
+            Ok(())
+        };
+        self.wav = Some(path);
+        outcome
+    }
+
+    /// Follows a deletion: the selected run stays only if it still exists.
+    pub fn refresh_after_removal(&mut self) -> AppResult<()> {
+        let mut outcome = Ok(());
+        if let Some(path) = self.run.clone() {
+            if self.asr.run_exists(&path) {
+                outcome = self.select_run(path);
+            } else {
+                self.run = None;
+                self.run_needs_recovery = false;
+                self.transcript = None;
+                self.chunks.clear();
+                self.show_chunks = false;
+            }
+        }
+        let refreshed = self.refresh_runs();
+        outcome.and(refreshed)
+    }
+
+    pub fn reset_preferences(&mut self) -> AppResult<()> {
+        self.session_defaults = None;
+        match &self.preferences {
+            Some(preferences) => preferences.reset().map(|_| ()),
+            None => Ok(()),
+        }
+    }
+}

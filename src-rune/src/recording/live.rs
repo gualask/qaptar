@@ -13,7 +13,7 @@ use qaptar_core::{
 };
 use rune::Tx;
 
-use crate::state::State;
+use super::RecordingHost;
 
 const SAMPLE_MS: u64 = 100;
 pub const HISTORY_MS: u64 = 30_000;
@@ -45,12 +45,12 @@ impl LiveRecording {
     }
 }
 
-pub fn poll(state: &mut State, _: f64, tx: &mut Tx) -> bool {
-    let RecordingState::Recording { started_at_ms, .. } = state.recording else {
+pub fn poll<S: RecordingHost>(state: &mut S, _: f64, tx: &mut Tx) -> bool {
+    let RecordingState::Recording { started_at_ms, .. } = state.recording().state else {
         return false;
     };
     let now = now_ms();
-    let live = &mut state.live_recording;
+    let live = &mut state.recording_mut().live;
     if let Some((last, _)) = live.history.back() {
         let dt = now.saturating_sub(*last);
         if dt < SAMPLE_MS {

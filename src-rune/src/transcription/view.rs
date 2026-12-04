@@ -1,23 +1,13 @@
 use std::path::PathBuf;
 
-use super::{
-    accent, action, button, card, heading, label, maintenance, muted, name, outline, panel,
-};
-use crate::{
-    maintenance::Action,
-    state::State,
-    transcription::{self, Progress},
-};
+use super::{Progress, TranscriptionHost, TranscriptionScreen, handlers, settings};
+use crate::ui::{accent, action, button, card, heading, label, muted, name, outline, panel};
 use qaptar_core::transcription::domain::ChunkStatus;
 use rune::{El, ScrollSpec, Shape, canvas_with, col, row};
 
-pub(super) fn sidebar(state: &State) -> El {
-    let defaults = state.session_transcription.clone().or_else(|| {
-        state
-            .settings
-            .as_ref()
-            .map(|settings| settings.transcription.get())
-    });
+pub fn sidebar<S: TranscriptionHost>(state: &S) -> El {
+    let screen = state.transcription();
+    let defaults = screen.defaults();
     let mut section = col()
         .gap(10.)
         .w_full()
@@ -35,37 +25,35 @@ pub(super) fn sidebar(state: &State) -> El {
     }
     section.child(button(
         "Impostazioni avanzate",
-        state.settings.is_some() && !state.show_settings,
-        crate::settings::open,
+        screen.preferences.is_some() && !state.settings_shown(),
+        settings::open::<S>,
     ))
 }
 
-pub(super) fn render(state: &State) -> El {
-    let ready = state.settings.is_some() && !state.transcribing();
-    if let Some(action @ Action::RestartRun(_)) = &state.confirmation {
-        return maintenance::confirmation(action, ready && !state.recording_active());
-    }
-    let resumable = state
+pub fn render<S: TranscriptionHost>(state: &S) -> El {
+    let screen = state.transcription();
+    let ready = screen.preferences.is_some() && !screen.transcribing();
+    let resumable = screen
         .chunks
         .values()
         .any(|chunk| chunk.status != ChunkStatus::Done);
-    let primary = if state.transcribing() {
-        action("Annulla", !state.cancelling(), true, transcription::cancel)
-    } else if state.run_needs_recovery {
+    let primary = if screen.transcribing() {
+        action("Annulla", !screen.cancelling(), true, handlers::cancel::<S>)
+    } else if screen.run_needs_recovery {
         action(
             "Ricomincia…",
-            ready && state.wav.is_some() && !state.recording_active(),
+            ready && screen.wav.is_some() && !state.busy(),
             true,
-            transcription::request_restart,
+            handlers::request_restart::<S>,
         )
     } else if resumable {
-        action("Riprendi", ready, true, transcription::resume)
+        action("Riprendi", ready, true, handlers::resume::<S>)
     } else {
         action(
             "Trascrivi",
-            ready && state.wav.is_some() && state.run.is_none(),
+            ready && screen.wav.is_some() && screen.run.is_none(),
             true,
-            transcription::start,
+            handlers::start::<S>,
         )
     };
     let mut body = col()
@@ -79,17 +67,17 @@ pub(super) fn render(state: &State) -> El {
                 .child(primary),
         )
         .child(input_file(state, ready))
-        .child(run_panel(state, ready));
-    if let Some(transcript) = &state.transcript {
+        .child(run_panel::<S>(screen, ready));
+    if let Some(transcript) = &screen.transcript {
         body = body.child(
             panel("Risultato")
                 .child(
                     row()
                         .gap(6.)
                         .flex_wrap()
-                        .child(button("Copia testo", true, transcription::copy))
-                        .child(button("Apri TXT", true, transcription::open_txt))
-                        .child(button("Esporta TXT…", true, transcription::export_txt)),
+                        .child(button("Copia testo", true, handlers::copy::<S>))
+                        .child(button("Apri TXT", true, handlers::open_txt::<S>))
+                        .child(button("Esporta TXT…", true, handlers::export_txt::<S>)),
                 )
                 .child(
                     col()
@@ -104,36 +92,37 @@ pub(super) fn render(state: &State) -> El {
     body
 }
 
-fn input_file(state: &State, ready: bool) -> El {
-    let path = state.wav.as_ref().map(|path| path.display().to_string());
+fn input_file<S: TranscriptionHost>(state: &S, ready: bool) -> El {
+    let screen = state.transcription();
+    let path = screen.wav.as_ref().map(|path| path.display().to_string());
     let mut actions =
         row()
             .gap(6.)
             .flex_wrap()
-            .child(button("Scegli WAV…", ready, transcription::choose_wav));
-    if state.wav.is_some() {
-        actions = actions.child(button("Apri WAV", true, |state, tx| {
-            if let Some(path) = &state.wav {
+            .child(button("Scegli WAV…", ready, handlers::choose_wav::<S>));
+    if screen.wav.is_some() {
+        actions = actions.child(button("Apri WAV", true, |state: &mut S, tx| {
+            if let Some(path) = &state.transcription().wav {
                 let result = tx.open_path(path);
                 state.report(result);
             }
         }));
     }
-    if let Some(path) = &state.last_recording
-        && state.wav.as_ref() != Some(path)
+    if let Some(path) = state.last_recording()
+        && screen.wav.as_deref() != Some(path)
     {
-        actions = actions.child(button("Usa ultima registrazione", ready, |state, _| {
-            if let Some(path) = state.last_recording.clone() {
-                state.select_wav(path);
-            }
-        }));
+        actions = actions.child(button(
+            "Usa ultima registrazione",
+            ready,
+            handlers::use_last_recording::<S>,
+        ));
     }
     card()
         .child(muted(path.unwrap_or_else(|| "Nessun WAV selezionato".into())).wrap())
         .child(actions)
 }
 
-fn run_panel(state: &State, ready: bool) -> El {
+fn run_panel<S: TranscriptionHost>(state: &TranscriptionScreen, ready: bool) -> El {
     let mut top = panel("Lavori di trascrizione");
     if !state.runs.is_empty() {
         let mut runs = col().gap(4.);
@@ -147,8 +136,8 @@ fn run_panel(state: &State, ready: bool) -> El {
                 format!("{filename} · {}/{}", run.done_chunks, run.total_chunks)
             };
             runs = runs.child(
-                action(title, ready, selected, move |state, _| {
-                    state.select_run(path.clone());
+                action(title, ready, selected, move |state: &mut S, _| {
+                    handlers::select_run(state, path.clone());
                 })
                 .key(format!("run-{}", name(&run.run_state_path)))
                 .w_full(),
@@ -171,7 +160,7 @@ fn run_panel(state: &State, ready: bool) -> El {
     }
     if !state.chunks.is_empty() {
         if state.transcribing() {
-            top = top.child(chunk_list(state, ready));
+            top = top.child(chunk_list::<S>(state, ready));
         } else {
             top = top.child(button(
                 if state.show_chunks {
@@ -180,19 +169,17 @@ fn run_panel(state: &State, ready: bool) -> El {
                     "Mostra blocchi"
                 },
                 true,
-                |state, _| {
-                    state.show_chunks = !state.show_chunks;
-                },
+                handlers::toggle_chunks::<S>,
             ));
             if state.show_chunks {
-                top = top.child(chunk_list(state, ready));
+                top = top.child(chunk_list::<S>(state, ready));
             }
         }
     }
     top
 }
 
-fn run_progress(state: &State) -> El {
+fn run_progress(state: &TranscriptionScreen) -> El {
     let done = state
         .chunks
         .values()
@@ -266,7 +253,7 @@ fn progress_bar(percent: u8) -> El {
     .h(8.)
 }
 
-fn chunk_list(state: &State, ready: bool) -> El {
+fn chunk_list<S: TranscriptionHost>(state: &TranscriptionScreen, ready: bool) -> El {
     let mut rows = col().gap(8.);
     let mut chunks = state.chunks.iter();
     while let Some((&index, chunk)) = if state.transcribing() {
@@ -290,8 +277,8 @@ fn chunk_list(state: &State, ready: bool) -> El {
         item = item.child(label(message).wrap().selectable(true).grow(1.));
         if ready {
             item = item.child(
-                button("Rifai", true, move |state, _| {
-                    transcription::redo(state, index)
+                button("Rifai", true, move |state: &mut S, _| {
+                    handlers::redo(state, index)
                 })
                 .key(format!("redo-{index}")),
             );
