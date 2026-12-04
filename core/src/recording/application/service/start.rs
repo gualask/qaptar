@@ -11,7 +11,7 @@ use crate::recording::domain::naming::{
     is_valid_filestamp, recording_file_name, target_label, timestamp_yyyymmdd_hhmmss,
 };
 use crate::recording::domain::RecordingControls;
-use crate::recording::domain::{RecordingFailure, RecordingState};
+use crate::recording::domain::{CaptureMode, RecordingFailure, RecordingState};
 use crate::shared::kernel::error::{AppError, AppResult};
 
 struct SessionConfig<'a> {
@@ -35,13 +35,14 @@ impl RecordingService {
             output_dir,
             filestamp,
             render_device_id,
-            wait_for_audio,
             on_started,
             on_finished,
             on_force_stopped,
             on_level_meter,
         } = req;
         let mic_mode = mic_mode.effective_for(&mode);
+        // An app may be silent when the recording starts: wait for its audio.
+        let wait_for_audio = matches!(mode, CaptureMode::App { .. });
 
         let mut inner = self.inner.lock().unwrap();
         if inner.job.is_some() {

@@ -2,6 +2,7 @@ use crate::recording::application::ports::AudioSessionsPort;
 use crate::recording::application::ports::ProcessLoopbackPort;
 use crate::recording::application::ports::ProcessesPort;
 use crate::recording::domain::match_candidates;
+use crate::recording::domain::CaptureError;
 use crate::shared::kernel::error::{AppError, AppResult};
 
 pub struct Deps<'a> {
@@ -24,9 +25,7 @@ pub fn resolve_per_app_pid(
     let matcher = match_candidates::SelectionMatcher::from_selection(selection);
     let candidates = matcher.collect_candidate_pids(&processes);
     if candidates.is_empty() {
-        return Err(AppError::not_found(
-            "selected app not found (is it running?)",
-        ));
+        return Err(AppError::from_rule(CaptureError::AppNotRunning));
     }
 
     if let Some(pid) = candidates

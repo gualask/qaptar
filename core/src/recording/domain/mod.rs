@@ -1,5 +1,7 @@
+mod app_entry;
 mod audio_profile;
 mod capture;
+mod errors;
 mod level_meter;
 pub(crate) mod match_candidates;
 pub(crate) mod naming;
@@ -8,8 +10,10 @@ mod recording_controls;
 mod recording_state;
 mod render_device;
 
+pub use app_entry::{app_entries, AppEntry};
 pub use audio_profile::{AudioProfile, MicMode};
 pub use capture::{validate_app_selector_for_capture, AppSelector, CaptureMode};
+pub use errors::CaptureError;
 pub use level_meter::{LevelMeterSample, LevelMeterSource, OnLevelMeter};
 pub use process::ProcessInfo;
 pub use recording_controls::RecordingControls;

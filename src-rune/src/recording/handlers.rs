@@ -7,7 +7,7 @@ use std::{
 use qaptar_core::{
     recording::{
         LogLevel, RecordingState, StartRecordingRequest,
-        domain::{AudioProfile, CaptureMode, MicMode},
+        domain::{AppSelector, AudioProfile, CaptureMode, MicMode},
     },
     shared::kernel::diagnostic::debug_log,
 };
@@ -17,7 +17,7 @@ use super::{RecordingHost, messages};
 use crate::ui::Confirmation;
 
 pub fn start<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
-    if state.recording().active() {
+    if state.recording().active() || !state.recording().can_record() {
         return;
     }
     let (Some(preferences), Some(window)) = (state.recording().preferences.clone(), state.handle())
@@ -26,6 +26,14 @@ pub fn start<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
     };
     let settings = preferences.get();
     let screen = state.recording_mut();
+    let mode = screen.capture_mode();
+    let render_device_id = screen.render_device_id();
+    screen.recording_app = match &mode {
+        CaptureMode::App {
+            selected_app: Some(app),
+        } => Some(app.display()),
+        _ => None,
+    };
     screen.live.reset();
     screen.recorder.set_meter_enabled(true);
     let started = window.clone();
@@ -33,12 +41,11 @@ pub fn start<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
     let forced = window;
     let result = screen.recorder.start(StartRecordingRequest {
         profile: settings.profile,
-        mode: CaptureMode::SystemMix,
+        mode: mode.clone(),
         mic_mode: settings.mic_mode,
         output_dir: settings.output_dir,
         filestamp: None,
-        render_device_id: None,
-        wait_for_audio: false,
+        render_device_id: render_device_id.clone(),
         on_started: Some(Arc::new(move |path| {
             started.update(move |state: &mut S, tx| {
                 state.recording().recorder.append_log(
@@ -63,18 +70,20 @@ pub fn start<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
                         .append_log(LogLevel::Warn, warning.clone(), None);
                     state.say(warning);
                 }
-                state.recording_mut().live.reset();
+                let screen = state.recording_mut();
+                screen.live.reset();
+                screen.recording_app = None;
                 sync(state);
             })
         })),
         on_level_meter: Some(screen.live.callback()),
     });
     if let Ok(path) = &result {
-        let mic_mode = settings.mic_mode.effective_for(&CaptureMode::SystemMix);
+        let mic_mode = settings.mic_mode.effective_for(&mode);
         for line in
             screen
                 .diagnostics
-                .probe_startup_formats(&CaptureMode::SystemMix, mic_mode, None)
+                .probe_startup_formats(&mode, mic_mode, render_device_id.as_deref())
         {
             screen
                 .recorder
@@ -107,7 +116,9 @@ fn recording_finished<S: RecordingHost>(state: &mut S, status: RecordingState, p
         }
         _ => {}
     }
-    state.recording_mut().live.reset();
+    let screen = state.recording_mut();
+    screen.live.reset();
+    screen.recording_app = None;
     sync(state);
 }
 
@@ -260,5 +271,60 @@ fn repair<S: RecordingHost>(state: &mut S, path: &Path) {
     match state.recording().wav_tools.repair_in_place(path) {
         Ok(_) => state.say(format!("WAV riparato · {}", path.display())),
         Err(error) => state.fail(error),
+    }
+}
+
+/// Records the system mix, or one app; the app is chosen in the recording
+/// panel.
+pub fn set_capture_mode<S: RecordingHost>(state: &mut S, app: bool) {
+    let Some(preferences) = state.recording().preferences.clone() else {
+        return;
+    };
+    let mode = if app {
+        CaptureMode::App { selected_app: None }
+    } else {
+        CaptureMode::SystemMix
+    };
+    let result = preferences.set_capture_mode(mode);
+    state.report(result);
+    if app {
+        refresh_apps(state);
+    }
+}
+
+pub fn refresh_apps<S: RecordingHost>(state: &mut S) {
+    let screen = state.recording_mut();
+    match screen.system.list_apps(screen.apps_playing_only) {
+        Ok(apps) => screen.apps = apps,
+        Err(error) => state.fail(error),
+    }
+}
+
+pub fn toggle_apps_playing_only<S: RecordingHost>(state: &mut S, _: &mut Tx) {
+    let screen = state.recording_mut();
+    screen.apps_playing_only = !screen.apps_playing_only;
+    refresh_apps(state);
+}
+
+pub fn select_app<S: RecordingHost>(state: &mut S, app: AppSelector) {
+    state.recording_mut().selected_app = Some(app);
+}
+
+pub fn refresh_render_devices<S: RecordingHost>(state: &mut S) {
+    let screen = state.recording_mut();
+    if !screen.capabilities.output_device_choice {
+        return;
+    }
+    match screen.system.list_render_devices() {
+        Ok(devices) => screen.render_devices = devices,
+        Err(error) => state.fail(error),
+    }
+}
+
+/// `None` is the default output device.
+pub fn set_render_device<S: RecordingHost>(state: &mut S, id: Option<String>) {
+    if let Some(preferences) = state.recording().preferences.clone() {
+        let result = preferences.set_render_device_id(id);
+        state.report(result);
     }
 }

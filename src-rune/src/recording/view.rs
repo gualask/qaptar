@@ -1,4 +1,4 @@
-use super::{RecordingHost, handlers, levels, messages};
+use super::{RecordingHost, capture_target_view, handlers, levels, messages};
 use crate::ui::{action, button, card, heading, label, muted, panel};
 use qaptar_core::recording::{
     RecordingState,
@@ -16,7 +16,6 @@ pub fn sidebar<S: RecordingHost>(state: &S) -> El {
         return col();
     };
     let adjustable = !screen.active();
-    let microphone = settings.mic_mode.effective_for(&CaptureMode::SystemMix) != MicMode::Off;
     let mut profiles = col().gap(5.);
     for (profile, title) in [
         (AudioProfile::Speech, "Voce"),
@@ -38,44 +37,56 @@ pub fn sidebar<S: RecordingHost>(state: &S) -> El {
         AudioProfile::Studio => "48 kHz · Stereo · Float32",
         AudioProfile::Speech => "16 kHz · Mono · PCM16",
     };
+    let capabilities = screen.capabilities;
+    let source = if capabilities.app_capture || capabilities.output_device_choice {
+        capture_target_view::sidebar::<S>(screen, adjustable)
+    } else {
+        label("Audio di sistema")
+    };
+    let microphone = if capabilities.app_capture {
+        capture_target_view::microphone::<S>(screen, adjustable)
+    } else {
+        let on = settings.mic_mode.effective_for(&CaptureMode::SystemMix) != MicMode::Off;
+        system_mix_microphone::<S>(on, adjustable)
+    };
     col()
         .gap(4.)
         .w_full()
-        .child(label("Audio di sistema"))
+        .child(source)
         .child(muted("Profilo WAV"))
         .child(profiles)
         .child(muted(description))
         .child(muted("Microfono"))
-        .child(
-            row()
-                .gap(6.)
-                .child(action(
-                    "Spento",
-                    adjustable,
-                    !microphone,
-                    |state: &mut S, _| handlers::set_mic(state, MicMode::Off),
-                ))
-                .child(action(
-                    "Acceso",
-                    adjustable,
-                    microphone,
-                    |state: &mut S, _| handlers::set_mic(state, MicMode::On),
-                )),
-        )
+        .child(microphone)
+}
+
+fn system_mix_microphone<S: RecordingHost>(on: bool, adjustable: bool) -> El {
+    row()
+        .gap(6.)
+        .child(action("Spento", adjustable, !on, |state: &mut S, _| {
+            handlers::set_mic(state, MicMode::Off)
+        }))
+        .child(action("Acceso", adjustable, on, |state: &mut S, _| {
+            handlers::set_mic(state, MicMode::On)
+        }))
 }
 
 pub fn render<S: RecordingHost>(state: &S) -> El {
     let screen = state.recording();
     let active = screen.active();
     let elapsed = screen.live.elapsed;
-    let can_record = screen.preferences.is_some();
+    let can_record = screen.can_record();
+    let can_configure = screen.preferences.is_some();
     let (status, primary) = match &screen.state {
         RecordingState::Idle => (
             "Pronto".into(),
             action("Registra", can_record, true, handlers::start::<S>),
         ),
         RecordingState::Starting { .. } => (
-            "Avvio in corso…".into(),
+            match &screen.recording_app {
+                Some(app) => format!("In attesa dell'audio di {app}…"),
+                None => "Avvio in corso…".into(),
+            },
             action("Stop", true, true, handlers::stop::<S>),
         ),
         RecordingState::Recording { .. } => (
@@ -118,18 +129,21 @@ pub fn render<S: RecordingHost>(state: &S) -> El {
                         .flex_wrap()
                         .child(button(
                             "Cambia cartella…",
-                            !active && can_record,
+                            !active && can_configure,
                             handlers::choose_output::<S>,
                         ))
                         .child(button(
                             "Apri cartella",
-                            can_record,
+                            can_configure,
                             handlers::open_output::<S>,
                         )),
                 ),
         );
     if matches!(screen.state, RecordingState::Error { .. }) {
         body = body.child(button("Azzera errore", true, handlers::reset::<S>));
+    }
+    if !active && matches!(screen.capture_mode(), CaptureMode::App { .. }) {
+        body = body.child(capture_target_view::app_picker::<S>(screen));
     }
     if !active && let Some(path) = &screen.last_recording {
         let filename = path.file_name().unwrap_or(path.as_os_str());

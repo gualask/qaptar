@@ -12,6 +12,10 @@ impl RecorderPort for WindowsRecorder {
         true
     }
 
+    fn supports_output_device_choice(&self) -> bool {
+        true
+    }
+
     fn record_to_wav(&self, req: RecordToWavRequest<'_>) -> AppResult<()> {
         let out_spec = req.profile.spec();
 

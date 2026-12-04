@@ -1,8 +1,21 @@
 //! What the recording capability tells the user, in Italian.
 
-use qaptar_core::recording::domain::{RecordingFailure, STOP_TIMEOUT};
+use qaptar_core::{
+    recording::domain::{CaptureError, RecordingFailure, STOP_TIMEOUT},
+    shared::kernel::error::AppError,
+};
 
 use crate::ui::errors::UserText;
+
+/// The text of a capture rule error, when `error` is one.
+pub fn rule_text(error: &AppError) -> Option<String> {
+    Some(match error.rule::<CaptureError>()? {
+        CaptureError::NoAppSelected => {
+            "Scegli l'app da registrare, oppure passa all'audio di sistema.".into()
+        }
+        CaptureError::AppNotRunning => "L'app scelta non è in esecuzione.".into(),
+    })
+}
 
 pub fn failure_text(failure: &RecordingFailure) -> String {
     match failure {
@@ -21,4 +34,19 @@ pub fn partial_wav_text(path: &str) -> String {
         "Il WAV parziale potrebbe richiedere una riparazione; riavvia qaptar per liberare \
          il dispositivo audio: {path}"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_errors_read_in_italian_and_other_errors_are_left_to_the_shared_texts() {
+        let error = AppError::from_rule(CaptureError::AppNotRunning);
+        assert_eq!(
+            rule_text(&error).as_deref(),
+            Some("L'app scelta non è in esecuzione.")
+        );
+        assert_eq!(rule_text(&AppError::busy("already recording")), None);
+    }
 }

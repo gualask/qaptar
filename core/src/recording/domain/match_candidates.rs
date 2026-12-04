@@ -38,6 +38,19 @@ impl<'a> SelectionMatcher<'a> {
     }
 }
 
+/// What two selectors share when they match the same processes.
+pub(crate) fn selector_key(selection: &AppSelector) -> String {
+    match selection {
+        AppSelector::ByExePath { exe_path } => format!(
+            "exe:{}",
+            normalize_exe_path(exe_path)
+                .unwrap_or_default()
+                .to_ascii_lowercase()
+        ),
+        AppSelector::ByName { name } => format!("name:{}", name.trim().to_ascii_lowercase()),
+    }
+}
+
 fn normalize_exe_path(value: &str) -> Option<String> {
     let mut path = value.trim().replace('/', "\\");
     if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {

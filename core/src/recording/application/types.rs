@@ -16,6 +16,15 @@ pub struct ForceStopOutcome {
     pub partial_wav: Option<String>,
 }
 
+/// What the platform's capture offers beyond the system mix.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CaptureCapabilities {
+    /// Recording one app, with the microphone mode `Auto` that follows it.
+    pub app_capture: bool,
+    /// Choosing the output device the system mix is taken from.
+    pub output_device_choice: bool,
+}
+
 pub struct StartRecordingRequest {
     pub profile: AudioProfile,
     pub mode: CaptureMode,
@@ -25,7 +34,6 @@ pub struct StartRecordingRequest {
     pub output_dir: Option<PathBuf>,
     pub filestamp: Option<String>,
     pub render_device_id: Option<String>,
-    pub wait_for_audio: bool,
     pub on_started: Option<OnRecordingStarted>,
     pub on_finished: Option<OnRecordingFinished>,
     pub on_force_stopped: Option<OnRecordingForceStopped>,

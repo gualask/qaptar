@@ -18,4 +18,8 @@ pub trait RecorderPort: Send + Sync {
 
     /// Whether this recorder can capture a single application (`CaptureMode::App`).
     fn supports_app_capture(&self) -> bool;
+
+    /// Whether the user can choose the output device the system mix is taken
+    /// from (`RecordToWavRequest::render_device_id`).
+    fn supports_output_device_choice(&self) -> bool;
 }

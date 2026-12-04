@@ -13,6 +13,8 @@ use crate::ui::errors::{UserText, core_error_text};
 /// shared texts do.
 impl UserText for AppError {
     fn user_text(&self) -> String {
-        crate::transcription::messages::rule_text(self).unwrap_or_else(|| core_error_text(self))
+        crate::transcription::messages::rule_text(self)
+            .or_else(|| crate::recording::messages::rule_text(self))
+            .unwrap_or_else(|| core_error_text(self))
     }
 }

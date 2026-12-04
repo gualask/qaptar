@@ -18,6 +18,10 @@ impl RecorderPort for UnsupportedRecorderPort {
         false
     }
 
+    fn supports_output_device_choice(&self) -> bool {
+        false
+    }
+
     fn record_to_wav(&self, _req: RecordToWavRequest<'_>) -> AppResult<()> {
         Err(AppError::unsupported_platform("recording"))
     }

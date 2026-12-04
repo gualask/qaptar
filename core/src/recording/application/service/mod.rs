@@ -8,8 +8,12 @@ use std::time::Duration;
 
 use crate::recording::application::ports::RecordingPorts;
 use crate::recording::application::preferences::RecordingPreferences;
-use crate::recording::application::types::{ForceStopOutcome, LogEntry, LogLevel};
-use crate::recording::domain::{RecordingFailure, RecordingState, STOP_TIMEOUT};
+use crate::recording::application::types::{
+    CaptureCapabilities, ForceStopOutcome, LogEntry, LogLevel,
+};
+use crate::recording::domain::{
+    AppSelector, CaptureMode, RecordingFailure, RecordingState, STOP_TIMEOUT,
+};
 use crate::shared::kernel::diagnostic::debug_log;
 use crate::shared::kernel::error::AppResult;
 use crate::shared::kernel::logging::AppLogStore;
@@ -57,6 +61,39 @@ impl RecordingService {
     }
 
     /// The folder new recordings go to: the configured one, or the default.
+    pub fn capabilities(&self) -> CaptureCapabilities {
+        CaptureCapabilities {
+            app_capture: self.ports.recorder.supports_app_capture(),
+            output_device_choice: self.ports.recorder.supports_output_device_choice(),
+        }
+    }
+
+    /// The saved capture mode as this platform records it: an app, with the
+    /// one chosen for this session, only where apps can be recorded.
+    pub fn capture_mode(&self, selected_app: Option<AppSelector>) -> CaptureMode {
+        let saved = self
+            .preferences
+            .as_ref()
+            .map(|preferences| preferences.get().capture_mode)
+            .unwrap_or_default();
+        match saved {
+            CaptureMode::App { .. } if self.ports.recorder.supports_app_capture() => {
+                CaptureMode::App { selected_app }
+            }
+            _ => CaptureMode::SystemMix,
+        }
+    }
+
+    /// The saved output device, where the platform lets the user choose one.
+    pub fn render_device_id(&self) -> Option<String> {
+        if !self.ports.recorder.supports_output_device_choice() {
+            return None;
+        }
+        self.preferences
+            .as_ref()
+            .and_then(|preferences| preferences.get().render_device_id)
+    }
+
     pub fn output_dir(&self) -> PathBuf {
         let configured = self.preferences.as_ref().and_then(|p| p.output_dir());
         self.output_dir_or_default(configured)
@@ -267,11 +304,13 @@ mod tests {
     use super::RecordingService;
     use crate::recording::application::ports::{
         AudioSessionsPort, ProcessLoopbackPort, ProcessesPort, RecordToWavRequest, RecorderPort,
-        RecordingOutputPort, RecordingPorts,
+        RecordingOutputPort, RecordingPorts, RecordingPreferencesPort,
     };
+    use crate::recording::application::preferences::{RecordingPreferences, RecordingSettings};
     use crate::recording::application::types::StartRecordingRequest;
     use crate::recording::domain::{
-        AudioProfile, CaptureMode, MicMode, ProcessInfo, RecordingFailure, RecordingState,
+        AppSelector, AudioProfile, CaptureMode, MicMode, ProcessInfo, RecordingFailure,
+        RecordingState,
     };
     use crate::shared::kernel::error::AppResult;
 
@@ -279,11 +318,17 @@ mod tests {
     struct StuckRecorder {
         release: Arc<AtomicBool>,
         mic_modes: Arc<Mutex<Vec<MicMode>>>,
+        /// Captures apps and lets the user choose the output device.
+        windows_like: bool,
     }
 
     impl RecorderPort for StuckRecorder {
         fn supports_app_capture(&self) -> bool {
-            false
+            self.windows_like
+        }
+
+        fn supports_output_device_choice(&self) -> bool {
+            self.windows_like
         }
 
         fn record_to_wav(&self, req: RecordToWavRequest<'_>) -> AppResult<()> {
@@ -339,23 +384,82 @@ mod tests {
         }
     }
 
+    struct SavedSettings(Mutex<RecordingSettings>);
+
+    impl RecordingPreferencesPort for SavedSettings {
+        fn load(&self) -> RecordingSettings {
+            self.0.lock().unwrap().clone()
+        }
+
+        fn save(&self, settings: &RecordingSettings) -> AppResult<()> {
+            *self.0.lock().unwrap() = settings.clone();
+            Ok(())
+        }
+    }
+
+    /// A service whose saved settings ask for an app capture from a chosen device.
+    fn service_saved_for_app(windows_like: bool) -> RecordingService {
+        let settings = RecordingSettings {
+            capture_mode: CaptureMode::App { selected_app: None },
+            render_device_id: Some("speakers".into()),
+            ..RecordingSettings::default()
+        };
+        let preferences =
+            RecordingPreferences::load(Arc::new(SavedSettings(Mutex::new(settings)))).unwrap();
+        RecordingService::new(
+            ports(
+                &Arc::new(AtomicBool::new(true)),
+                &Arc::default(),
+                windows_like,
+            ),
+            Some(Arc::new(preferences)),
+        )
+    }
+
+    fn ports(
+        release: &Arc<AtomicBool>,
+        mic_modes: &Arc<Mutex<Vec<MicMode>>>,
+        windows_like: bool,
+    ) -> RecordingPorts {
+        RecordingPorts {
+            recorder: Arc::new(StuckRecorder {
+                release: Arc::clone(release),
+                mic_modes: Arc::clone(mic_modes),
+                windows_like,
+            }),
+            processes: Arc::new(NoProcesses),
+            audio_sessions: Arc::new(NoProcesses),
+            process_loopback: Arc::new(NoProcesses),
+            output: Arc::new(MemoryOutput),
+        }
+    }
+
+    #[test]
+    fn a_saved_app_capture_is_recorded_as_the_system_mix_where_apps_cannot_be() {
+        let app = AppSelector::ByName {
+            name: "Zoom.exe".into(),
+        };
+
+        let windows = service_saved_for_app(true);
+        let other = service_saved_for_app(false);
+
+        assert!(matches!(
+            windows.capture_mode(Some(app.clone())),
+            CaptureMode::App { selected_app: Some(selected) } if selected == app
+        ));
+        assert_eq!(windows.render_device_id().as_deref(), Some("speakers"));
+        assert!(matches!(
+            other.capture_mode(Some(app)),
+            CaptureMode::SystemMix
+        ));
+        assert_eq!(other.render_device_id(), None);
+    }
+
     fn service(
         release: &Arc<AtomicBool>,
         mic_modes: &Arc<Mutex<Vec<MicMode>>>,
     ) -> RecordingService {
-        let mut service = RecordingService::new(
-            RecordingPorts {
-                recorder: Arc::new(StuckRecorder {
-                    release: Arc::clone(release),
-                    mic_modes: Arc::clone(mic_modes),
-                }),
-                processes: Arc::new(NoProcesses),
-                audio_sessions: Arc::new(NoProcesses),
-                process_loopback: Arc::new(NoProcesses),
-                output: Arc::new(MemoryOutput),
-            },
-            None,
-        );
+        let mut service = RecordingService::new(ports(release, mic_modes, false), None);
         service.stop_timeout = Duration::from_millis(20);
         service
     }
@@ -368,7 +472,6 @@ mod tests {
             output_dir: None,
             filestamp: Some("20261204-100000".into()),
             render_device_id: None,
-            wait_for_audio: false,
             on_started: None,
             on_finished: None,
             on_force_stopped: None,

@@ -12,6 +12,10 @@ impl RecorderPort for MacRecorder {
         false
     }
 
+    fn supports_output_device_choice(&self) -> bool {
+        false
+    }
+
     fn record_to_wav(&self, req: RecordToWavRequest<'_>) -> AppResult<()> {
         let out_spec = req.profile.spec();
 

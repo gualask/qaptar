@@ -4,7 +4,7 @@ mod wait_for_audio;
 use std::sync::atomic::AtomicBool;
 
 use crate::recording::application::ports::RecorderPort;
-use crate::recording::domain::{validate_app_selector_for_capture, CaptureMode};
+use crate::recording::domain::{validate_app_selector_for_capture, CaptureError, CaptureMode};
 use crate::shared::kernel::error::{AppError, AppResult};
 
 const COMPONENT: &str = "recording_start";
@@ -45,9 +45,8 @@ pub fn resolve_target_for_recording(
             if !recorder.supports_app_capture() {
                 return Err(AppError::unsupported_platform("per-app recording"));
             }
-            let selection = selected_app.ok_or_else(|| {
-                AppError::invalid_input("select an app (app capture) or switch to system-mix")
-            })?;
+            let selection =
+                selected_app.ok_or_else(|| AppError::from_rule(CaptureError::NoAppSelected))?;
             validate_app_selector_for_capture(&selection)?;
 
             let pid = if wait_for_audio {
@@ -105,7 +104,7 @@ mod tests {
         AudioSessionsPort, ProcessLoopbackPort, ProcessesPort, RecordToWavRequest, RecorderPort,
     };
     use crate::recording::domain::ProcessInfo;
-    use crate::recording::domain::{AppSelector, CaptureMode};
+    use crate::recording::domain::{AppSelector, CaptureError, CaptureMode};
     use crate::shared::kernel::error::{AppError, AppResult};
 
     struct Recorder {
@@ -115,6 +114,10 @@ mod tests {
     impl RecorderPort for Recorder {
         fn supports_app_capture(&self) -> bool {
             self.app_capture
+        }
+
+        fn supports_output_device_choice(&self) -> bool {
+            false
         }
 
         fn record_to_wav(&self, _req: RecordToWavRequest<'_>) -> AppResult<()> {
@@ -225,7 +228,12 @@ mod tests {
     fn app_capture_reports_an_app_that_is_not_running() {
         let result = resolve(app("missing.exe"), &Recorder { app_capture: true }, false);
 
-        assert!(matches!(result, Err(AppError::NotFound { .. })));
+        assert_eq!(
+            result
+                .err()
+                .and_then(|error| error.rule::<CaptureError>().cloned()),
+            Some(CaptureError::AppNotRunning)
+        );
     }
 
     #[test]

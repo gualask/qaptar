@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use qaptar_core::shared::kernel::diagnostic::crash_log;
+use qaptar_core::{recording::domain::CaptureMode, shared::kernel::diagnostic::crash_log};
 use rune::{AppHandle, Tray, Tx};
 
 use crate::{
     recording::{
-        RecordingHost, RecordingScreen,
+        self, RecordingHost, RecordingScreen,
         tray_icon::{self, RecordingIcon},
     },
     transcription::{self, TranscriptionHost, TranscriptionScreen},
@@ -50,7 +50,7 @@ impl State {
                 Some("Cartella di configurazione non disponibile.".into()),
             ),
         };
-        let (recorder, _, diagnostics, wav_tools, asr) =
+        let (recorder, system, diagnostics, wav_tools, asr) =
             qaptar_core::wiring::build_app_services(profile_dir.as_deref(), preferences.as_ref());
         if let Some(dir) = &profile_dir {
             let output = preferences
@@ -68,7 +68,7 @@ impl State {
         if loaded && let Err(error) = transcription.refresh_runs() {
             message = Some(error.user_text());
         }
-        Self {
+        let mut state = Self {
             window: None,
             tray: None,
             tray_icon: RecordingIcon::Idle,
@@ -80,12 +80,18 @@ impl State {
             message,
             recording: RecordingScreen::new(
                 recorder,
+                system,
                 diagnostics,
                 wav_tools,
                 recording_preferences,
             ),
             transcription,
+        };
+        recording::handlers::refresh_render_devices(&mut state);
+        if matches!(state.recording.capture_mode(), CaptureMode::App { .. }) {
+            recording::handlers::refresh_apps(&mut state);
         }
+        state
     }
 
     /// Both modules' preferences were loaded.

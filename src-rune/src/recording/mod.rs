@@ -1,5 +1,6 @@
 //! The recording capability's interface: its screen, handlers and views.
 
+pub mod capture_target_view;
 pub mod handlers;
 mod host;
 mod levels;
