@@ -2,11 +2,10 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use crate::{
     maintenance::Action,
-    settings::{Draft, Preferences},
+    settings::Draft,
     transcription::{ChunkPreview, Progress, can_restart_run},
     tray::RecordingIcon,
 };
-use qaptar_core::transcription::TranscriptionDefaults;
 use qaptar_core::{
     recording::{DiagnosticsService, RecordingService, RecordingState, WavToolsService},
     transcription::{
@@ -16,6 +15,7 @@ use qaptar_core::{
         },
     },
 };
+use qaptar_core::{transcription::TranscriptionDefaults, wiring::AppPreferences};
 use rune::{AppHandle, Tray};
 
 use crate::recording::live::LiveRecording;
@@ -29,7 +29,7 @@ pub enum Workspace {
 
 pub struct State {
     pub window: Option<AppHandle<Self>>,
-    pub settings: Option<Preferences>,
+    pub settings: Option<AppPreferences>,
     pub profile_dir: Option<PathBuf>,
     pub recorder: RecordingService,
     pub wav_tools: WavToolsService,
@@ -68,13 +68,7 @@ impl State {
             .or_else(|| dirs::config_dir().map(|dir| dir.join("com.andrea.qaptar")));
         let (settings, message) = match &profile_dir {
             Some(dir) => match qaptar_core::wiring::build_preferences(dir) {
-                Ok((recording, transcription)) => (
-                    Some(Preferences {
-                        recording,
-                        transcription,
-                    }),
-                    None,
-                ),
+                Ok(preferences) => (Some(preferences), None),
                 Err(error) => (None, Some(error.to_string())),
             },
             None => (
@@ -82,11 +76,8 @@ impl State {
                 Some("Cartella di configurazione non disponibile.".into()),
             ),
         };
-        let (recorder, _, diagnostics, wav_tools, asr) = qaptar_core::wiring::build_app_services();
-        if let Some(settings) = &settings {
-            let (render, mic) = settings.recording.gains_db();
-            recorder.set_gains_db(render, mic);
-        }
+        let (recorder, _, diagnostics, wav_tools, asr) =
+            qaptar_core::wiring::build_app_services(settings.as_ref());
         if let Some(dir) = &profile_dir {
             let output = settings
                 .as_ref()

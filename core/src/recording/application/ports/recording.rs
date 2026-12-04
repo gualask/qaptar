@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use super::{
-    AudioSessionsPort, ProcessLoopbackPort, ProcessesPort, RecorderPort, RenderDevicesPort,
-    StartupProbePort,
+    AudioSessionsPort, ProcessLoopbackPort, ProcessesPort, RecorderPort, RecordingOutputPort,
+    RenderDevicesPort, StartupProbePort,
 };
 
 pub struct RecordingPorts {
@@ -10,6 +10,7 @@ pub struct RecordingPorts {
     pub processes: Arc<dyn ProcessesPort>,
     pub audio_sessions: Arc<dyn AudioSessionsPort>,
     pub process_loopback: Arc<dyn ProcessLoopbackPort>,
+    pub output: Arc<dyn RecordingOutputPort>,
 }
 
 /// The recording adapters of one platform, chosen once by the wiring.

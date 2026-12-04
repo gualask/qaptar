@@ -1,25 +1,12 @@
-use std::path::{Path, PathBuf};
-
 use crate::recording::domain::CaptureMode;
 
-pub(crate) fn next_available_recording_path(out_dir: &Path, label: &str, ts: &str) -> PathBuf {
-    let mut path = out_dir.join(format!("qaptar-{label}-{ts}.wav"));
-    if !path.exists() {
-        return path;
+/// The name of a new recording; `suffix` tells apart recordings with the same
+/// target and timestamp.
+pub(crate) fn recording_file_name(label: &str, ts: &str, suffix: Option<u32>) -> String {
+    match suffix {
+        None => format!("qaptar-{label}-{ts}.wav"),
+        Some(n) => format!("qaptar-{label}-{ts}-{n}.wav"),
     }
-
-    for n in 2u32..=999u32 {
-        path = out_dir.join(format!("qaptar-{label}-{ts}-{n}.wav"));
-        if !path.exists() {
-            return path;
-        }
-    }
-
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .subsec_nanos();
-    out_dir.join(format!("qaptar-{label}-{ts}-{nanos}.wav"))
 }
 
 pub(crate) fn target_label(mode: &CaptureMode) -> String {

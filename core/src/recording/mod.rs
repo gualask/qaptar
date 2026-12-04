@@ -8,7 +8,8 @@ pub use application::preferences::{RecordingPreferences, RecordingSettings};
 pub use application::service::RecordingService;
 pub use application::system_query::{SystemQueryPorts, SystemQueryService};
 pub use application::types::{
-    LogEntry, LogLevel, OnRecordingFinished, OnRecordingStarted, StartRecordingRequest,
+    ForceStopOutcome, LogEntry, LogLevel, OnRecordingFinished, OnRecordingForceStopped,
+    OnRecordingStarted, StartRecordingRequest,
 };
 pub use application::wav_tools::{WavToolsPorts, WavToolsService};
 pub use domain::RecordingState;

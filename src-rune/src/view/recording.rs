@@ -8,7 +8,7 @@ use crate::{
 };
 use qaptar_core::recording::{
     RecordingState,
-    domain::{AudioProfile, MicMode},
+    domain::{AudioProfile, CaptureMode, MicMode},
 };
 use rune::{El, col, row};
 
@@ -21,8 +21,7 @@ pub(super) fn sidebar(state: &State) -> El {
         return col();
     };
     let adjustable = !state.recording_active();
-    // In system mix, the old Auto value has always behaved as On.
-    let microphone = settings.mic_mode != MicMode::Off;
+    let microphone = settings.mic_mode.effective_for(&CaptureMode::SystemMix) != MicMode::Off;
     let mut profiles = col().gap(5.);
     for (profile, title) in [
         (AudioProfile::Speech, "Voce"),
@@ -94,11 +93,7 @@ pub(super) fn render(state: &State) -> El {
             action("Registra", state.settings.is_some(), true, recording::start),
         ),
     };
-    let output = state
-        .settings
-        .as_ref()
-        .and_then(|settings| settings.recording.output_dir())
-        .unwrap_or_else(|| std::env::temp_dir().join("qaptar"));
+    let output = state.recorder.output_dir();
     let mut body = col()
         .gap(14.)
         .w_full()

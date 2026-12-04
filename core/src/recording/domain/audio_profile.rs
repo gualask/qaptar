@@ -1,3 +1,4 @@
+use crate::recording::domain::CaptureMode;
 use crate::shared::audio::{AudioSpec, SampleFormat};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,11 +49,41 @@ pub enum MicMode {
 }
 
 impl MicMode {
+    /// The microphone mode a capture runs with. In system mix, Auto has always
+    /// behaved as On; capturing one app, Auto gates the microphone on whether
+    /// that app is using it (Windows).
+    pub fn effective_for(self, mode: &CaptureMode) -> MicMode {
+        match (self, mode) {
+            (MicMode::Auto, CaptureMode::SystemMix) => MicMode::On,
+            (mic_mode, _) => mic_mode,
+        }
+    }
+
     pub const fn as_str(self) -> &'static str {
         match self {
             MicMode::Off => "off",
             MicMode::On => "on",
             MicMode::Auto => "auto",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_microphone_is_on_in_system_mix_and_gated_for_one_app() {
+        let app = CaptureMode::App { selected_app: None };
+        assert_eq!(
+            MicMode::Auto.effective_for(&CaptureMode::SystemMix),
+            MicMode::On
+        );
+        assert_eq!(MicMode::Auto.effective_for(&app), MicMode::Auto);
+        assert_eq!(
+            MicMode::Off.effective_for(&CaptureMode::SystemMix),
+            MicMode::Off
+        );
+        assert_eq!(MicMode::On.effective_for(&app), MicMode::On);
     }
 }

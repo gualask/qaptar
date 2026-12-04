@@ -125,9 +125,9 @@ fn refresh_after_removal(state: &mut State) {
 
 fn reset_settings(state: &mut State) -> Result<String, String> {
     let preferences = state.settings.as_ref().ok_or("Profilo non disponibile.")?;
-    let recording = preferences
-        .recording
-        .reset()
+    state
+        .recorder
+        .reset_preferences()
         .map_err(|error| error.to_string())?;
     preferences
         .transcription
@@ -135,8 +135,5 @@ fn reset_settings(state: &mut State) -> Result<String, String> {
         .map_err(|error| error.to_string())?;
     state.session_transcription = None;
     state.pending_gains = None;
-    state
-        .recorder
-        .set_gains_db(recording.render_gain_db, recording.mic_gain_db);
     Ok("Impostazioni ripristinate.".into())
 }

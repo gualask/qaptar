@@ -13,5 +13,5 @@ pub use capture::{validate_app_selector_for_capture, AppSelector, CaptureMode};
 pub use level_meter::{LevelMeterSample, LevelMeterSource, OnLevelMeter};
 pub use process::ProcessInfo;
 pub use recording_controls::RecordingControls;
-pub use recording_state::RecordingState;
+pub use recording_state::{RecordingState, STOP_TIMEOUT};
 pub use render_device::RenderDeviceInfo;

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::thread;
@@ -8,7 +8,7 @@ use super::RecordingService;
 use crate::recording::application::ports::RecordToWavRequest;
 use crate::recording::application::types::StartRecordingRequest;
 use crate::recording::domain::naming::{
-    is_valid_filestamp, next_available_recording_path, target_label, timestamp_yyyymmdd_hhmmss,
+    is_valid_filestamp, recording_file_name, target_label, timestamp_yyyymmdd_hhmmss,
 };
 use crate::recording::domain::RecordingControls;
 use crate::recording::domain::RecordingState;
@@ -27,31 +27,32 @@ struct SessionConfig<'a> {
 }
 
 impl RecordingService {
-    pub fn start(
-        &self,
-        out_dir: impl AsRef<Path>,
-        req: StartRecordingRequest,
-    ) -> AppResult<String> {
+    pub fn start(&self, req: StartRecordingRequest) -> AppResult<String> {
         let StartRecordingRequest {
             profile,
             mode,
             mic_mode,
+            output_dir,
             filestamp,
             render_device_id,
             wait_for_audio,
             on_started,
             on_finished,
+            on_force_stopped,
             on_level_meter,
         } = req;
+        let mic_mode = mic_mode.effective_for(&mode);
 
         let mut inner = self.inner.lock().unwrap();
         if inner.job.is_some() {
             return Err(AppError::busy("already recording"));
         }
 
-        let out_dir = out_dir.as_ref();
-        std::fs::create_dir_all(out_dir)
-            .map_err(|e| AppError::io_path("create out_dir", out_dir, e))?;
+        let out_dir = self
+            .ports
+            .output
+            .prepare_dir(&self.output_dir_or_default(output_dir))?;
+        let out_dir = out_dir.as_path();
 
         let job_id = inner.next_job_id;
         inner.next_job_id = inner.next_job_id.wrapping_add(1);
@@ -61,7 +62,7 @@ impl RecordingService {
             Some(value) if is_valid_filestamp(&value) => value,
             _ => timestamp_yyyymmdd_hhmmss(),
         };
-        let path = next_available_recording_path(out_dir, &label, &ts);
+        let path = self.free_recording_path(out_dir, &label, &ts);
         let stop = Arc::new(AtomicBool::new(false));
         let stop_requested_by_user = Arc::new(AtomicBool::new(false));
 
@@ -87,6 +88,7 @@ impl RecordingService {
             stop: stop.clone(),
             stop_requested_by_user: stop_requested_by_user.clone(),
             joiner: None,
+            on_force_stopped,
         });
 
         let stop_in_thread = stop.clone();
@@ -239,6 +241,23 @@ impl RecordingService {
         inner.job.as_mut().expect("set above").joiner = Some(joiner);
 
         Ok(path.display().to_string())
+    }
+}
+
+impl RecordingService {
+    /// The first recording name no file uses yet in `out_dir`.
+    fn free_recording_path(&self, out_dir: &Path, label: &str, ts: &str) -> PathBuf {
+        std::iter::once(None)
+            .chain((2u32..=999).map(Some))
+            .map(|suffix| out_dir.join(recording_file_name(label, ts, suffix)))
+            .find(|path| !self.ports.output.is_taken(path))
+            .unwrap_or_else(|| {
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .subsec_nanos();
+                out_dir.join(recording_file_name(label, ts, Some(nanos)))
+            })
     }
 }
 

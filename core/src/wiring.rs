@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::recording::application::ports::{PlatformRecordingPorts, WavToolsPort};
+use crate::recording::infrastructure::output_dir::FsRecordingOutput;
 use crate::recording::infrastructure::preferences::StoredRecordingPreferences;
 use crate::recording::infrastructure::wav_tools::FormatsWavToolsPort;
 use crate::recording::RecordingPreferences;
@@ -30,7 +31,9 @@ pub use crate::recording::infrastructure::unsupported::recording_ports;
 #[cfg(windows)]
 pub use crate::recording::infrastructure::windows::recording_ports;
 
-pub fn build_app_services() -> (
+pub fn build_app_services(
+    preferences: Option<&AppPreferences>,
+) -> (
     RecordingService,
     SystemQueryService,
     DiagnosticsService,
@@ -47,12 +50,16 @@ pub fn build_app_services() -> (
     } = recording_ports();
     let wav_tools: Arc<dyn WavToolsPort> = Arc::new(FormatsWavToolsPort);
 
-    let recording_service = RecordingService::new(RecordingPorts {
-        recorder,
-        processes: Arc::clone(&processes),
-        audio_sessions: Arc::clone(&audio_sessions),
-        process_loopback,
-    });
+    let recording_service = RecordingService::new(
+        RecordingPorts {
+            recorder,
+            processes: Arc::clone(&processes),
+            audio_sessions: Arc::clone(&audio_sessions),
+            process_loopback,
+            output: Arc::new(FsRecordingOutput),
+        },
+        preferences.map(|p| Arc::clone(&p.recording)),
+    );
 
     let system_query_service = SystemQueryService::new(SystemQueryPorts {
         processes,
@@ -83,17 +90,23 @@ pub fn build_app_services() -> (
     )
 }
 
-/// The modules' settings, all kept in `config_dir/config.json`.
-pub fn build_preferences(
-    config_dir: &Path,
-) -> AppResult<(RecordingPreferences, TranscriptionPreferences)> {
+/// The modules' settings, all kept in one `config.json`.
+pub struct AppPreferences {
+    pub recording: Arc<RecordingPreferences>,
+    pub transcription: Arc<TranscriptionPreferences>,
+}
+
+pub fn build_preferences(config_dir: &Path) -> AppResult<AppPreferences> {
     let store = Arc::new(PreferencesStore::open(config_dir)?);
     let recording = RecordingPreferences::load(Arc::new(StoredRecordingPreferences::new(
         Arc::clone(&store),
     )))?;
     let transcription =
         TranscriptionPreferences::load(Arc::new(StoredTranscriptionPreferences::new(store)))?;
-    Ok((recording, transcription))
+    Ok(AppPreferences {
+        recording: Arc::new(recording),
+        transcription: Arc::new(transcription),
+    })
 }
 
 #[cfg(test)]
@@ -162,7 +175,10 @@ mod tests {
         });
         std::fs::write(dir.join("config.json"), written.to_string()).unwrap();
 
-        let (recording, transcription) = build_preferences(&dir).unwrap();
+        let AppPreferences {
+            recording,
+            transcription,
+        } = build_preferences(&dir).unwrap();
 
         let settings = recording.get();
         assert_eq!(
@@ -220,7 +236,10 @@ mod tests {
     #[test]
     fn reset_restores_both_sections() {
         let dir = temp_profile("reset");
-        let (recording, transcription) = build_preferences(&dir).unwrap();
+        let AppPreferences {
+            recording,
+            transcription,
+        } = build_preferences(&dir).unwrap();
         recording.set_profile(AudioProfile::Studio).unwrap();
         recording.set_gains_db(-3.0, 2.0).unwrap();
         let mut defaults = transcription.get();
@@ -230,7 +249,10 @@ mod tests {
         recording.reset().unwrap();
         transcription.reset().unwrap();
 
-        let (recording, transcription) = build_preferences(&dir).unwrap();
+        let AppPreferences {
+            recording,
+            transcription,
+        } = build_preferences(&dir).unwrap();
         assert_eq!(recording.get().profile, AudioProfile::Speech);
         assert_eq!(recording.gains_db(), (0.0, 0.0));
         assert_eq!(transcription.get().cpu_threads, 0);

@@ -1,55 +1,121 @@
+mod start;
 mod state;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use crate::recording::application::ports::RecordingPorts;
+use crate::recording::application::preferences::RecordingPreferences;
+use crate::recording::application::types::{ForceStopOutcome, LogEntry, LogLevel};
+use crate::recording::domain::{RecordingState, STOP_TIMEOUT};
+use crate::shared::kernel::diagnostic::debug_log;
 use crate::shared::kernel::error::AppResult;
 use crate::shared::kernel::logging::AppLogStore;
 use crate::shared::kernel::logging::{now_ms, push_bounded, MAX_UI_LOG_ENTRIES};
-
-use crate::recording::application::ports::RecordingPorts;
-use crate::recording::application::types::{LogEntry, LogLevel};
-use crate::recording::domain::RecordingState;
 use state::Inner;
-
-mod start;
-
-pub struct ForceStopOutcome {
-    pub state: RecordingState,
-    pub warning: Option<String>,
-}
 
 pub struct RecordingService {
     ports: RecordingPorts,
+    preferences: Option<Arc<RecordingPreferences>>,
     inner: Arc<Mutex<Inner>>,
     meter_enabled: Arc<AtomicBool>,
-    render_gain_amp_bits: Arc<std::sync::atomic::AtomicU32>,
-    mic_gain_amp_bits: Arc<std::sync::atomic::AtomicU32>,
+    render_gain_amp_bits: Arc<AtomicU32>,
+    mic_gain_amp_bits: Arc<AtomicU32>,
+    stop_timeout: Duration,
 }
 
 impl RecordingService {
-    pub fn new(ports: RecordingPorts) -> Self {
-        Self {
+    /// Without preferences, gains and the output folder are not saved.
+    pub fn new(ports: RecordingPorts, preferences: Option<Arc<RecordingPreferences>>) -> Self {
+        let service = Self {
             ports,
+            preferences,
             inner: Arc::new(Mutex::new(Inner::default())),
             meter_enabled: Arc::new(AtomicBool::new(false)),
-            render_gain_amp_bits: Arc::new(std::sync::atomic::AtomicU32::new(1.0f32.to_bits())),
-            mic_gain_amp_bits: Arc::new(std::sync::atomic::AtomicU32::new(1.0f32.to_bits())),
-        }
+            render_gain_amp_bits: Arc::new(AtomicU32::new(1.0f32.to_bits())),
+            mic_gain_amp_bits: Arc::new(AtomicU32::new(1.0f32.to_bits())),
+            stop_timeout: STOP_TIMEOUT,
+        };
+        service.apply_saved_gains();
+        service
     }
 
     pub fn set_meter_enabled(&self, enabled: bool) {
         self.meter_enabled.store(enabled, Ordering::SeqCst);
     }
 
-    pub fn set_gains_db(&self, render_gain_db: f32, mic_gain_db: f32) {
-        self.render_gain_amp_bits.store(
-            db_to_amp(render_gain_db).to_bits(),
-            std::sync::atomic::Ordering::SeqCst,
-        );
-        self.mic_gain_amp_bits.store(
-            db_to_amp(mic_gain_db).to_bits(),
-            std::sync::atomic::Ordering::SeqCst,
-        );
+    /// Applies the gains to the running capture at once; `save` also keeps them
+    /// for the next launches, as when the user releases the slider.
+    pub fn set_gains_db(&self, render_gain_db: f32, mic_gain_db: f32, save: bool) -> AppResult<()> {
+        self.apply_gains_db(render_gain_db, mic_gain_db);
+        match (&self.preferences, save) {
+            (Some(preferences), true) => preferences.set_gains_db(render_gain_db, mic_gain_db),
+            _ => Ok(()),
+        }
+    }
+
+    /// The folder new recordings go to: the configured one, or the default.
+    pub fn output_dir(&self) -> PathBuf {
+        let configured = self.preferences.as_ref().and_then(|p| p.output_dir());
+        self.output_dir_or_default(configured)
+    }
+
+    /// The output folder, created if missing.
+    pub fn prepare_output_dir(&self) -> AppResult<PathBuf> {
+        self.ports.output.prepare_dir(&self.output_dir())
+    }
+
+    pub fn set_output_dir(&self, dir: &Path) -> AppResult<()> {
+        let dir = self.ports.output.prepare_dir(dir)?;
+        match &self.preferences {
+            Some(preferences) => preferences.set_output_dir(Some(dir)),
+            None => Ok(()),
+        }
+    }
+
+    /// Restores the default recording settings, live gains included.
+    pub fn reset_preferences(&self) -> AppResult<()> {
+        if let Some(preferences) = &self.preferences {
+            preferences.reset()?;
+        }
+        self.apply_saved_gains();
+        Ok(())
+    }
+
+    /// Turns the diagnostic log on or off; turned on during a recording, it
+    /// starts that recording's session at once.
+    pub fn set_debug_log_enabled(&self, enabled: bool) {
+        debug_log::set_enabled(enabled);
+        if !enabled {
+            return;
+        }
+        if let Some(job) = &self.inner.lock().unwrap().job {
+            debug_log::start_session_for_wav(Path::new(&job.path));
+        }
+    }
+
+    fn output_dir_or_default(&self, configured: Option<PathBuf>) -> PathBuf {
+        configured
+            .filter(|dir| !dir.to_string_lossy().trim().is_empty())
+            .unwrap_or_else(|| self.ports.output.default_dir())
+    }
+
+    fn apply_saved_gains(&self) {
+        let (render, mic) = self
+            .preferences
+            .as_ref()
+            .map(|p| p.gains_db())
+            .unwrap_or_default();
+        self.apply_gains_db(render, mic);
+    }
+
+    fn apply_gains_db(&self, render_gain_db: f32, mic_gain_db: f32) {
+        self.render_gain_amp_bits
+            .store(db_to_amp(render_gain_db).to_bits(), Ordering::SeqCst);
+        self.mic_gain_amp_bits
+            .store(db_to_amp(mic_gain_db).to_bits(), Ordering::SeqCst);
     }
 
     pub fn state(&self) -> RecordingState {
@@ -88,22 +154,28 @@ impl RecordingService {
         let Some(job) = inner.job.as_ref() else {
             return Ok(());
         };
+        if matches!(inner.state, RecordingState::Stopping { .. }) {
+            return Ok(());
+        }
         job.stop_requested_by_user.store(true, Ordering::SeqCst);
         job.stop.store(true, Ordering::SeqCst);
 
+        let job_id = job.id;
         inner.state = RecordingState::Stopping {
             path: job.path.clone(),
             requested_at_ms: now_ms(),
         };
-        Ok(())
-    }
+        drop(inner);
 
-    pub fn active_stopping_job_id(&self) -> Option<u64> {
-        let inner = self.inner.lock().unwrap();
-        match (&inner.job, &inner.state) {
-            (Some(job), RecordingState::Stopping { .. }) => Some(job.id),
-            _ => None,
-        }
+        // A capture that does not finish in time is force-stopped, so a stuck
+        // audio device cannot keep the app recording.
+        let shared = Arc::clone(&self.inner);
+        let timeout = self.stop_timeout;
+        std::thread::spawn(move || {
+            std::thread::sleep(timeout);
+            force_stop_if_still_stopping(&shared, job_id);
+        });
+        Ok(())
     }
 
     pub fn force_stop(&self) -> AppResult<ForceStopOutcome> {
@@ -127,33 +199,6 @@ impl RecordingService {
             state: inner.state.clone(),
             warning: Some(warning),
         })
-    }
-
-    pub fn force_stop_if_still_stopping(&self, job_id: u64) -> AppResult<Option<ForceStopOutcome>> {
-        let mut inner = self.inner.lock().unwrap();
-        let should_force = matches!(
-            (&inner.job, &inner.state),
-            (Some(job), RecordingState::Stopping { .. }) if job.id == job_id
-        );
-
-        if !should_force {
-            return Ok(None);
-        }
-
-        let Some(job) = inner.job.take() else {
-            return Ok(None);
-        };
-        job.stop_requested_by_user.store(true, Ordering::SeqCst);
-        job.stop.store(true, Ordering::SeqCst);
-
-        let warning = force_stop_warning(&job.path);
-        inner.state = RecordingState::Error {
-            message: "Recording force-stopped after stop timeout.".to_string(),
-        };
-        Ok(Some(ForceStopOutcome {
-            state: inner.state.clone(),
-            warning: Some(warning),
-        }))
     }
 
     pub fn reset(&self) -> AppResult<LogEntry> {
@@ -188,8 +233,218 @@ fn db_to_amp(db: f32) -> f32 {
     10.0_f32.powf(db / 20.0)
 }
 
+fn force_stop_if_still_stopping(inner: &Mutex<Inner>, job_id: u64) {
+    let (outcome, callback) = {
+        let mut inner = inner.lock().unwrap();
+        let should_force = matches!(
+            (&inner.job, &inner.state),
+            (Some(job), RecordingState::Stopping { .. }) if job.id == job_id
+        );
+        if !should_force {
+            return;
+        }
+        let Some(job) = inner.job.take() else {
+            return;
+        };
+        job.stop_requested_by_user.store(true, Ordering::SeqCst);
+        job.stop.store(true, Ordering::SeqCst);
+
+        let warning = force_stop_warning(&job.path);
+        push_bounded(
+            &mut inner.logs,
+            LogEntry {
+                ts_ms: now_ms(),
+                level: LogLevel::Warn,
+                message: warning.clone(),
+                path: None,
+            },
+            MAX_UI_LOG_ENTRIES,
+        );
+        inner.state = RecordingState::Error {
+            message: "Recording force-stopped after stop timeout.".to_string(),
+        };
+        let outcome = ForceStopOutcome {
+            state: inner.state.clone(),
+            warning: Some(warning),
+        };
+        (outcome, job.on_force_stopped)
+    };
+    debug_log::stop_session();
+    if let Some(callback) = callback {
+        callback(outcome);
+    }
+}
+
 fn force_stop_warning(path: &str) -> String {
     format!(
         "The partial WAV may need repair, and qaptar should be restarted to release any stuck audio resources: {path}"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use super::RecordingService;
+    use crate::recording::application::ports::{
+        AudioSessionsPort, ProcessLoopbackPort, ProcessesPort, RecordToWavRequest, RecorderPort,
+        RecordingOutputPort, RecordingPorts,
+    };
+    use crate::recording::application::types::StartRecordingRequest;
+    use crate::recording::domain::{
+        AudioProfile, CaptureMode, MicMode, ProcessInfo, RecordingState,
+    };
+    use crate::shared::kernel::error::AppResult;
+
+    /// Records until released, ignoring stop requests, as a stuck device would.
+    struct StuckRecorder {
+        release: Arc<AtomicBool>,
+        mic_modes: Arc<Mutex<Vec<MicMode>>>,
+    }
+
+    impl RecorderPort for StuckRecorder {
+        fn supports_app_capture(&self) -> bool {
+            false
+        }
+
+        fn record_to_wav(&self, req: RecordToWavRequest<'_>) -> AppResult<()> {
+            self.mic_modes.lock().unwrap().push(req.mic_mode);
+            while !self.release.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Ok(())
+        }
+    }
+
+    struct NoProcesses;
+
+    impl ProcessesPort for NoProcesses {
+        fn list_processes(&self) -> AppResult<Vec<ProcessInfo>> {
+            Ok(Vec::new())
+        }
+    }
+
+    impl AudioSessionsPort for NoProcesses {
+        fn list_active_audio_session_pids(&self) -> AppResult<Vec<u32>> {
+            Ok(Vec::new())
+        }
+
+        fn best_session_peak_pid(
+            &self,
+            _render_device_id: Option<&str>,
+            _candidate_pids: &[u32],
+        ) -> AppResult<Option<(u32, f32)>> {
+            Ok(None)
+        }
+    }
+
+    impl ProcessLoopbackPort for NoProcesses {
+        fn probe_activation(&self, _pid: u32, _timeout: Duration) -> AppResult<()> {
+            Ok(())
+        }
+    }
+
+    struct MemoryOutput;
+
+    impl RecordingOutputPort for MemoryOutput {
+        fn default_dir(&self) -> PathBuf {
+            PathBuf::from("out")
+        }
+
+        fn prepare_dir(&self, dir: &Path) -> AppResult<PathBuf> {
+            Ok(dir.to_path_buf())
+        }
+
+        fn is_taken(&self, _path: &Path) -> bool {
+            false
+        }
+    }
+
+    fn service(
+        release: &Arc<AtomicBool>,
+        mic_modes: &Arc<Mutex<Vec<MicMode>>>,
+    ) -> RecordingService {
+        let mut service = RecordingService::new(
+            RecordingPorts {
+                recorder: Arc::new(StuckRecorder {
+                    release: Arc::clone(release),
+                    mic_modes: Arc::clone(mic_modes),
+                }),
+                processes: Arc::new(NoProcesses),
+                audio_sessions: Arc::new(NoProcesses),
+                process_loopback: Arc::new(NoProcesses),
+                output: Arc::new(MemoryOutput),
+            },
+            None,
+        );
+        service.stop_timeout = Duration::from_millis(20);
+        service
+    }
+
+    fn request(mic_mode: MicMode) -> StartRecordingRequest {
+        StartRecordingRequest {
+            profile: AudioProfile::Speech,
+            mode: CaptureMode::SystemMix,
+            mic_mode,
+            output_dir: None,
+            filestamp: Some("20261204-100000".into()),
+            render_device_id: None,
+            wait_for_audio: false,
+            on_started: None,
+            on_finished: None,
+            on_force_stopped: None,
+            on_level_meter: None,
+        }
+    }
+
+    fn wait_until(mut done: impl FnMut() -> bool) {
+        for _ in 0..500 {
+            if done() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        panic!("condition not reached");
+    }
+
+    #[test]
+    fn a_stop_that_does_not_finish_in_time_is_force_stopped() {
+        let release = Arc::new(AtomicBool::new(false));
+        let mic_modes = Arc::new(Mutex::new(Vec::new()));
+        let service = service(&release, &mic_modes);
+        let (forced_tx, forced_rx) = mpsc::channel();
+        let mut req = request(MicMode::Off);
+        req.on_force_stopped = Some(Arc::new(move |outcome| {
+            forced_tx.send(outcome.warning).unwrap();
+        }));
+
+        let path = service.start(req).unwrap();
+        wait_until(|| matches!(service.state(), RecordingState::Recording { .. }));
+        service.stop().unwrap();
+
+        let warning = forced_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(warning.unwrap().contains(&path));
+        assert!(matches!(service.state(), RecordingState::Error { .. }));
+        assert!(service
+            .logs()
+            .iter()
+            .any(|entry| entry.message.contains(&path)));
+        release.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn auto_microphone_records_as_on_in_system_mix() {
+        let release = Arc::new(AtomicBool::new(true));
+        let mic_modes = Arc::new(Mutex::new(Vec::new()));
+        let service = service(&release, &mic_modes);
+
+        service.start(request(MicMode::Auto)).unwrap();
+
+        wait_until(|| !mic_modes.lock().unwrap().is_empty());
+        assert_eq!(*mic_modes.lock().unwrap(), vec![MicMode::On]);
+    }
 }

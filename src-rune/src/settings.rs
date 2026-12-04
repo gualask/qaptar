@@ -1,16 +1,7 @@
-use qaptar_core::{
-    recording::RecordingPreferences,
-    transcription::{TranscriptionDefaults, TranscriptionPreferences},
-};
+use qaptar_core::transcription::TranscriptionDefaults;
 use rune::{TextEdit, Tx};
 
 use crate::state::State;
-
-/// The saved settings of both modules, from `config.json`.
-pub struct Preferences {
-    pub recording: RecordingPreferences,
-    pub transcription: TranscriptionPreferences,
-}
 
 pub struct Draft {
     pub transcription: TranscriptionDefaults,
@@ -82,16 +73,15 @@ pub fn gains(state: &State) -> [f32; 2] {
 }
 
 pub fn change_gain(state: &mut State, channel: usize, value: f32, done: bool) {
-    let Some(settings) = &state.settings else {
+    if state.settings.is_none() {
         return;
-    };
+    }
     let mut gains = gains(state);
     gains[channel] = value;
     let [output, mic] = gains;
-    state.recorder.set_gains_db(output, mic);
+    let result = state.recorder.set_gains_db(output, mic, done);
     state.pending_gains = (!done).then_some(gains);
     if done {
-        let result = settings.recording.set_gains_db(output, mic);
         state.report(result);
     }
 }

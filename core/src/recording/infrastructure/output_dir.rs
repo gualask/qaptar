@@ -1,6 +1,9 @@
+use std::path::{Path, PathBuf};
+
+use crate::recording::application::ports::RecordingOutputPort;
 use crate::shared::kernel::error::{AppError, AppResult};
 
-pub fn normalize_dir_for_display(path: std::path::PathBuf) -> std::path::PathBuf {
+fn normalize_dir_for_display(path: PathBuf) -> PathBuf {
     let canonical = std::fs::canonicalize(&path).unwrap_or(path);
     #[cfg(windows)]
     {
@@ -21,28 +24,21 @@ pub fn normalize_dir_for_display(path: std::path::PathBuf) -> std::path::PathBuf
     }
 }
 
-pub fn resolve_output_dir_or_default(
-    out_dir: Option<std::path::PathBuf>,
-) -> AppResult<std::path::PathBuf> {
-    let out_dir = out_dir
-        .filter(|dir| !dir.to_string_lossy().trim().is_empty())
-        .unwrap_or_else(|| std::env::temp_dir().join("qaptar"));
-    std::fs::create_dir_all(&out_dir)
-        .map_err(|e| AppError::io_path("create out_dir", &out_dir, e))?;
-    Ok(normalize_dir_for_display(out_dir))
-}
+pub struct FsRecordingOutput;
 
-pub fn normalize_optional_output_dir(
-    output_dir: Option<String>,
-) -> AppResult<Option<std::path::PathBuf>> {
-    let output_dir = output_dir.unwrap_or_default();
-    if output_dir.trim().is_empty() {
-        return Ok(None);
+impl RecordingOutputPort for FsRecordingOutput {
+    fn default_dir(&self) -> PathBuf {
+        std::env::temp_dir().join("qaptar")
     }
 
-    let p = std::path::PathBuf::from(output_dir);
-    std::fs::create_dir_all(&p).map_err(|e| AppError::io_path("create output dir", &p, e))?;
-    Ok(Some(normalize_dir_for_display(p)))
+    fn prepare_dir(&self, dir: &Path) -> AppResult<PathBuf> {
+        std::fs::create_dir_all(dir).map_err(|e| AppError::io_path("create out_dir", dir, e))?;
+        Ok(normalize_dir_for_display(dir.to_path_buf()))
+    }
+
+    fn is_taken(&self, path: &Path) -> bool {
+        path.exists()
+    }
 }
 
 #[cfg(windows)]
