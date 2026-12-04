@@ -1,4 +1,4 @@
-use crate::domain::{CaptureMode, MicMode};
+use crate::features::recording::domain::{CaptureMode, MicMode};
 
 pub trait StartupProbePort: Send + Sync {
     fn probe_startup_formats(

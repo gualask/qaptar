@@ -12,7 +12,7 @@ use crate::features::transcription::ports::{
     ModelDownloadProgress, ModelResolverPort, ResolveModelOptions, ResolvedModel,
     ResolvedParakeetTdtModel,
 };
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 const PARAKEET_TDT_ENCODER_FP32_ONNX: &str = "encoder-model.onnx";
 const PARAKEET_TDT_ENCODER_FP32_ONNX_DATA: &str = "encoder-model.onnx.data";

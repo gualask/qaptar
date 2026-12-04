@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::domain::CaptureMode;
+use crate::features::recording::domain::CaptureMode;
 
 pub(crate) fn next_available_recording_path(out_dir: &Path, label: &str, ts: &str) -> PathBuf {
     let mut path = out_dir.join(format!("qaptar-{label}-{ts}.wav"));
@@ -28,10 +28,10 @@ pub(crate) fn target_label(mode: &CaptureMode) -> String {
         CaptureMode::App { selected_app } => selected_app
             .as_ref()
             .map(|s| match s {
-                crate::domain::AppSelector::ByExePath { exe_path } => {
+                crate::features::recording::domain::AppSelector::ByExePath { exe_path } => {
                     exe_basename(exe_path).unwrap_or(exe_path)
                 }
-                crate::domain::AppSelector::ByName { name } => name.as_str(),
+                crate::features::recording::domain::AppSelector::ByName { name } => name.as_str(),
             })
             .map(strip_exe_suffix)
             .map(sanitize_label)

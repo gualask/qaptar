@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use super::format::{parse_waveformatex_to_capture_format, CaptureFormat};
-use crate::domain::{AudioSpec, MicMode, RecordingControls};
+use crate::features::recording::domain::{MicMode, RecordingControls};
+use crate::shared::audio::AudioSpec;
 
 mod event_handle;
 pub(crate) mod mix_format;

@@ -1,6 +1,6 @@
 use crate::features::transcription::domain::ParakeetEncoderBackend;
 use crate::features::transcription::ports::ResolvedParakeetTdtModel;
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 use super::decoder::{greedy_decode, DecoderInput};
 use super::encoder::run_encoder;
@@ -82,14 +82,14 @@ impl LoadedParakeetTdtModel {
         })?;
         let dec_ms = start.elapsed().as_millis().saturating_sub(feat_ms + enc_ms);
 
-        if crate::shared::diagnostic::debug_log::is_enabled() {
+        if crate::shared::kernel::diagnostic::debug_log::is_enabled() {
             // Coarse perf profiling for blind Windows testing.
             let total_ms = start.elapsed().as_millis();
             let total_s = total_ms.to_string();
             let feat_s = feat_ms.to_string();
             let enc_s = enc_ms.to_string();
             let dec_s = dec_ms.to_string();
-            crate::shared::diagnostic::debug_log::event(
+            crate::shared::kernel::diagnostic::debug_log::event(
                 "info",
                 "parakeet",
                 "timings_ms",

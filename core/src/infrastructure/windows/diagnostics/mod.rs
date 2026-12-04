@@ -1,7 +1,7 @@
 #[cfg(not(windows))]
 pub fn probe_startup_formats(
-    _mode: &crate::domain::CaptureMode,
-    _mic_mode_effective: crate::domain::MicMode,
+    _mode: &crate::features::recording::domain::CaptureMode,
+    _mic_mode_effective: crate::features::recording::domain::MicMode,
     _render_device_id: Option<&str>,
 ) -> Vec<String> {
     Vec::new()

@@ -1,4 +1,4 @@
-use crate::domain::HardwareCapabilities;
+use crate::features::transcription::domain::HardwareCapabilities;
 use crate::features::transcription::ports::HardwareProbePort;
 
 pub struct HostHardwareProbe;

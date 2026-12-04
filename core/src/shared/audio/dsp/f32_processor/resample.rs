@@ -1,14 +1,16 @@
 use rubato::Resampler;
 
 use super::F32Processor;
-use crate::domain::dsp::interleaved_adapter::{
+use crate::shared::audio::dsp::interleaved_adapter::{
     InterleavedMutSliceAdapter, InterleavedSliceAdapter,
 };
-use crate::domain::dsp::resampler::{create_optional_f32_resampler, RESAMPLER_CHUNK_IN_FRAMES};
+use crate::shared::audio::dsp::resampler::{
+    create_optional_f32_resampler, RESAMPLER_CHUNK_IN_FRAMES,
+};
 
 pub(super) fn create_resampler(
-    in_spec: crate::domain::AudioSpec,
-    out_spec: crate::domain::AudioSpec,
+    in_spec: crate::shared::audio::AudioSpec,
+    out_spec: crate::shared::audio::AudioSpec,
 ) -> Result<Option<rubato::Async<f32>>, String> {
     create_optional_f32_resampler(in_spec, out_spec)
 }

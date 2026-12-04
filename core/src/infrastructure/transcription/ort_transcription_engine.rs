@@ -1,7 +1,7 @@
 use crate::features::transcription::ports::{
     ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
 };
-use crate::shared::error::AppResult;
+use crate::shared::kernel::error::AppResult;
 
 use super::ort_parakeet_tdt_engine::OrtParakeetTdtEngine;
 

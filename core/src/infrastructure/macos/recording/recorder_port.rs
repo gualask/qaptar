@@ -1,9 +1,9 @@
 use anyhow::Context;
 
-use crate::domain::CaptureMode;
+use crate::features::recording::domain::CaptureMode;
 use crate::features::recording::ports::recorder::{RecordToWavRequest, RecorderPort};
-use crate::infrastructure::error;
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::anyhow_map;
+use crate::shared::kernel::error::{AppError, AppResult};
 
 pub struct MacRecorder;
 
@@ -16,8 +16,8 @@ impl RecorderPort for MacRecorder {
         let out_spec = req.profile.spec();
 
         match req.mode {
-            CaptureMode::SystemMix => error::run("record macOS system mix", || {
-                error::str_result(super::system_mix::record_system_mix_to_wav(
+            CaptureMode::SystemMix => anyhow_map::run("record macOS system mix", || {
+                anyhow_map::str_result(super::system_mix::record_system_mix_to_wav(
                     req.path,
                     out_spec,
                     req.mic_mode,

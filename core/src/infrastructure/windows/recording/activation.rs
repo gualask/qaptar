@@ -148,7 +148,7 @@ pub fn activate_process_loopback_audio_client_with_timeout(
     let keepalive = Arc::new(build_keepalive(pid)?);
     let pid_s = pid.to_string();
     let timeout_ms_s = timeout.as_millis().to_string();
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "debug",
         COMPONENT,
         "activate_process_loopback_audio_client",
@@ -174,7 +174,7 @@ pub fn activate_process_loopback_audio_client_with_timeout(
     }
     .map_err(|e| format!("ActivateAudioInterfaceAsync failed: {e:?}"))?;
 
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "debug",
         COMPONENT,
         "activate_async_dispatched",
@@ -185,7 +185,7 @@ pub fn activate_process_loopback_audio_client_with_timeout(
         .recv_timeout(timeout)
         .map_err(|_| "ActivateAudioInterfaceAsync timed out".to_string())?
         .map_err(|e| format!("process loopback activation failed for pid={pid}: {e}"))?;
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "debug",
         COMPONENT,
         "activate_async_completed",

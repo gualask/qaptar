@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::domain::MicMode;
+use crate::features::recording::domain::MicMode;
 
 pub(super) fn mic_allowed(
     mic_mode: MicMode,

@@ -3,10 +3,12 @@ pub mod live;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use qaptar_core::{
-    domain::{CaptureMode, MicMode},
-    features::recording::{LogLevel, RecordingState, StartRecordingRequest},
+    features::recording::{
+        LogLevel, RecordingState, StartRecordingRequest,
+        domain::{CaptureMode, MicMode},
+    },
     shared::{
-        diagnostic::debug_log,
+        kernel::diagnostic::debug_log,
         paths::{normalize_dir_for_display, resolve_output_dir_or_default},
     },
 };

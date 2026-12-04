@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::domain::{AudioProfile, CaptureMode, MicMode, OnLevelMeter};
-pub use crate::shared::logging::{LogEntry, LogLevel};
+use crate::features::recording::domain::{AudioProfile, CaptureMode, MicMode, OnLevelMeter};
+pub use crate::shared::kernel::logging::{LogEntry, LogLevel};
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(tag = "type")]

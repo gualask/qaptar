@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use crate::domain::AudioSpec;
-use crate::shared::error::AppResult;
+use crate::shared::audio::AudioSpec;
+use crate::shared::kernel::error::AppResult;
 
 pub struct DecodedWav {
     pub spec: AudioSpec,

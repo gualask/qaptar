@@ -1,9 +1,11 @@
 use serde::{Deserialize, Serialize};
 
+mod hardware;
 mod parakeet_choice;
 mod run_state;
 mod supported_models;
 
+pub use hardware::{ArchKind, HardwareCapabilities, OsKind};
 pub use parakeet_choice::{resolve_parakeet_choice, ParakeetChoiceReason, ResolvedParakeetChoice};
 pub use run_state::{
     ChunkRunState, ChunkStatus, TranscriptionChunkResult, TranscriptionRunChunking,

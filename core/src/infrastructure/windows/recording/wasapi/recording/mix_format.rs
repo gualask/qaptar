@@ -40,7 +40,7 @@ pub(crate) fn initialize_shared_client(
 
     let loopback_s = loopback.to_string();
     let event_callback_s = event_callback.to_string();
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "debug",
         COMPONENT,
         "audio_client_initialize",
@@ -71,7 +71,7 @@ pub(crate) fn initialize_shared_client(
             .map_err(|e| format!("IAudioClient.Initialize failed: {e:?}"))?;
     }
 
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "debug",
         COMPONENT,
         "audio_client_initialize_ok",
@@ -88,7 +88,7 @@ pub(super) fn get_and_prepare_mix_format(
     let fmt = get_mix_format_ptr(client)?;
     let loopback_s = loopback.to_string();
     let event_callback_s = event_callback.to_string();
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "debug",
         COMPONENT,
         "get_mix_format_ok",

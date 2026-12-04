@@ -1,7 +1,7 @@
 use ndarray::Array2;
 use rustfft::{num_complex::Complex, FftPlanner};
 
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 pub const SAMPLE_RATE_HZ: usize = 16_000;
 pub const HOP_LENGTH: usize = 160;

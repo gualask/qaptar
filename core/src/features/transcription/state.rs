@@ -2,7 +2,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use crate::shared::logging::LogEntry;
+use crate::shared::kernel::logging::LogEntry;
 
 use super::types::TranscriptionState;
 

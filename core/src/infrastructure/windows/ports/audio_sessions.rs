@@ -1,15 +1,15 @@
 use anyhow::Context;
 
 use crate::features::recording::ports::audio_sessions::AudioSessionsPort;
-use crate::infrastructure::error;
-use crate::shared::error::AppResult;
+use crate::shared::kernel::anyhow_map;
+use crate::shared::kernel::error::AppResult;
 
 pub struct WindowsAudioSessionsPort;
 
 impl AudioSessionsPort for WindowsAudioSessionsPort {
     fn list_active_audio_session_pids(&self) -> AppResult<Vec<u32>> {
-        error::run("list active audio sessions", || {
-            error::str_result(
+        anyhow_map::run("list active audio sessions", || {
+            anyhow_map::str_result(
                 crate::infrastructure::windows::audio_sessions::list_active_audio_session_pids(),
             )
             .context("list_active_audio_session_pids failed")
@@ -21,8 +21,8 @@ impl AudioSessionsPort for WindowsAudioSessionsPort {
         render_device_id: Option<&str>,
         candidate_pids: &[u32],
     ) -> AppResult<Option<(u32, f32)>> {
-        error::run("best session peak pid", || {
-            error::str_result(
+        anyhow_map::run("best session peak pid", || {
+            anyhow_map::str_result(
                 crate::infrastructure::windows::audio_sessions::best_session_peak_pid(
                     render_device_id,
                     candidate_pids,

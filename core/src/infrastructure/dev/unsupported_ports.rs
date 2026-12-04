@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::domain::{CaptureMode, MicMode};
+use crate::features::recording::domain::{CaptureMode, MicMode};
 use crate::features::recording::dto::{ProcessInfo, RenderDeviceInfo};
 use crate::features::recording::ports::audio_sessions::AudioSessionsPort;
 use crate::features::recording::ports::process_loopback::ProcessLoopbackPort;
@@ -9,7 +9,7 @@ use crate::features::recording::ports::recorder::{RecordToWavRequest, RecorderPo
 use crate::features::recording::ports::render_devices::RenderDevicesPort;
 use crate::features::recording::ports::startup_probe::StartupProbePort;
 use crate::features::recording::ports::PlatformRecordingPorts;
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 pub struct UnsupportedRecorderPort;
 

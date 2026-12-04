@@ -1,4 +1,4 @@
-use crate::shared::error::AppResult;
+use crate::shared::kernel::error::AppResult;
 
 pub trait AudioSessionsPort: Send + Sync {
     fn list_active_audio_session_pids(&self) -> AppResult<Vec<u32>>;

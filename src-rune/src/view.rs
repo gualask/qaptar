@@ -158,7 +158,7 @@ fn logs(state: &State) -> El {
                     state.show_logs = false
                 }))
                 .child(button(
-                    if qaptar_core::shared::diagnostic::debug_log::is_enabled() {
+                    if qaptar_core::shared::kernel::diagnostic::debug_log::is_enabled() {
                         "Disattiva file di log"
                     } else {
                         "Attiva file di log"

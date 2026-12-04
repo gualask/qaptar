@@ -1,6 +1,5 @@
 pub mod dev;
 pub mod dsp;
-pub mod error;
 pub mod formats;
 #[cfg(target_os = "macos")]
 pub mod macos;

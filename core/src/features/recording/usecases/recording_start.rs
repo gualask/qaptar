@@ -1,9 +1,9 @@
 use std::sync::atomic::AtomicBool;
 
-use crate::domain::{AppSelector, CaptureMode};
+use crate::features::recording::domain::{AppSelector, CaptureMode};
 use crate::features::recording::ports::RecorderPort;
 use crate::features::recording::usecases::per_app;
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 const COMPONENT: &str = "recording_start";
 
@@ -23,7 +23,7 @@ pub fn resolve_target_for_recording(
     per_app_deps: &per_app::Deps<'_>,
 ) -> AppResult<Option<ResolvedCaptureTarget>> {
     let wait_for_audio_s = wait_for_audio.to_string();
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "debug",
         COMPONENT,
         "resolve_target_for_recording",
@@ -49,7 +49,7 @@ pub fn resolve_target_for_recording(
             validate_app_selector_for_capture(&selection)?;
 
             let pid = if wait_for_audio {
-                crate::shared::diagnostic::debug_log::event(
+                crate::shared::kernel::diagnostic::debug_log::event(
                     "debug",
                     COMPONENT_PER_APP,
                     "resolve_pid",
@@ -62,7 +62,7 @@ pub fn resolve_target_for_recording(
                     stop,
                 )?
             } else {
-                crate::shared::diagnostic::debug_log::event(
+                crate::shared::kernel::diagnostic::debug_log::event(
                     "debug",
                     COMPONENT_PER_APP,
                     "resolve_pid",
@@ -75,7 +75,7 @@ pub fn resolve_target_for_recording(
                 return Ok(None);
             };
             let pid_s = pid.to_string();
-            crate::shared::diagnostic::debug_log::event(
+            crate::shared::kernel::diagnostic::debug_log::event(
                 "debug",
                 COMPONENT_PER_APP,
                 "resolved_pid",
@@ -108,13 +108,13 @@ mod tests {
     use std::time::Duration;
 
     use super::{resolve_target_for_recording, ResolvedCaptureTarget};
-    use crate::domain::{AppSelector, CaptureMode};
+    use crate::features::recording::domain::{AppSelector, CaptureMode};
     use crate::features::recording::dto::ProcessInfo;
     use crate::features::recording::ports::{
         AudioSessionsPort, ProcessLoopbackPort, ProcessesPort, RecordToWavRequest, RecorderPort,
     };
     use crate::features::recording::usecases::per_app::Deps;
-    use crate::shared::error::{AppError, AppResult};
+    use crate::shared::kernel::error::{AppError, AppResult};
 
     struct Recorder {
         app_capture: bool,

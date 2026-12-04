@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 pub fn transcription_runs_dir(config_dir: &Path) -> PathBuf {
     config_dir.join("transcriptions")

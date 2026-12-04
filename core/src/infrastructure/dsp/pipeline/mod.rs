@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use crate::domain::dsp::{seed_from_time, TpdfDither};
-use crate::domain::{AudioSpec, SampleFormat};
-use crate::infrastructure::formats::wav::WavWriter;
+use crate::shared::audio::dsp::{seed_from_time, TpdfDither};
+use crate::shared::audio::{AudioSpec, SampleFormat};
+use crate::shared::wav::WavWriter;
 
 mod mapping;
 mod output;

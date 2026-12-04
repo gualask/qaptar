@@ -1,4 +1,5 @@
 mod diagnostics_service;
+pub mod domain;
 pub mod dto;
 mod naming;
 pub mod ports;

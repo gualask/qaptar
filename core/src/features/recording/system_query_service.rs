@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::features::recording::dto::{ProcessInfo, RenderDeviceInfo};
 use crate::features::recording::ports::{AudioSessionsPort, ProcessesPort, RenderDevicesPort};
-use crate::shared::error::AppResult;
+use crate::shared::kernel::error::AppResult;
 
 pub struct SystemQueryPorts {
     pub processes: Arc<dyn ProcessesPort>,

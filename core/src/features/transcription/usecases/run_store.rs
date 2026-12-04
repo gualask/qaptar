@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::features::transcription::domain::ChunkStatus;
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 use super::run_state::{bak_sibling_path, tmp_sibling_path};
 use super::{load_run_state, recover_orphan_bak_files_in_dir};
@@ -180,7 +180,7 @@ pub fn archive_run_files(run_state_path: &Path) -> AppResult<PathBuf> {
     let recovery_dir = runs_dir.join("recovery");
     let archive = recovery_dir.join(format!(
         "{}-{}",
-        crate::shared::logging::now_ms(),
+        crate::shared::kernel::logging::now_ms(),
         std::process::id()
     ));
     std::fs::create_dir_all(&recovery_dir)
@@ -226,7 +226,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "qaptar-archive-run-{}-{}",
             std::process::id(),
-            crate::shared::logging::now_ms()
+            crate::shared::kernel::logging::now_ms()
         ));
         std::fs::create_dir(&dir).unwrap();
         let state = dir.join("meeting.json");
@@ -262,7 +262,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "qaptar-delete-run-{}-{}",
             std::process::id(),
-            crate::shared::logging::now_ms()
+            crate::shared::kernel::logging::now_ms()
         ));
         std::fs::create_dir(&dir).unwrap();
         let state = dir.join("meeting.json");

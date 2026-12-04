@@ -1,6 +1,5 @@
-pub mod diagnostic;
-pub mod error;
-pub mod logging;
-pub mod panic;
+pub mod audio;
+pub mod kernel;
 pub mod paths;
 pub mod settings_service;
+pub mod wav;

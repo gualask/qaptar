@@ -1,6 +1,6 @@
 use cpal::traits::{DeviceTrait, HostTrait};
 
-use crate::domain::{CaptureMode, MicMode};
+use crate::features::recording::domain::{CaptureMode, MicMode};
 use crate::features::recording::ports::startup_probe::StartupProbePort;
 
 pub struct MacStartupProbePort;

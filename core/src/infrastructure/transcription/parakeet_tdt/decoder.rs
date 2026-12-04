@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use ndarray::{Array1, Array2, Array3};
 use ort::session::Session;
 
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 use super::types::{DecoderContract, DecoderOutput, DecoderStats, IntTensorKind};
 

@@ -3,8 +3,8 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::{AudioProfile, CaptureMode, MicMode};
-use crate::shared::error::{AppError, AppResult};
+use crate::features::recording::domain::{AudioProfile, CaptureMode, MicMode};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TranscriptionDefaults {

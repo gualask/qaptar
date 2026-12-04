@@ -6,9 +6,9 @@ use crate::{
     state::{State, Workspace},
     transcription,
 };
-use qaptar_core::{
+use qaptar_core::features::recording::{
+    RecordingState,
     domain::{AudioProfile, MicMode},
-    features::recording::RecordingState,
 };
 use rune::{El, col, row};
 

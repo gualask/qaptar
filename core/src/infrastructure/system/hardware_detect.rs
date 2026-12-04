@@ -1,4 +1,4 @@
-use crate::domain::{ArchKind, HardwareCapabilities, OsKind};
+use crate::features::transcription::domain::{ArchKind, HardwareCapabilities, OsKind};
 
 pub fn detect() -> HardwareCapabilities {
     let os = if cfg!(target_os = "macos") {

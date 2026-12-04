@@ -1,9 +1,10 @@
 use std::time::{Duration, Instant};
 
-use crate::domain::dsp::mixer::Gains;
-use crate::domain::dsp::Meter;
-use crate::domain::{AudioSpec, MicMode, RecordingControls, SampleFormat};
+use crate::features::recording::domain::{MicMode, RecordingControls};
 use crate::infrastructure::dsp::pipeline::AudioPipeline;
+use crate::shared::audio::dsp::mixer::Gains;
+use crate::shared::audio::dsp::Meter;
+use crate::shared::audio::{AudioSpec, SampleFormat};
 
 use super::super::super::capture_reader::TimestampedCapturePacket;
 use super::super::super::format::CaptureFormat;
@@ -196,7 +197,7 @@ impl<'a> Recorder<'a> {
             {
                 let total_s = self.total_render_samples.to_string();
                 let threshold_s = silence_threshold_samples.to_string();
-                crate::shared::diagnostic::debug_log::event(
+                crate::shared::kernel::diagnostic::debug_log::event(
                     "debug",
                     COMPONENT,
                     "render_stream_all_zero_detected",
@@ -222,7 +223,7 @@ impl<'a> Recorder<'a> {
     ) -> Result<(), String> {
         unsafe { client.Start() }
             .map_err(|e| format!("render IAudioClient.Start failed: {e:?}"))?;
-        crate::shared::diagnostic::debug_log::event(
+        crate::shared::kernel::diagnostic::debug_log::event(
             "debug",
             COMPONENT,
             "render_client_started",
@@ -231,7 +232,7 @@ impl<'a> Recorder<'a> {
         if let Some(mic_chain) = &self.mic_chain {
             unsafe { mic_chain.client.Start() }
                 .map_err(|e| format!("mic IAudioClient.Start failed: {e:?}"))?;
-            crate::shared::diagnostic::debug_log::event(
+            crate::shared::kernel::diagnostic::debug_log::event(
                 "debug",
                 COMPONENT,
                 "mic_client_started",
@@ -311,7 +312,7 @@ fn log_with_mic_init(master_spec: &AudioSpec, mic_mode: MicMode) {
     let sample_rate_s = master_spec.sample_rate_hz.to_string();
     let sample_format_s = format!("{:?}", master_spec.sample_format);
     let mic_mode_s = format!("{mic_mode:?}");
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "debug",
         COMPONENT,
         "with_mic_init",
@@ -327,7 +328,7 @@ fn log_with_mic_init(master_spec: &AudioSpec, mic_mode: MicMode) {
 /// Logs the first established mic/render sync offset.
 fn log_mic_sync_offset_established(offset_samples: i64) {
     let offset_s = offset_samples.to_string();
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "debug",
         COMPONENT,
         "mic_sync_offset_established",

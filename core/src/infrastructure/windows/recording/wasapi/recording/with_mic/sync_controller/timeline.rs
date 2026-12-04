@@ -1,4 +1,4 @@
-use crate::domain::dsp::SampleQueue;
+use crate::shared::audio::dsp::SampleQueue;
 
 /// Mic samples queue plus its absolute timeline anchor.
 ///

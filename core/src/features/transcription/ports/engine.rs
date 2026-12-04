@@ -1,6 +1,6 @@
 use crate::features::transcription::domain::{Transcript, TranscriptionOptions};
 use crate::features::transcription::ports::ResolvedModel;
-use crate::shared::error::AppResult;
+use crate::shared::kernel::error::AppResult;
 
 pub struct TranscriptionEngineRequest<'a> {
     pub audio_16khz_mono_f32: &'a [f32],

@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::Arc;
 
-use crate::domain::OnLevelMeter;
+use crate::features::recording::domain::OnLevelMeter;
 
 #[derive(Clone)]
 pub struct RecordingControls {

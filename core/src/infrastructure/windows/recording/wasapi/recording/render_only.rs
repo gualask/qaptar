@@ -1,6 +1,5 @@
-use crate::domain::{
-    AudioSpec, LevelMeterSample, LevelMeterSource, RecordingControls, SampleFormat,
-};
+use crate::features::recording::domain::{LevelMeterSample, LevelMeterSource, RecordingControls};
+use crate::shared::audio::{AudioSpec, SampleFormat};
 
 use super::super::capture_reader::drain_capture_into_f32;
 use super::event_handle::AutoResetEvent;
@@ -12,7 +11,7 @@ const WAIT_TIMEOUT_MS: u32 = 50;
 /// Emits output meter updates when enabled.
 fn emit_output_meter(
     controls: &RecordingControls,
-    meter: &mut crate::domain::dsp::Meter,
+    meter: &mut crate::shared::audio::dsp::Meter,
     samples: &[f32],
 ) {
     if !controls
@@ -46,8 +45,8 @@ pub(super) fn record_render_only_to_wav(
 ) -> Result<(), String> {
     use std::time::Duration;
 
-    use crate::domain::dsp::Meter;
     use crate::infrastructure::dsp::pipeline::AudioPipeline;
+    use crate::shared::audio::dsp::Meter;
     use windows::Win32::Media::Audio::IAudioCaptureClient;
 
     let master_spec = AudioSpec {
@@ -59,7 +58,7 @@ pub(super) fn record_render_only_to_wav(
     let channels_s = master_spec.channels.to_string();
     let sample_rate_s = master_spec.sample_rate_hz.to_string();
     let sample_format_s = format!("{:?}", master_spec.sample_format);
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "debug",
         COMPONENT,
         "render_only_init",
@@ -78,9 +77,19 @@ pub(super) fn record_render_only_to_wav(
 
     let mut pipeline = AudioPipeline::create(request.path, master_spec, request.out_spec)?;
 
-    crate::shared::diagnostic::debug_log::event("debug", COMPONENT, "render_client_starting", &[]);
+    crate::shared::kernel::diagnostic::debug_log::event(
+        "debug",
+        COMPONENT,
+        "render_client_starting",
+        &[],
+    );
     unsafe { client.Start() }.map_err(|e| format!("IAudioClient.Start failed: {e:?}"))?;
-    crate::shared::diagnostic::debug_log::event("debug", COMPONENT, "render_client_started", &[]);
+    crate::shared::kernel::diagnostic::debug_log::event(
+        "debug",
+        COMPONENT,
+        "render_client_started",
+        &[],
+    );
 
     let mut tmp: Vec<f32> = Vec::new();
     let mut render_meter = Meter::new(Duration::from_millis(100));

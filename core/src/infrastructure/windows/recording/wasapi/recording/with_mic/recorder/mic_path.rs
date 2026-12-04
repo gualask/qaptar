@@ -1,5 +1,5 @@
-use crate::domain::LevelMeterSource;
-use crate::domain::RecordingControls;
+use crate::features::recording::domain::LevelMeterSource;
+use crate::features::recording::domain::RecordingControls;
 
 use super::super::meter;
 use super::{log_mic_sync_offset_established, qpc_to_sample_index, Recorder};
@@ -8,7 +8,7 @@ use crate::infrastructure::windows::recording::wasapi::capture_reader::drain_cap
 /// Emits mic meter updates using post-gate mic samples.
 fn emit_mic_meter(
     controls: &RecordingControls,
-    meter: &mut crate::domain::dsp::Meter,
+    meter: &mut crate::shared::audio::dsp::Meter,
     mic_gain: f32,
     mic_allowed: bool,
     pushed_slice: &[f32],

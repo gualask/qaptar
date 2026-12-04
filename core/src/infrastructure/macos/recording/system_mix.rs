@@ -6,11 +6,12 @@ use std::time::Duration;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::Sample;
 
-use crate::domain::dsp::{mixer, SampleQueue};
-use crate::domain::{
-    AudioSpec, LevelMeterSample, LevelMeterSource, MicMode, RecordingControls, SampleFormat,
+use crate::features::recording::domain::{
+    LevelMeterSample, LevelMeterSource, MicMode, RecordingControls,
 };
 use crate::infrastructure::dsp::pipeline::AudioPipeline;
+use crate::shared::audio::dsp::{mixer, SampleQueue};
+use crate::shared::audio::{AudioSpec, SampleFormat};
 
 const COMPONENT: &str = "macos_core_audio";
 const CAPTURE_CHANNEL_CAPACITY: usize = 16;
@@ -30,7 +31,7 @@ pub fn record_system_mix_to_wav(
     controls: &RecordingControls,
 ) -> Result<(), String> {
     if render_device_id.is_some() {
-        crate::shared::diagnostic::debug_log::event(
+        crate::shared::kernel::diagnostic::debug_log::event(
             "warn",
             COMPONENT,
             "render_device_ignored",
@@ -63,7 +64,7 @@ pub fn record_system_mix_to_wav(
     let channels_s = input_spec.channels.to_string();
     let sample_rate_s = input_spec.sample_rate_hz.to_string();
     let sample_format_s = format!("{sample_format:?}");
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "info",
         COMPONENT,
         "system_mix_init",
@@ -76,8 +77,8 @@ pub fn record_system_mix_to_wav(
 
     let mic_capture = build_mic_stream(&host, input_spec, mic_mode, mic_tx, error_tx.clone())?;
     let mut pipeline = AudioPipeline::create(path, input_spec, out_spec)?;
-    let mut output_meter = crate::domain::dsp::Meter::new(Duration::from_millis(100));
-    let mut mic_meter = crate::domain::dsp::Meter::new(Duration::from_millis(100));
+    let mut output_meter = crate::shared::audio::dsp::Meter::new(Duration::from_millis(100));
+    let mut mic_meter = crate::shared::audio::dsp::Meter::new(Duration::from_millis(100));
     let out_channels = input_spec.channels as usize;
     let max_mic_samples = MIC_QUEUE_SECONDS
         .saturating_mul(input_spec.sample_rate_hz as usize)
@@ -254,7 +255,7 @@ fn build_mic_stream(
     let sample_rate_s = mic_spec.sample_rate_hz.to_string();
     let sample_format_s = format!("{sample_format:?}");
     let mic_mode_s = format!("{mic_mode:?}");
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "info",
         COMPONENT,
         "microphone_init",
@@ -416,7 +417,7 @@ fn drain_mic_blocks(
     controls: &RecordingControls,
     mic_queue: &mut SampleQueue,
     mic_mapped: &mut Vec<f32>,
-    mic_meter: &mut crate::domain::dsp::Meter,
+    mic_meter: &mut crate::shared::audio::dsp::Meter,
 ) -> Result<(), String> {
     while let Ok(block) = mic_rx.try_recv() {
         append_channel_mapped_interleaved(mic_mapped, &block, mic_channels, out_channels)?;
@@ -465,7 +466,7 @@ fn append_channel_mapped_interleaved(
 
 fn emit_output_meter(
     controls: &RecordingControls,
-    meter: &mut crate::domain::dsp::Meter,
+    meter: &mut crate::shared::audio::dsp::Meter,
     samples: &[f32],
 ) {
     if !controls.meter_enabled.load(Ordering::Relaxed) {
@@ -490,7 +491,7 @@ fn emit_output_meter(
 
 fn emit_mic_meter(
     controls: &RecordingControls,
-    meter: &mut crate::domain::dsp::Meter,
+    meter: &mut crate::shared::audio::dsp::Meter,
     mic_gain: f32,
     samples: &[f32],
 ) {

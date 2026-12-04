@@ -1,8 +1,8 @@
 use std::sync::atomic::AtomicBool;
 
-use crate::domain::AppSelector;
+use crate::features::recording::domain::AppSelector;
 use crate::features::recording::dto::ProcessInfo;
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 use super::match_candidates::SelectionMatcher;
 use super::Deps;
@@ -84,7 +84,7 @@ pub(super) fn resolve_per_app_pid_wait_for_audio(
                 let peak_pid_s = peak_pid.to_string();
                 let capture_pid_s = capture_pid.to_string();
                 let peak_s = format!("{peak:.6}");
-                crate::shared::diagnostic::debug_log::event(
+                crate::shared::kernel::diagnostic::debug_log::event(
                     "debug",
                     COMPONENT,
                     "candidate_pid_selected",
@@ -103,7 +103,7 @@ pub(super) fn resolve_per_app_pid_wait_for_audio(
                     Err(e) => {
                         let pid_s = capture_pid.to_string();
                         let error_s = e.to_string();
-                        crate::shared::diagnostic::debug_log::event(
+                        crate::shared::kernel::diagnostic::debug_log::event(
                             "debug",
                             COMPONENT,
                             "activation_probe_failed",

@@ -1,4 +1,4 @@
-use crate::domain::AudioSpec;
+use crate::shared::audio::AudioSpec;
 
 mod channel;
 mod resample;
@@ -84,7 +84,7 @@ impl F32Processor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::SampleFormat;
+    use crate::shared::audio::SampleFormat;
 
     #[test]
     fn push_rejects_misaligned_input() {

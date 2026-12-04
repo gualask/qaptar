@@ -3,7 +3,7 @@ use crate::features::transcription::ports::{
     ModelDownloadProgress, ModelResolverPort, ResolveModelOptions, ResolvedModel,
     TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
 };
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 pub struct UnsupportedTranscriptionEngine;
 

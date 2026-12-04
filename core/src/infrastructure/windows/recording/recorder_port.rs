@@ -1,9 +1,9 @@
 use anyhow::Context;
 
-use crate::domain::CaptureMode;
+use crate::features::recording::domain::CaptureMode;
 use crate::features::recording::ports::recorder::{RecordToWavRequest, RecorderPort};
-use crate::infrastructure::error;
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::anyhow_map;
+use crate::shared::kernel::error::{AppError, AppResult};
 
 pub struct WindowsRecorder;
 
@@ -16,8 +16,8 @@ impl RecorderPort for WindowsRecorder {
         let out_spec = req.profile.spec();
 
         match req.mode {
-            CaptureMode::SystemMix => error::run("record system mix", || {
-                error::str_result(
+            CaptureMode::SystemMix => anyhow_map::run("record system mix", || {
+                anyhow_map::str_result(
                     crate::infrastructure::windows::recording::system_mix::record_system_mix_to_wav(
                         req.path,
                         out_spec,
@@ -43,8 +43,8 @@ impl RecorderPort for WindowsRecorder {
                     AppError::invalid_input("app capture requires a resolved pid")
                 })?;
 
-                error::run("record process loopback", || {
-                    error::str_result(
+                anyhow_map::run("record process loopback", || {
+                    anyhow_map::str_result(
                         crate::infrastructure::windows::recording::per_app::record_process_loopback_to_wav(
                             pid,
                             req.path,

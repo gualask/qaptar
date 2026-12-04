@@ -4,7 +4,7 @@ use crate::features::transcription::domain::{
     ChunkRunState, ChunkStatus, TranscriptionOptions, TranscriptionOptionsPatch,
     TranscriptionRunChunking, TranscriptionRunState, TranscriptionRunWavRef,
 };
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 const SCHEMA_VERSION: u32 = 1;
 

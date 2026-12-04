@@ -2,13 +2,13 @@ use std::path::Path;
 
 use rubato::Resampler;
 
-use crate::domain::dsp::interleaved_adapter::{
+use crate::features::transcription::ports::{DecodedWav, WavSourcePort};
+use crate::shared::audio::dsp::interleaved_adapter::{
     InterleavedMutSliceAdapter, InterleavedSliceAdapter,
 };
-use crate::domain::dsp::resampler::create_optional_f32_resampler;
-use crate::domain::{AudioSpec, SampleFormat};
-use crate::features::transcription::ports::{DecodedWav, WavSourcePort};
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::audio::dsp::resampler::create_optional_f32_resampler;
+use crate::shared::audio::{AudioSpec, SampleFormat};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 pub fn load_wav_as_mono_16khz_f32(
     wav_source: &dyn WavSourcePort,

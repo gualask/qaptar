@@ -1,6 +1,6 @@
 pub fn probe_startup_formats(
-    mode: &crate::domain::CaptureMode,
-    mic_mode_effective: crate::domain::MicMode,
+    mode: &crate::features::recording::domain::CaptureMode,
+    mic_mode_effective: crate::features::recording::domain::MicMode,
     render_device_id: Option<&str>,
 ) -> Vec<String> {
     use windows::Win32::Media::Audio::{
@@ -39,7 +39,7 @@ pub fn probe_startup_formats(
         Err(e) => lines.push(format!("render_mix_format: error: {e}")),
     }
 
-    if mic_mode_effective != crate::domain::MicMode::Off {
+    if mic_mode_effective != crate::features::recording::domain::MicMode::Off {
         match unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eConsole) } {
             Ok(device) => {
                 let client: Result<IAudioClient, _> = unsafe { device.Activate(CLSCTX_ALL, None) };

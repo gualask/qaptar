@@ -1,4 +1,4 @@
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 pub type InfraResult<T> = anyhow::Result<T>;
 

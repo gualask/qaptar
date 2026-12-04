@@ -83,7 +83,10 @@ impl State {
         }
         if let Some(dir) = &profile_dir {
             let output = settings.as_ref().and_then(SettingsService::get_output_dir);
-            qaptar_core::shared::diagnostic::crash_log::init_crash_logging(dir.clone(), output);
+            qaptar_core::shared::kernel::diagnostic::crash_log::init_crash_logging(
+                dir.clone(),
+                output,
+            );
         }
 
         let mut state = Self {

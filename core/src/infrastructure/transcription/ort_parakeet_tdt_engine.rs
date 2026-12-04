@@ -6,7 +6,7 @@ use crate::features::transcription::domain::Transcript;
 use crate::features::transcription::ports::{
     ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
 };
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 use super::parakeet_tdt::diagnostics::{build_warnings, WarningContext};
 use super::parakeet_tdt::model::load_model;

@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::domain::MicMode;
+use crate::features::recording::domain::MicMode;
 
 use super::mic_input;
 use super::sync_controller::MicQueueTimeline;
@@ -93,7 +93,7 @@ fn log_mic_gate_state_changed(
     let matched_pid_s = last_mic_matched_pid
         .map(|p| p.to_string())
         .unwrap_or_else(|| "<none>".to_string());
-    crate::shared::diagnostic::debug_log::event(
+    crate::shared::kernel::diagnostic::debug_log::event(
         "debug",
         COMPONENT,
         "mic_gate_state_changed",

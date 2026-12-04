@@ -1,4 +1,4 @@
-use crate::domain::{LevelMeterSample, LevelMeterSource, RecordingControls};
+use crate::features::recording::domain::{LevelMeterSample, LevelMeterSource, RecordingControls};
 
 pub(super) fn emit_meter_sample(
     controls: &RecordingControls,

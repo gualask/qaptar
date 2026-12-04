@@ -1,6 +1,6 @@
 use std::io;
 
-use crate::domain::SampleFormat;
+use crate::shared::audio::SampleFormat;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WavError {

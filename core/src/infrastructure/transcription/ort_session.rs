@@ -1,7 +1,7 @@
 use ort::session::builder::{GraphOptimizationLevel, SessionBuilder};
 use ort::{ep, session::Session};
 
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 fn apply_cpu_thread_limit(
     mut builder: SessionBuilder,

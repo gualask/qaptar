@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::features::recording::ports::WavToolsPort;
-use crate::shared::error::AppResult;
+use crate::shared::kernel::error::AppResult;
 
 pub struct WavToolsPorts {
     pub wav_tools: Arc<dyn WavToolsPort>,

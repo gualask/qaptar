@@ -1,8 +1,8 @@
 pub const RESAMPLER_CHUNK_IN_FRAMES: usize = 1024;
 
 pub fn create_optional_f32_resampler(
-    in_spec: crate::domain::AudioSpec,
-    out_spec: crate::domain::AudioSpec,
+    in_spec: crate::shared::audio::AudioSpec,
+    out_spec: crate::shared::audio::AudioSpec,
 ) -> Result<Option<rubato::Async<f32>>, String> {
     if in_spec.sample_rate_hz == out_spec.sample_rate_hz {
         return Ok(None);
@@ -33,7 +33,7 @@ pub fn create_optional_f32_resampler(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{AudioSpec, SampleFormat};
+    use crate::shared::audio::{AudioSpec, SampleFormat};
 
     #[test]
     fn create_optional_f32_resampler_none_when_same_rate() {

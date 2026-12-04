@@ -8,7 +8,7 @@ use crate::features::transcription::types::{
     OnTranscriptionFinished, RedoChunkTranscriptionRequest, ResumeTranscriptionRequest,
     StartTranscriptionRequest, TranscriptionState,
 };
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 use super::job_runner::{
     finalize_job, run_worker, wav_path_for_run_state, FinalizeJobCtx, RunWorkerMode,
@@ -263,9 +263,9 @@ impl TranscriptionService {
         match worker.join() {
             Ok(result) => result,
             Err(panic) => {
-                let msg = crate::shared::panic::panic_payload_to_string(&*panic);
-                if crate::shared::diagnostic::debug_log::is_enabled() {
-                    crate::shared::diagnostic::debug_log::event(
+                let msg = crate::shared::kernel::panic::panic_payload_to_string(&*panic);
+                if crate::shared::kernel::diagnostic::debug_log::is_enabled() {
+                    crate::shared::kernel::diagnostic::debug_log::event(
                         "error",
                         "panic",
                         "transcription thread",

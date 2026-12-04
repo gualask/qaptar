@@ -12,8 +12,8 @@ use crate::features::transcription::types::{
     OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionFinished, OnTranscriptionLog,
     OnTranscriptionProgress, OnTranscriptionStarted, TranscriptionState,
 };
-use crate::shared::error::{AppError, AppResult};
-use crate::shared::logging::LogLevel;
+use crate::shared::kernel::error::{AppError, AppResult};
+use crate::shared::kernel::logging::LogLevel;
 
 use super::TranscriptionService;
 
@@ -240,7 +240,7 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
             ),
             None,
         );
-        if crate::shared::diagnostic::debug_log::is_enabled() {
+        if crate::shared::kernel::diagnostic::debug_log::is_enabled() {
             let stats = compute_audio_stats(&audio);
             cb(
                 LogLevel::Info,
@@ -658,12 +658,12 @@ fn emit_engine_warnings(
     if warnings.is_empty() {
         return;
     }
-    let debug_enabled = crate::shared::diagnostic::debug_log::is_enabled();
+    let debug_enabled = crate::shared::kernel::diagnostic::debug_log::is_enabled();
 
     for warning in warnings {
         if is_kv_cache_warning(warning) {
             if debug_enabled {
-                crate::shared::diagnostic::debug_log::event(
+                crate::shared::kernel::diagnostic::debug_log::event(
                     "warn",
                     TRANSCRIPTION_DEBUG_COMPONENT,
                     warning,

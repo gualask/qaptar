@@ -1,4 +1,4 @@
-use crate::domain::AppSelector;
+use crate::features::recording::domain::AppSelector;
 use crate::features::recording::dto::ProcessInfo;
 
 pub(super) struct SelectionMatcher<'a> {

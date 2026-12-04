@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use crate::domain::{AudioSpec, MicMode, RecordingControls};
+use crate::features::recording::domain::{MicMode, RecordingControls};
+use crate::shared::audio::AudioSpec;
 
 #[cfg(not(windows))]
 /// Stub for non-Windows builds.

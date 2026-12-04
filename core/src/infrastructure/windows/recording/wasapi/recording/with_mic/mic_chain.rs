@@ -1,4 +1,4 @@
-use crate::domain::{AudioSpec, SampleFormat};
+use crate::shared::audio::{AudioSpec, SampleFormat};
 
 use super::super::super::format::{parse_waveformatex_to_capture_format, CaptureFormat};
 use super::super::event_handle::AutoResetEvent;
@@ -8,7 +8,7 @@ pub(super) struct MicInputChain {
     pub(super) client: windows::Win32::Media::Audio::IAudioClient,
     pub(super) capture: windows::Win32::Media::Audio::IAudioCaptureClient,
     pub(super) in_spec: CaptureFormat,
-    pub(super) processor: Option<crate::domain::dsp::F32Processor>,
+    pub(super) processor: Option<crate::shared::audio::dsp::F32Processor>,
     pub(super) event: AutoResetEvent,
 }
 
@@ -44,7 +44,7 @@ pub(super) fn create(master_spec: &AudioSpec) -> Result<MicInputChain, String> {
         {
             None
         } else {
-            Some(crate::domain::dsp::F32Processor::create(
+            Some(crate::shared::audio::dsp::F32Processor::create(
                 mic_f32_spec,
                 *master_spec,
             )?)

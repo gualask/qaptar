@@ -1,5 +1,5 @@
 use crate::features::recording::dto::RenderDeviceInfo;
-use crate::shared::error::AppResult;
+use crate::shared::kernel::error::AppResult;
 
 pub trait RenderDevicesPort: Send + Sync {
     fn list_render_devices(&self) -> AppResult<Vec<RenderDeviceInfo>>;

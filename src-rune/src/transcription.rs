@@ -8,7 +8,8 @@ use qaptar_core::features::transcription::{
     usecases::{archive_run_files, compute_run_state_path, load_run_state},
 };
 use qaptar_core::shared::{
-    error::AppError, logging::AppLogStore, settings_service::TranscriptionDefaults,
+    kernel::{error::AppError, logging::AppLogStore},
+    settings_service::TranscriptionDefaults,
 };
 use rune::{AppHandle, FileDialogOptions, Tx};
 
@@ -243,7 +244,7 @@ pub fn open_txt(state: &mut State, tx: &mut Tx) {
 
 fn job_requested(
     state: &mut State,
-    result: qaptar_core::shared::error::AppResult<()>,
+    result: qaptar_core::shared::kernel::error::AppResult<()>,
     path: PathBuf,
 ) {
     if result.is_ok() {

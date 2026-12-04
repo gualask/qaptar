@@ -1,4 +1,4 @@
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 pub fn normalize_dir_for_display(path: std::path::PathBuf) -> std::path::PathBuf {
     let canonical = std::fs::canonicalize(&path).unwrap_or(path);

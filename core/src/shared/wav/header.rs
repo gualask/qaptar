@@ -1,6 +1,6 @@
 use std::io::{Seek, SeekFrom, Write};
 
-use crate::domain::AudioSpec;
+use crate::shared::audio::AudioSpec;
 
 use super::error::{Result, WavError};
 

@@ -22,7 +22,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use qaptar_core::domain::{AudioProfile, CaptureMode, MicMode, RecordingControls};
+use qaptar_core::features::recording::domain::{
+    AudioProfile, CaptureMode, MicMode, RecordingControls,
+};
 use qaptar_core::features::recording::ports::recorder::RecordToWavRequest;
 
 fn env_parse<T: std::str::FromStr>(name: &str, default: T) -> T {

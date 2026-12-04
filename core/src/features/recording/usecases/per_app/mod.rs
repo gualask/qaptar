@@ -4,7 +4,7 @@ mod wait_for_audio;
 use crate::features::recording::ports::AudioSessionsPort;
 use crate::features::recording::ports::ProcessLoopbackPort;
 use crate::features::recording::ports::ProcessesPort;
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 pub struct Deps<'a> {
     pub processes: &'a dyn ProcessesPort,
@@ -14,7 +14,7 @@ pub struct Deps<'a> {
 
 pub fn resolve_per_app_pid(
     deps: &Deps<'_>,
-    selection: &crate::domain::AppSelector,
+    selection: &crate::features::recording::domain::AppSelector,
 ) -> AppResult<u32> {
     let processes = deps.processes.list_processes()?;
     let active = deps
@@ -44,7 +44,7 @@ pub fn resolve_per_app_pid(
 
 pub fn resolve_per_app_pid_wait_for_audio(
     deps: &Deps<'_>,
-    selection: &crate::domain::AppSelector,
+    selection: &crate::features::recording::domain::AppSelector,
     render_device_id: Option<&str>,
     stop: &std::sync::atomic::AtomicBool,
 ) -> AppResult<Option<u32>> {

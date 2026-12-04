@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use crate::features::transcription::domain::{ModelRef, ParakeetResolvedPrecision};
-use crate::shared::error::AppResult;
+use crate::shared::kernel::error::AppResult;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ResolveModelOptions {

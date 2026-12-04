@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::domain::{CaptureMode, MicMode};
+use crate::features::recording::domain::{CaptureMode, MicMode};
 use crate::features::recording::ports::StartupProbePort;
 
 pub struct DiagnosticsPorts {

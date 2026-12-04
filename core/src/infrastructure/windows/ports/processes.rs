@@ -1,14 +1,14 @@
 use crate::features::recording::dto::ProcessInfo;
 use crate::features::recording::ports::processes::ProcessesPort;
-use crate::infrastructure::error;
-use crate::shared::error::AppResult;
+use crate::shared::kernel::anyhow_map;
+use crate::shared::kernel::error::AppResult;
 
 pub struct WindowsProcessesPort;
 
 impl ProcessesPort for WindowsProcessesPort {
     fn list_processes(&self) -> AppResult<Vec<ProcessInfo>> {
-        let processes = error::run("list processes", || {
-            error::str_result(crate::infrastructure::windows::processes::list_processes())
+        let processes = anyhow_map::run("list processes", || {
+            anyhow_map::str_result(crate::infrastructure::windows::processes::list_processes())
         })?;
         Ok(processes
             .into_iter()

@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use crate::domain::{AudioSpec, SampleFormat};
+use crate::shared::audio::{AudioSpec, SampleFormat};
 
 use super::error::{Result, WavError};
 

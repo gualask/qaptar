@@ -3,7 +3,7 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::domain::{AudioSpec, SampleFormat};
+use crate::shared::audio::{AudioSpec, SampleFormat};
 
 use super::error::{Result, WavError};
 use super::header::{patch_sizes, validate_spec, write_header_placeholder};

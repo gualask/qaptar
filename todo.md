@@ -38,7 +38,7 @@ Oggi `Segment` in qaptar è word-level. Regole utili in `backend/services/segmen
 
 ### Registrazioni lunghe e limite RIFF (priorità alta)
 
-Il writer scrive i campioni prima di controllare l’overflow del contatore a 32 bit. Anche la chiusura calcola `44 + data_bytes` a 32 bit. Vicino a 4 GiB, i dati su disco possono superare la dimensione dichiarata nell’intestazione. A 48 kHz stereo la soglia calcolata è circa 3 h 06 min in Studio (Float32) e 6 h 13 min in Standard (PCM16). [Writer WAV](core/src/infrastructure/formats/wav/writer.rs) · [Intestazione RIFF](core/src/infrastructure/formats/wav/header.rs) · [Profili audio](core/src/domain/audio/mod.rs)
+Il writer scrive i campioni prima di controllare l’overflow del contatore a 32 bit. Anche la chiusura calcola `44 + data_bytes` a 32 bit. Vicino a 4 GiB, i dati su disco possono superare la dimensione dichiarata nell’intestazione. A 48 kHz stereo la soglia calcolata è circa 3 h 06 min in Studio (Float32) e 6 h 13 min in Standard (PCM16). [Writer WAV](core/src/shared/wav/writer.rs) · [Intestazione RIFF](core/src/shared/wav/header.rs) · [Profili audio](core/src/features/recording/domain/audio_profile.rs)
 
 Quale comportamento adottare alla soglia? Valutare il controllo prima di ogni scrittura e la rotazione su un nuovo WAV al confine di un frame. Verificare che entrambi i file si riaprano e che la somma dei frame corrisponda a quelli inviati. Se serve un file unico, valutare RF64 anche nel lettore. [Specifica EBU RF64](https://tech.ebu.ch/publications/tech3306)
 

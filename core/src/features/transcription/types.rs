@@ -7,7 +7,7 @@ use crate::features::transcription::domain::{
     Transcript, TranscriptionOptions, TranscriptionOptionsPatch,
 };
 use crate::features::transcription::ports::ModelDownloadProgress;
-use crate::shared::logging::LogLevel;
+use crate::shared::kernel::logging::LogLevel;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TranscriptionProgress {

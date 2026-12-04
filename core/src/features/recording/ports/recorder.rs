@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use crate::domain::{AudioProfile, CaptureMode, MicMode, RecordingControls};
-use crate::shared::error::AppResult;
+use crate::features::recording::domain::{AudioProfile, CaptureMode, MicMode, RecordingControls};
+use crate::shared::kernel::error::AppResult;
 
 pub struct RecordToWavRequest<'a> {
     pub path: &'a Path,

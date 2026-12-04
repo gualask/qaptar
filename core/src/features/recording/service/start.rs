@@ -9,9 +9,9 @@ use super::super::naming::{
 use super::super::state::RecordingJob;
 use super::super::types::{RecordingState, StartRecordingRequest};
 use super::RecordingService;
-use crate::domain::RecordingControls;
+use crate::features::recording::domain::RecordingControls;
 use crate::features::recording::ports::RecordToWavRequest;
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::kernel::error::{AppError, AppResult};
 
 struct SessionConfig<'a> {
     job_id: u64,
@@ -22,7 +22,7 @@ struct SessionConfig<'a> {
     mic_mode: &'a str,
     wait_for_audio: bool,
     render_device_id: Option<&'a str>,
-    mode: &'a crate::domain::CaptureMode,
+    mode: &'a crate::features::recording::domain::CaptureMode,
 }
 
 impl RecordingService {
@@ -65,7 +65,7 @@ impl RecordingService {
         let stop_requested_by_user = Arc::new(AtomicBool::new(false));
 
         let path_string = path.display().to_string();
-        crate::shared::diagnostic::debug_log::start_session_for_wav(&path);
+        crate::shared::kernel::diagnostic::debug_log::start_session_for_wav(&path);
         write_session_config(SessionConfig {
             job_id,
             out_dir,
@@ -150,7 +150,7 @@ impl RecordingService {
                 }
                 inner.state = RecordingState::Recording {
                     path: path_string_in_thread.clone(),
-                    started_at_ms: crate::shared::logging::now_ms(),
+                    started_at_ms: crate::shared::kernel::logging::now_ms(),
                 };
             }
 
@@ -178,9 +178,9 @@ impl RecordingService {
             let result: AppResult<()> = match recording_thread.join() {
                 Ok(r) => r,
                 Err(panic) => {
-                    let msg = crate::shared::panic::panic_payload_to_string(&*panic);
-                    if crate::shared::diagnostic::debug_log::is_enabled() {
-                        crate::shared::diagnostic::debug_log::event(
+                    let msg = crate::shared::kernel::panic::panic_payload_to_string(&*panic);
+                    if crate::shared::kernel::diagnostic::debug_log::is_enabled() {
+                        crate::shared::kernel::diagnostic::debug_log::event(
                             "error",
                             "panic",
                             "recording thread",
@@ -224,9 +224,14 @@ impl RecordingService {
                 );
             }
 
-            if crate::shared::diagnostic::debug_log::is_enabled() {
-                crate::shared::diagnostic::debug_log::event("info", "session", "finished", &[]);
-                crate::shared::diagnostic::debug_log::stop_session();
+            if crate::shared::kernel::diagnostic::debug_log::is_enabled() {
+                crate::shared::kernel::diagnostic::debug_log::event(
+                    "info",
+                    "session",
+                    "finished",
+                    &[],
+                );
+                crate::shared::kernel::diagnostic::debug_log::stop_session();
             }
         });
 
@@ -251,18 +256,18 @@ fn write_session_config(config: SessionConfig<'_>) {
     ));
 
     match config.mode {
-        crate::domain::CaptureMode::SystemMix => {
+        crate::features::recording::domain::CaptureMode::SystemMix => {
             fields.push(("target", "system_mix".to_string()));
         }
-        crate::domain::CaptureMode::App { selected_app } => {
+        crate::features::recording::domain::CaptureMode::App { selected_app } => {
             fields.push(("target", "app".to_string()));
             if let Some(selection) = selected_app {
                 match selection {
-                    crate::domain::AppSelector::ByExePath { exe_path } => {
+                    crate::features::recording::domain::AppSelector::ByExePath { exe_path } => {
                         fields.push(("selector_type", "exe_path".to_string()));
                         fields.push(("selector_value", exe_path.to_string()));
                     }
-                    crate::domain::AppSelector::ByName { name } => {
+                    crate::features::recording::domain::AppSelector::ByName { name } => {
                         fields.push(("selector_type", "name".to_string()));
                         fields.push(("selector_value", name.to_string()));
                     }
@@ -272,5 +277,5 @@ fn write_session_config(config: SessionConfig<'_>) {
     }
 
     let fields_ref: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    crate::shared::diagnostic::debug_log::event("info", "session", "config", &fields_ref);
+    crate::shared::kernel::diagnostic::debug_log::event("info", "session", "config", &fields_ref);
 }

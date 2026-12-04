@@ -1,11 +1,11 @@
 use std::time::{Duration, Instant};
 
-use crate::domain::dsp::mixer::{self, MixResult};
-use crate::domain::LevelMeterSource;
-use crate::domain::RecordingControls;
+use crate::features::recording::domain::LevelMeterSource;
+use crate::features::recording::domain::RecordingControls;
 use crate::infrastructure::windows::recording::wasapi::capture_reader::{
     drain_capture_packets_into_f32, TimestampedCapturePacket,
 };
+use crate::shared::audio::dsp::mixer::{self, MixResult};
 
 use super::super::meter;
 use super::super::sync_controller::AlignSyncStats;
@@ -14,7 +14,7 @@ use super::{log_mic_sync_offset_established, qpc_to_sample_index, Recorder};
 /// Emits output meter updates using post-gain render samples.
 fn emit_output_meter(
     controls: &RecordingControls,
-    meter: &mut crate::domain::dsp::Meter,
+    meter: &mut crate::shared::audio::dsp::Meter,
     render_gain: f32,
     samples: &[f32],
 ) {

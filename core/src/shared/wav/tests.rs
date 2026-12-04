@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
 
-use crate::domain::{AudioSpec, SampleFormat};
+use crate::shared::audio::{AudioSpec, SampleFormat};
 
 use super::header::write_header_placeholder;
 use super::{repair_in_place, WavError, WavReader, WavWriter};

@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::domain::{ArchKind, HardwareCapabilities, OsKind};
+use crate::features::transcription::domain::{ArchKind, HardwareCapabilities, OsKind};
 use crate::features::transcription::domain::{
     ParakeetEncoderBackend, ParakeetPrecisionOverride, ParakeetResolvedPrecision,
 };
