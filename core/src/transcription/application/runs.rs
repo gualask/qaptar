@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::service::TranscriptionService;
 use crate::transcription::domain::{
-    final_text_path, TranscriptionRunListItem, TranscriptionRunState, KEEP_RECENT_RUNS,
+    final_text_path, RunError, TranscriptionRunListItem, TranscriptionRunState, KEEP_RECENT_RUNS,
     RUN_LIST_LIMIT,
 };
 
@@ -47,9 +47,7 @@ impl TranscriptionService {
     pub fn delete_run(&self, run_state_path: &Path) -> AppResult<()> {
         self.ensure_no_job()?;
         if !self.ports().run_store.owns(run_state_path) {
-            return Err(AppError::invalid_input(
-                "the run does not belong to this profile",
-            ));
+            return Err(AppError::from_rule(RunError::RunNotInProfile));
         }
         self.ports().run_store.delete(run_state_path)
     }
@@ -81,7 +79,7 @@ mod tests {
         RestartOutcome, StartOutcome, StartTranscriptionRequest,
     };
     use crate::transcription::domain::{
-        HardwareCapabilities, ModelRef, TranscriptionRunListItem, TranscriptionRunState,
+        HardwareCapabilities, ModelRef, RunError, TranscriptionRunListItem, TranscriptionRunState,
         TranscriptionRunWavRef,
     };
 
@@ -211,14 +209,14 @@ mod tests {
             on_started: None,
             on_progress: None,
             on_model_download: None,
-            on_log: None,
+            on_event: None,
             on_chunk: None,
             on_finished: None,
         }
     }
 
     fn invalid_json() -> AppError {
-        AppError::invalid_input("invalid run state json")
+        AppError::from_rule(RunError::CheckpointInvalid("expected value".into()))
     }
 
     fn permission_denied() -> AppError {
@@ -256,7 +254,10 @@ mod tests {
 
         let result = service(&runs).restart(&other, request("meeting.wav"));
 
-        assert!(matches!(result, Err(AppError::InvalidInput { .. })));
+        assert!(matches!(
+            result.unwrap_err().rule::<RunError>(),
+            Some(RunError::CheckpointOfAnotherWav)
+        ));
         assert!(runs.archived.lock().unwrap().is_empty());
     }
 
@@ -297,9 +298,13 @@ mod tests {
         let runs = Arc::new(MemoryRuns::default());
         let service = service(&runs);
 
-        assert!(service
-            .delete_run(Path::new("elsewhere/meeting.json"))
-            .is_err());
+        assert!(matches!(
+            service
+                .delete_run(Path::new("elsewhere/meeting.json"))
+                .unwrap_err()
+                .rule::<RunError>(),
+            Some(RunError::RunNotInProfile)
+        ));
         service.delete_run(Path::new("runs/meeting.json")).unwrap();
 
         assert_eq!(

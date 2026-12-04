@@ -73,23 +73,23 @@ pub(super) fn render(state: &State) -> El {
     let elapsed = state.live_recording.elapsed;
     let (status, primary) = match &state.recording {
         RecordingState::Idle => (
-            "Pronto",
+            "Pronto".into(),
             action("Registra", state.settings.is_some(), true, recording::start),
         ),
         RecordingState::Starting { .. } => (
-            "Avvio in corso…",
+            "Avvio in corso…".into(),
             action("Stop", true, true, recording::stop),
         ),
         RecordingState::Recording { .. } => (
-            "Registrazione in corso",
+            "Registrazione in corso".into(),
             action("Stop", true, true, recording::stop),
         ),
         RecordingState::Stopping { .. } => (
-            "Salvataggio WAV…",
+            "Salvataggio WAV…".into(),
             action("Stop", false, true, recording::stop),
         ),
-        RecordingState::Error { message } => (
-            message.as_str(),
+        RecordingState::Error { failure } => (
+            crate::recording::messages::failure_text(failure),
             action("Registra", state.settings.is_some(), true, recording::start),
         ),
     };

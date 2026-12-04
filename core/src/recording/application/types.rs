@@ -11,7 +11,9 @@ pub type OnRecordingForceStopped = Arc<dyn Fn(ForceStopOutcome) + Send + Sync + 
 
 pub struct ForceStopOutcome {
     pub state: RecordingState,
-    pub warning: Option<String>,
+    /// The WAV the stopped capture was writing: it may need a repair, and the
+    /// app a restart to release the audio device.
+    pub partial_wav: Option<String>,
 }
 
 pub struct StartRecordingRequest {

@@ -13,10 +13,13 @@ use qaptar_core::{
         domain::{TranscriptionRunListItem, checkpoint_is_recoverable},
     },
 };
-use qaptar_core::{transcription::TranscriptionDefaults, wiring::AppPreferences};
+use qaptar_core::{
+    shared::kernel::error::AppError, transcription::TranscriptionDefaults, wiring::AppPreferences,
+};
 use rune::{AppHandle, Tray};
 
 use crate::recording::live::LiveRecording;
+use crate::ui::errors::{UserText, core_error_text};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum Workspace {
@@ -65,7 +68,7 @@ impl State {
         let (settings, message) = match &profile_dir {
             Some(dir) => match qaptar_core::wiring::build_preferences(dir) {
                 Ok(preferences) => (Some(preferences), None),
-                Err(error) => (None, Some(error.to_string())),
+                Err(error) => (None, Some(error.user_text())),
             },
             None => (
                 None,
@@ -164,7 +167,7 @@ impl State {
         if self.profile_dir.is_some() {
             match self.asr.list_runs() {
                 Ok(runs) => self.runs = runs,
-                Err(error) => self.message = Some(error.to_string()),
+                Err(error) => self.message = Some(error.user_text()),
             }
         }
     }
@@ -175,7 +178,7 @@ impl State {
         self.transcript = match self.asr.final_text(&path) {
             Ok(text) => text,
             Err(error) => {
-                self.message = Some(error.to_string());
+                self.message = Some(error.user_text());
                 None
             }
         };
@@ -202,7 +205,7 @@ impl State {
                     (std::path::Path::new(&run.run_state_path) == path)
                         .then(|| PathBuf::from(&run.wav_path))
                 });
-                self.message = Some(error.to_string());
+                self.message = Some(error.user_text());
             }
         }
         self.run = Some(path);
@@ -218,13 +221,25 @@ impl State {
             match self.asr.run_for_wav(&path) {
                 Ok(Some(run)) => self.select_run(run),
                 Ok(None) => {}
-                Err(error) => self.message = Some(error.to_string()),
+                Err(error) => self.message = Some(error.user_text()),
             }
         }
         self.wav = Some(path);
     }
 
-    pub fn report<E: std::fmt::Display>(&mut self, result: Result<(), E>) {
-        self.message = result.err().map(|error| error.to_string());
+    pub fn report<E: UserText>(&mut self, result: Result<(), E>) {
+        self.message = result.err().map(|error| error.user_text());
+    }
+
+    pub fn fail(&mut self, error: impl UserText) {
+        self.message = Some(error.user_text());
+    }
+}
+
+/// A module's own errors read as that module words them; the rest as the
+/// shared texts do.
+impl UserText for AppError {
+    fn user_text(&self) -> String {
+        crate::transcription::messages::rule_text(self).unwrap_or_else(|| core_error_text(self))
     }
 }

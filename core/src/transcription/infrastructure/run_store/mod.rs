@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::RunStorePort;
 use crate::transcription::domain::{
-    TranscriptionRunListItem, TranscriptionRunState, RUN_STATE_SCHEMA_VERSION,
+    RunError, TranscriptionRunListItem, TranscriptionRunState, RUN_STATE_SCHEMA_VERSION,
 };
 
 use path::{compute_run_state_path, transcription_runs_dir};
@@ -27,9 +27,7 @@ impl FsRunStore {
     fn config_dir(&self) -> AppResult<&Path> {
         self.config_dir
             .as_deref()
-            .ok_or_else(|| AppError::NotFound {
-                what: "profile folder".into(),
-            })
+            .ok_or_else(|| AppError::from_rule(RunError::NoProfile))
     }
 
     fn runs_dir(&self) -> AppResult<PathBuf> {
@@ -109,11 +107,10 @@ fn load_run_state(path: &Path) -> AppResult<TranscriptionRunState> {
     let s =
         std::fs::read_to_string(path).map_err(|e| AppError::io_path("read run state", path, e))?;
     let state: TranscriptionRunState = serde_json::from_str(&s)
-        .map_err(|e| AppError::invalid_input(format!("invalid run state json: {e}")))?;
+        .map_err(|e| AppError::from_rule(RunError::CheckpointInvalid(e.to_string())))?;
     if state.schema_version != RUN_STATE_SCHEMA_VERSION {
-        return Err(AppError::invalid_input(format!(
-            "unsupported run state schema version: {}",
-            state.schema_version
+        return Err(AppError::from_rule(RunError::CheckpointVersion(
+            state.schema_version,
         )));
     }
     Ok(state)

@@ -39,6 +39,11 @@ pub enum AppError {
         source: std::io::Error,
     },
 
+    /// A module's own typed error, for the cases the user is told about by
+    /// name; the module's interface finds it with `AppError::rule`.
+    #[error(transparent)]
+    Rule(Box<dyn std::error::Error + Send + Sync>),
+
     #[cfg(windows)]
     #[error("{op} failed: {source}")]
     Windows {
@@ -90,8 +95,42 @@ impl AppError {
         }
     }
 
+    pub fn from_rule(error: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::Rule(Box::new(error))
+    }
+
+    /// The module error this wraps, when it is a `T`.
+    pub fn rule<T: std::error::Error + 'static>(&self) -> Option<&T> {
+        match self {
+            Self::Rule(error) => error.downcast_ref::<T>(),
+            _ => None,
+        }
+    }
+
     #[cfg(windows)]
     pub fn windows(op: &'static str, source: windows::core::Error) -> Self {
         Self::Windows { op, source }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, thiserror::Error, PartialEq)]
+    #[error("first")]
+    struct First;
+
+    #[derive(Debug, thiserror::Error)]
+    #[error("second")]
+    struct Second;
+
+    #[test]
+    fn a_rule_error_is_found_by_its_type_only() {
+        let error = AppError::from_rule(First);
+        assert_eq!(error.rule::<First>(), Some(&First));
+        assert!(error.rule::<Second>().is_none());
+        assert!(AppError::invalid_input("x").rule::<First>().is_none());
+        assert_eq!(error.to_string(), "first");
     }
 }

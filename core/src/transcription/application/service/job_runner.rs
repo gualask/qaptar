@@ -3,16 +3,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::shared::kernel::error::{AppError, AppResult};
-use crate::shared::kernel::logging::LogLevel;
 use crate::transcription::application::ports::{
     RunStorePort, TranscriptionEngineRequest, TranscriptionPorts,
 };
 use crate::transcription::application::types::{
-    OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionFinished, OnTranscriptionLog,
+    OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionFinished,
     OnTranscriptionProgress, OnTranscriptionStarted, TranscriptionState,
 };
-use crate::transcription::domain::final_text_if_complete;
 use crate::transcription::domain::resolve_parakeet_choice;
+use crate::transcription::domain::{final_text_if_complete, RunError, TranscriptionEvent};
 use crate::transcription::domain::{
     ChunkStatus, Transcript, TranscriptionOptions, TranscriptionOptionsPatch,
     TranscriptionRunChunking, TranscriptionRunState, TranscriptionRunWavRef,
@@ -23,15 +22,13 @@ use super::TranscriptionService;
 const SAMPLE_RATE_HZ: u32 = 16_000;
 const DEFAULT_CHUNK_LEN_S: f32 = 30.0;
 const DEFAULT_OVERLAP_S: f32 = 3.0;
-const KV_CACHE_UI_WARNING: &str =
-    "KV cache issue detected: using fallback decode. Enable log mode to see detailed diagnostics.";
 const TRANSCRIPTION_DEBUG_COMPONENT: &str = "transcription";
 
 pub(super) struct WorkerCallbacks {
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
     pub on_model_download: Option<OnModelDownloadProgress>,
-    pub on_log: Option<OnTranscriptionLog>,
+    pub on_event: Option<OnTranscriptionEvent>,
     pub on_chunk: Option<OnTranscriptionChunk>,
 }
 
@@ -85,7 +82,7 @@ struct ProcessPendingChunksArgs<'a> {
     ports: &'a TranscriptionPorts,
     on_model_download: Option<&'a OnModelDownloadProgress>,
     on_progress: Option<&'a OnTranscriptionProgress>,
-    on_log: Option<&'a OnTranscriptionLog>,
+    on_event: Option<&'a OnTranscriptionEvent>,
     on_chunk: Option<&'a OnTranscriptionChunk>,
     stop: &'a Arc<AtomicBool>,
     stop_honored: &'a Arc<AtomicBool>,
@@ -180,7 +177,7 @@ pub(super) fn finalize_job(
             },
             Err(e) => TranscriptionState::Error {
                 wav_path: Some(ctx.wav_path.clone()),
-                message: e.to_string(),
+                error: Arc::new(e),
             },
         };
         inner.state.clone()
@@ -215,36 +212,26 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         });
     }
 
-    if let Some(cb) = callbacks.on_log.as_ref() {
-        cb(
-            LogLevel::Info,
-            "Decoding WAV…".to_string(),
-            Some(wav_path.display().to_string()),
-        );
+    if let Some(cb) = callbacks.on_event.as_ref() {
+        cb(TranscriptionEvent::DecodingWav {
+            wav_path: wav_path.clone(),
+        });
     }
     let audio = crate::transcription::application::wav_decode::load_wav_as_mono_16khz_f32(
         ports.wav_source.as_ref(),
         &wav_path,
     )?;
-    if let Some(cb) = callbacks.on_log.as_ref() {
-        cb(
-            LogLevel::Info,
-            format!(
-                "WAV decoded ({:.1}s)",
-                audio.len() as f32 / SAMPLE_RATE_HZ as f32
-            ),
-            None,
-        );
+    if let Some(cb) = callbacks.on_event.as_ref() {
+        cb(TranscriptionEvent::WavDecoded {
+            duration_s: audio.len() as f32 / SAMPLE_RATE_HZ as f32,
+        });
         if crate::shared::kernel::diagnostic::debug_log::is_enabled() {
             let stats = compute_audio_stats(&audio);
-            cb(
-                LogLevel::Info,
-                format!(
-                    "Audio stats (mono 16kHz): peak_abs={:.4}, rms={:.4}, mean={:.5}",
-                    stats.peak_abs, stats.rms, stats.mean
-                ),
-                None,
-            );
+            cb(TranscriptionEvent::AudioStats {
+                peak_abs: stats.peak_abs,
+                rms: stats.rms,
+                mean: stats.mean,
+            });
         }
     }
 
@@ -289,7 +276,7 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         ports: &ports,
         on_model_download: callbacks.on_model_download.as_ref(),
         on_progress: callbacks.on_progress.as_ref(),
-        on_log: callbacks.on_log.as_ref(),
+        on_event: callbacks.on_event.as_ref(),
         on_chunk: callbacks.on_chunk.as_ref(),
         stop,
         stop_honored,
@@ -350,12 +337,10 @@ fn run_resume(
     }
     ensure_wav_matches(&ports.wav_source.fingerprint(&wav_path)?, &run_state.wav)?;
 
-    if let Some(cb) = callbacks.on_log.as_ref() {
-        cb(
-            LogLevel::Info,
-            "Decoding WAV…".to_string(),
-            Some(wav_path.display().to_string()),
-        );
+    if let Some(cb) = callbacks.on_event.as_ref() {
+        cb(TranscriptionEvent::DecodingWav {
+            wav_path: wav_path.clone(),
+        });
     }
     let audio = crate::transcription::application::wav_decode::load_wav_as_mono_16khz_f32(
         ports.wav_source.as_ref(),
@@ -373,7 +358,7 @@ fn run_resume(
         ports: &ports,
         on_model_download: callbacks.on_model_download.as_ref(),
         on_progress: callbacks.on_progress.as_ref(),
-        on_log: callbacks.on_log.as_ref(),
+        on_event: callbacks.on_event.as_ref(),
         on_chunk: callbacks.on_chunk.as_ref(),
         stop,
         stop_honored,
@@ -397,12 +382,10 @@ fn run_redo_one(
     }
     ensure_wav_matches(&ports.wav_source.fingerprint(&wav_path)?, &run_state.wav)?;
 
-    if let Some(cb) = callbacks.on_log.as_ref() {
-        cb(
-            LogLevel::Info,
-            "Decoding WAV…".to_string(),
-            Some(wav_path.display().to_string()),
-        );
+    if let Some(cb) = callbacks.on_event.as_ref() {
+        cb(TranscriptionEvent::DecodingWav {
+            wav_path: wav_path.clone(),
+        });
     }
     let audio = crate::transcription::application::wav_decode::load_wav_as_mono_16khz_f32(
         ports.wav_source.as_ref(),
@@ -411,9 +394,7 @@ fn run_redo_one(
     let base_options = run_state.base_options.clone();
 
     let Some(chunk) = run_state.chunks.iter_mut().find(|c| c.index == chunk_index) else {
-        return Err(AppError::invalid_input(format!(
-            "chunk index not found: {chunk_index}"
-        )));
+        return Err(AppError::from_rule(RunError::ChunkNotFound(chunk_index)));
     };
     chunk.status = ChunkStatus::Pending;
     chunk.error = None;
@@ -432,7 +413,7 @@ fn run_redo_one(
         ports: &ports,
         on_model_download: callbacks.on_model_download.as_ref(),
         on_progress: callbacks.on_progress.as_ref(),
-        on_log: callbacks.on_log.as_ref(),
+        on_event: callbacks.on_event.as_ref(),
         on_chunk: callbacks.on_chunk.as_ref(),
         stop,
         stop_honored,
@@ -442,8 +423,8 @@ fn run_redo_one(
 fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Transcript> {
     crate::transcription::domain::validate_override_patch(&args.resume_overrides)?;
 
-    if let Some(cb) = args.on_log {
-        cb(LogLevel::Info, "Resolving model…".to_string(), None);
+    if let Some(cb) = args.on_event {
+        cb(TranscriptionEvent::ResolvingModel);
     }
 
     let base_options = args.base_options.clone();
@@ -472,16 +453,11 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
         }),
     )?;
 
-    if let Some(cb) = args.on_log {
-        cb(
-            LogLevel::Info,
-            format!(
-                "Model ready: {}@{}",
-                resolved_model.repo_id(),
-                resolved_model.revision()
-            ),
-            None,
-        );
+    if let Some(cb) = args.on_event {
+        cb(TranscriptionEvent::ModelReady {
+            repo_id: resolved_model.repo_id().to_string(),
+            revision: resolved_model.revision().to_string(),
+        });
     }
 
     let total_chunks = u32::try_from(args.run_state.chunks.len()).unwrap_or(u32::MAX);
@@ -490,8 +466,8 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
     for i in 0..args.run_state.chunks.len() {
         if args.stop.load(Ordering::Relaxed) {
             args.stop_honored.store(true, Ordering::Relaxed);
-            if let Some(cb) = args.on_log {
-                cb(LogLevel::Info, "Cancelling…".to_string(), None);
+            if let Some(cb) = args.on_event {
+                cb(TranscriptionEvent::Cancelling);
             }
             break;
         }
@@ -523,16 +499,11 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
             .min(args.audio.len());
         let chunk_audio = &args.audio[start..end];
 
-        if let Some(cb) = args.on_log {
-            cb(
-                LogLevel::Info,
-                format!(
-                    "Transcribing chunk {}/{}",
-                    (i as u32).saturating_add(1),
-                    total_chunks
-                ),
-                None,
-            );
+        if let Some(cb) = args.on_event {
+            cb(TranscriptionEvent::TranscribingChunk {
+                number: (i as u32).saturating_add(1),
+                total: total_chunks,
+            });
         }
 
         let should_cancel = || args.stop.load(Ordering::Relaxed);
@@ -551,7 +522,7 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
             match resp {
                 Ok(resp) => {
                     emit_engine_warnings(
-                        args.on_log,
+                        args.on_event,
                         &resp.warnings,
                         &mut kv_cache_warning_emitted,
                     );
@@ -566,17 +537,12 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
                 Err(e) => {
                     chunk.status = ChunkStatus::Error;
                     let msg = e.to_string();
-                    if let Some(cb) = args.on_log {
-                        cb(
-                            LogLevel::Error,
-                            format!(
-                                "Chunk {}/{} failed: {}",
-                                (i as u32).saturating_add(1),
-                                total_chunks,
-                                msg
-                            ),
-                            None,
-                        );
+                    if let Some(cb) = args.on_event {
+                        cb(TranscriptionEvent::ChunkFailed {
+                            number: (i as u32).saturating_add(1),
+                            total: total_chunks,
+                            error: msg.clone(),
+                        });
                     }
                     chunk.error = Some(msg.clone());
                     chunk.result = None;
@@ -625,8 +591,8 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
     }
 
     let final_txt_path = args.run_state_path.with_extension("final.txt");
-    if let Some(cb) = args.on_log {
-        cb(LogLevel::Info, "Finalizing transcript…".to_string(), None);
+    if let Some(cb) = args.on_event {
+        cb(TranscriptionEvent::FinalizingTranscript);
     }
     if let Some(text) = final_text_if_complete(args.run_state)? {
         args.ports
@@ -638,7 +604,7 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
 }
 
 fn emit_engine_warnings(
-    on_log: Option<&OnTranscriptionLog>,
+    on_event: Option<&OnTranscriptionEvent>,
     warnings: &[String],
     kv_cache_warning_emitted: &mut bool,
 ) {
@@ -658,15 +624,15 @@ fn emit_engine_warnings(
                 );
             }
             if !*kv_cache_warning_emitted {
-                if let Some(cb) = on_log {
-                    cb(LogLevel::Warn, KV_CACHE_UI_WARNING.to_string(), None);
+                if let Some(cb) = on_event {
+                    cb(TranscriptionEvent::KvCacheFallback);
                 }
                 *kv_cache_warning_emitted = true;
             }
             continue;
         }
-        if let Some(cb) = on_log {
-            cb(LogLevel::Warn, warning.clone(), None);
+        if let Some(cb) = on_event {
+            cb(TranscriptionEvent::EngineWarning(warning.clone()));
         }
     }
 }
@@ -695,13 +661,13 @@ fn ensure_wav_matches(
     recorded: &TranscriptionRunWavRef,
 ) -> AppResult<()> {
     if current.size_bytes != recorded.size_bytes {
-        return Err(AppError::invalid_input("wav file changed (size mismatch)"));
+        return Err(AppError::from_rule(RunError::WavChanged("size")));
     }
     if recorded.modified_unix_ms != 0
         && current.modified_unix_ms != 0
         && current.modified_unix_ms != recorded.modified_unix_ms
     {
-        return Err(AppError::invalid_input("wav file changed (mtime mismatch)"));
+        return Err(AppError::from_rule(RunError::WavChanged("mtime")));
     }
     Ok(())
 }

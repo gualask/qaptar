@@ -8,7 +8,7 @@ pub use application::preferences::{
 };
 pub use application::service::TranscriptionService;
 pub use application::types::{
-    OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionFinished, OnTranscriptionLog,
+    OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionFinished,
     OnTranscriptionProgress, OnTranscriptionStarted, RedoChunkTranscriptionRequest, RestartOutcome,
     ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest, TranscriptionProgress,
     TranscriptionState,

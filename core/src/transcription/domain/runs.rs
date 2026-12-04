@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::shared::kernel::error::AppError;
 
-use super::{ChunkRunState, ChunkStatus, TranscriptionRunState};
+use super::{ChunkRunState, ChunkStatus, RunError, TranscriptionRunState};
 
 /// Runs kept by "clean old runs"; older ones are deleted.
 pub const KEEP_RECENT_RUNS: u32 = 8;
@@ -22,7 +22,10 @@ pub fn final_text_path(run_state_path: &Path) -> PathBuf {
 /// opposed to a permission or disk failure that a restart would not fix.
 pub fn checkpoint_is_recoverable(error: &AppError) -> bool {
     use std::io::ErrorKind::{InvalidData, NotFound};
-    matches!(error, AppError::InvalidInput { .. })
+    matches!(
+        error.rule::<RunError>(),
+        Some(RunError::CheckpointInvalid(_) | RunError::CheckpointVersion(_))
+    ) || matches!(error, AppError::InvalidInput { .. })
         || matches!(
             error,
             AppError::IoPath { source, .. } if matches!(source.kind(), InvalidData | NotFound)

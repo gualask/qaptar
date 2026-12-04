@@ -9,7 +9,7 @@ use crate::transcription::application::types::{
     OnTranscriptionFinished, RedoChunkTranscriptionRequest, RestartOutcome,
     ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest, TranscriptionState,
 };
-use crate::transcription::domain::{checkpoint_is_recoverable, Transcript};
+use crate::transcription::domain::{checkpoint_is_recoverable, RunError, Transcript};
 
 use super::job_runner::{
     finalize_job, run_worker, wav_path_for_run_state, FinalizeJobCtx, RunWorkerMode,
@@ -27,16 +27,13 @@ impl TranscriptionService {
             on_started,
             on_progress,
             on_model_download,
-            on_log,
+            on_event,
             on_chunk,
             on_finished,
         } = req;
 
         if !self.ports.wav_source.is_file(&wav_path) {
-            return Err(AppError::invalid_input(format!(
-                "wav_path is not a file: {}",
-                wav_path.display()
-            )));
+            return Err(AppError::from_rule(RunError::WavMissing(wav_path)));
         }
         let run_state_path = self.ports.run_store.run_state_path(&wav_path)?;
         if self.ports.run_store.exists(&run_state_path) {
@@ -60,7 +57,7 @@ impl TranscriptionService {
             on_started,
             on_progress,
             on_model_download,
-            on_log,
+            on_event,
             on_chunk,
         };
         let ports = self.ports.clone();
@@ -100,9 +97,7 @@ impl TranscriptionService {
     ) -> AppResult<RestartOutcome> {
         self.ensure_no_job()?;
         if self.ports.run_store.run_state_path(&req.wav_path)? != run_state_path {
-            return Err(AppError::invalid_input(
-                "the checkpoint belongs to another WAV",
-            ));
+            return Err(AppError::from_rule(RunError::CheckpointOfAnotherWav));
         }
         match self.ports.run_store.load(run_state_path) {
             Ok(_) => return Ok(RestartOutcome::Intact),
@@ -122,7 +117,7 @@ impl TranscriptionService {
             on_started,
             on_progress,
             on_model_download,
-            on_log,
+            on_event,
             on_chunk,
             on_finished,
         } = req;
@@ -143,7 +138,7 @@ impl TranscriptionService {
             on_started,
             on_progress,
             on_model_download,
-            on_log,
+            on_event,
             on_chunk,
         };
         let ports = self.ports.clone();
@@ -182,7 +177,7 @@ impl TranscriptionService {
             on_started,
             on_progress,
             on_model_download,
-            on_log,
+            on_event,
             on_chunk,
             on_finished,
         } = req;
@@ -203,7 +198,7 @@ impl TranscriptionService {
             on_started,
             on_progress,
             on_model_download,
-            on_log,
+            on_event,
             on_chunk,
         };
         let ports = self.ports.clone();

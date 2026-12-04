@@ -11,7 +11,7 @@ use crate::recording::domain::naming::{
     is_valid_filestamp, recording_file_name, target_label, timestamp_yyyymmdd_hhmmss,
 };
 use crate::recording::domain::RecordingControls;
-use crate::recording::domain::RecordingState;
+use crate::recording::domain::{RecordingFailure, RecordingState};
 use crate::shared::kernel::error::{AppError, AppResult};
 
 struct SessionConfig<'a> {
@@ -210,7 +210,7 @@ impl RecordingService {
                 inner.state = match result {
                     Ok(()) => RecordingState::Idle,
                     Err(e) => RecordingState::Error {
-                        message: e.to_string(),
+                        failure: RecordingFailure::Capture(Arc::new(e)),
                     },
                 };
                 (

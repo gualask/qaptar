@@ -4,6 +4,7 @@ mod settings;
 mod state;
 mod transcription;
 mod tray;
+mod ui;
 mod view;
 
 use rune::{App, AppSpec, Tray, TrayEvent, TrayItem, TraySpec};

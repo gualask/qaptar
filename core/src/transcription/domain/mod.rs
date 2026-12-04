@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+mod errors;
+mod events;
 mod hardware;
 mod merge_timestamped_chunks;
 mod parakeet_choice;
@@ -8,6 +10,8 @@ mod run_state;
 mod runs;
 mod supported_models;
 
+pub use errors::RunError;
+pub use events::TranscriptionEvent;
 pub use hardware::{ArchKind, HardwareCapabilities, OsKind};
 pub use merge_timestamped_chunks::merge_timestamped_chunks;
 pub use parakeet_choice::{resolve_parakeet_choice, ParakeetChoiceReason, ResolvedParakeetChoice};

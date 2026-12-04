@@ -9,7 +9,7 @@ use qaptar_core::transcription::{
 };
 use rune::{TextEdit, Tx};
 
-use crate::state::State;
+use crate::{state::State, ui::errors::UserText};
 
 pub struct Draft {
     pub transcription: TranscriptionDefaults,
@@ -99,7 +99,7 @@ pub fn apply_transcription(state: &mut State, save: bool) {
             settings
                 .transcription
                 .set(defaults)
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| error.user_text())?;
             state.session_transcription = None;
         } else {
             state.session_transcription = Some(defaults);

@@ -3,10 +3,10 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::shared::kernel::logging::LogLevel;
+use crate::shared::kernel::error::AppError;
 use crate::transcription::application::ports::ModelDownloadProgress;
 use crate::transcription::application::preferences::TranscriptionDefaults;
-use crate::transcription::domain::{Transcript, TranscriptionOptionsPatch};
+use crate::transcription::domain::{Transcript, TranscriptionEvent, TranscriptionOptionsPatch};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TranscriptionProgress {
@@ -15,8 +15,7 @@ pub struct TranscriptionProgress {
     pub percent: u8,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(tag = "type")]
+#[derive(Debug, Clone, Default)]
 pub enum TranscriptionState {
     #[default]
     Idle,
@@ -34,10 +33,11 @@ pub enum TranscriptionState {
     },
     Error {
         wav_path: Option<String>,
-        message: String,
+        error: Arc<AppError>,
     },
 }
 
+#[derive(Debug)]
 pub enum StartOutcome {
     Started {
         run_state_path: PathBuf,
@@ -48,6 +48,7 @@ pub enum StartOutcome {
     },
 }
 
+#[derive(Debug)]
 pub enum RestartOutcome {
     /// The checkpoint loads: nothing to restart.
     Intact,
@@ -60,7 +61,7 @@ pub type OnTranscriptionProgress = Arc<dyn Fn(TranscriptionProgress) + Send + Sy
 pub type OnModelDownloadProgress = Arc<dyn Fn(ModelDownloadProgress) + Send + Sync + 'static>;
 /// Called once the job is over, with the run's checkpoint path.
 pub type OnTranscriptionFinished = Arc<dyn Fn(TranscriptionState, PathBuf) + Send + Sync + 'static>;
-pub type OnTranscriptionLog = Arc<dyn Fn(LogLevel, String, Option<String>) + Send + Sync + 'static>;
+pub type OnTranscriptionEvent = Arc<dyn Fn(TranscriptionEvent) + Send + Sync + 'static>;
 pub type OnTranscriptionChunk = Arc<
     dyn Fn(u32, crate::transcription::domain::ChunkStatus, String, Option<String>)
         + Send
@@ -75,7 +76,7 @@ pub struct StartTranscriptionRequest {
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
     pub on_model_download: Option<OnModelDownloadProgress>,
-    pub on_log: Option<OnTranscriptionLog>,
+    pub on_event: Option<OnTranscriptionEvent>,
     pub on_chunk: Option<OnTranscriptionChunk>,
     pub on_finished: Option<OnTranscriptionFinished>,
 }
@@ -87,7 +88,7 @@ pub struct ResumeTranscriptionRequest {
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
     pub on_model_download: Option<OnModelDownloadProgress>,
-    pub on_log: Option<OnTranscriptionLog>,
+    pub on_event: Option<OnTranscriptionEvent>,
     pub on_chunk: Option<OnTranscriptionChunk>,
     pub on_finished: Option<OnTranscriptionFinished>,
 }
@@ -99,7 +100,7 @@ pub struct RedoChunkTranscriptionRequest {
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
     pub on_model_download: Option<OnModelDownloadProgress>,
-    pub on_log: Option<OnTranscriptionLog>,
+    pub on_event: Option<OnTranscriptionEvent>,
     pub on_chunk: Option<OnTranscriptionChunk>,
     pub on_finished: Option<OnTranscriptionFinished>,
 }

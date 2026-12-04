@@ -1,8 +1,10 @@
+pub mod messages;
+
 use std::{path::PathBuf, sync::Arc};
 
 use qaptar_core::shared::kernel::logging::AppLogStore;
 use qaptar_core::transcription::{
-    OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionFinished, OnTranscriptionLog,
+    OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionFinished,
     OnTranscriptionProgress, RedoChunkTranscriptionRequest, RestartOutcome,
     ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest, TranscriptionDefaults,
     TranscriptionState,
@@ -10,7 +12,7 @@ use qaptar_core::transcription::{
 };
 use rune::{AppHandle, FileDialogOptions, Tx};
 
-use crate::{maintenance::Action, state::State};
+use crate::{maintenance::Action, state::State, ui::errors::UserText};
 
 pub struct ChunkPreview {
     pub status: ChunkStatus,
@@ -38,7 +40,7 @@ pub fn choose_wav(_: &mut State, tx: &mut Tx) {
             match answer {
                 Ok(Some(path)) => state.select_wav(path),
                 Ok(None) => {}
-                Err(error) => state.message = Some(error.to_string()),
+                Err(error) => state.fail(error),
             }
         },
     );
@@ -54,7 +56,7 @@ pub fn start(state: &mut State, _: &mut Tx) {
             state.refresh_runs();
             state.select_run(run_state_path);
         }
-        Err(error) => state.message = Some(error.to_string()),
+        Err(error) => state.fail(error),
     }
 }
 
@@ -78,7 +80,7 @@ fn start_request(state: &State) -> Option<StartTranscriptionRequest> {
         on_started: None,
         on_progress: Some(progress),
         on_model_download: Some(download),
-        on_log: Some(log_callback(window)),
+        on_event: Some(event_callback(window)),
         on_chunk: Some(chunk),
         on_finished: Some(finished),
     })
@@ -107,7 +109,7 @@ pub fn restart(state: &mut State, _: &mut Tx, path: PathBuf) {
             job_started(state, path);
             state.message = Some(format!("Checkpoint archiviato in {}.", archive.display()));
         }
-        Err(error) => state.message = Some(error.to_string()),
+        Err(error) => state.fail(error),
     }
 }
 
@@ -126,7 +128,7 @@ pub fn resume(state: &mut State, _: &mut Tx) {
         on_started: None,
         on_progress: Some(progress),
         on_model_download: Some(download),
-        on_log: Some(log_callback(window)),
+        on_event: Some(event_callback(window)),
         on_chunk: Some(chunk),
         on_finished: Some(finished),
     });
@@ -148,7 +150,7 @@ pub fn redo(state: &mut State, index: u32) {
         on_started: None,
         on_progress: Some(progress),
         on_model_download: Some(download),
-        on_log: Some(log_callback(window)),
+        on_event: Some(event_callback(window)),
         on_chunk: Some(chunk),
         on_finished: Some(finished),
     });
@@ -175,7 +177,7 @@ pub fn export_txt(state: &mut State, tx: &mut Tx) {
         move |state: &mut State, answer, _| match answer {
             Ok(Some(path)) => state.report(std::fs::write(path, text)),
             Ok(None) => {}
-            Err(error) => state.message = Some(error.to_string()),
+            Err(error) => state.fail(error),
         },
     );
 }
@@ -189,7 +191,7 @@ pub fn copy(state: &mut State, tx: &mut Tx) {
     if let Some(text) = &state.transcript {
         tx.copy_then(text, |state: &mut State, result, _| match result {
             Ok(()) => state.message = Some("Testo copiato.".into()),
-            Err(error) => state.message = Some(format!("Copia: {error:?}")),
+            Err(error) => state.fail(error),
         });
     }
 }
@@ -269,7 +271,7 @@ fn callbacks(
                 TranscriptionState::Cancelled { .. } => {
                     Some("Trascrizione interrotta. Puoi riprendere dal checkpoint.".into())
                 }
-                TranscriptionState::Error { message, .. } => Some(message),
+                TranscriptionState::Error { error, .. } => Some(error.as_ref().user_text()),
                 _ => None,
             };
             state.refresh_runs();
@@ -288,11 +290,15 @@ fn callbacks(
     (progress, download, chunk, finished)
 }
 
-fn log_callback(window: &AppHandle<State>) -> OnTranscriptionLog {
+fn event_callback(window: &AppHandle<State>) -> OnTranscriptionEvent {
     let handle = window.clone();
-    Arc::new(move |level, message, path| {
+    Arc::new(move |event| {
         handle.update(move |state, _| {
-            state.asr.append_log_entry(level, message, path);
+            state.asr.append_log_entry(
+                event.level(),
+                messages::event_text(&event),
+                messages::event_path(&event),
+            );
         });
     })
 }

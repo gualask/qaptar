@@ -1,4 +1,5 @@
 pub mod live;
+pub mod messages;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -8,7 +9,7 @@ use qaptar_core::{
 };
 use rune::{FileDialogOptions, Tx};
 
-use crate::state::State;
+use crate::{state::State, ui::errors::UserText};
 
 pub fn start(state: &mut State, tx: &mut Tx) {
     if state.recording_active() {
@@ -60,10 +61,12 @@ pub fn start(state: &mut State, tx: &mut Tx) {
                                 }
                                 state.last_recording = Some(path);
                             }
-                            RecordingState::Error { message } => {
-                                state
-                                    .recorder
-                                    .append_log(LogLevel::Error, message, Some(path));
+                            RecordingState::Error { failure } => {
+                                state.recorder.append_log(
+                                    LogLevel::Error,
+                                    messages::failure_text(&failure),
+                                    Some(path),
+                                );
                             }
                             _ => {}
                         }
@@ -73,7 +76,11 @@ pub fn start(state: &mut State, tx: &mut Tx) {
                 })),
                 on_force_stopped: Some(Arc::new(move |outcome| {
                     forced.update(move |state, _| {
-                        if let Some(warning) = outcome.warning {
+                        if let Some(path) = outcome.partial_wav {
+                            let warning = messages::partial_wav_text(&path);
+                            state
+                                .recorder
+                                .append_log(LogLevel::Warn, warning.clone(), None);
                             state.message = Some(warning);
                         }
                         state.live_recording.reset();
@@ -82,7 +89,7 @@ pub fn start(state: &mut State, tx: &mut Tx) {
                 })),
                 on_level_meter: Some(state.live_recording.callback()),
             })
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.user_text())?;
         let mic_mode = settings.mic_mode.effective_for(&CaptureMode::SystemMix);
         for line in state
             .diagnostics
@@ -112,7 +119,12 @@ pub fn stop(state: &mut State, _: &mut Tx) {
 
 pub fn reset(state: &mut State, _: &mut Tx) {
     if !state.recording_active() {
-        let result = state.recorder.reset().map(|_| ());
+        let result = state.recorder.reset();
+        if result.is_ok() {
+            state
+                .recorder
+                .append_log(LogLevel::Info, "Registrazione azzerata", None);
+        }
         state.sync_recording();
         state.report(result);
     }
@@ -143,7 +155,7 @@ pub fn choose_output(state: &mut State, tx: &mut Tx) {
                 state.report(result);
             }
             Ok(None) => {}
-            Err(error) => state.message = Some(error.to_string()),
+            Err(error) => state.fail(error),
         },
     );
 }
@@ -152,7 +164,7 @@ pub fn open_output(state: &mut State, tx: &mut Tx) {
     let result = state
         .recorder
         .prepare_output_dir()
-        .map_err(|error| error.to_string())
-        .and_then(|path| tx.open_path(path).map_err(|error| error.to_string()));
+        .map_err(|error| error.user_text())
+        .and_then(|path| tx.open_path(path).map_err(|error| error.user_text()));
     state.report(result);
 }

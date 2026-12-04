@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::recording::application::ports::RecordingPorts;
 use crate::recording::application::preferences::RecordingPreferences;
 use crate::recording::application::types::{ForceStopOutcome, LogEntry, LogLevel};
-use crate::recording::domain::{RecordingState, STOP_TIMEOUT};
+use crate::recording::domain::{RecordingFailure, RecordingState, STOP_TIMEOUT};
 use crate::shared::kernel::diagnostic::debug_log;
 use crate::shared::kernel::error::AppResult;
 use crate::shared::kernel::logging::AppLogStore;
@@ -184,37 +184,29 @@ impl RecordingService {
             inner.state = RecordingState::Idle;
             return Ok(ForceStopOutcome {
                 state: inner.state.clone(),
-                warning: None,
+                partial_wav: None,
             });
         };
 
         job.stop_requested_by_user.store(true, Ordering::SeqCst);
         job.stop.store(true, Ordering::SeqCst);
 
-        let warning = force_stop_warning(&job.path);
         inner.state = RecordingState::Error {
-            message: "Recording force-stopped.".to_string(),
+            failure: RecordingFailure::ForceStopped,
         };
         Ok(ForceStopOutcome {
             state: inner.state.clone(),
-            warning: Some(warning),
+            partial_wav: Some(job.path),
         })
     }
 
-    pub fn reset(&self) -> AppResult<LogEntry> {
+    /// Force-stops any capture and clears the state and the log.
+    pub fn reset(&self) -> AppResult<()> {
         let _ = self.force_stop();
         let mut inner = self.inner.lock().unwrap();
         inner.state = RecordingState::Idle;
         inner.logs.clear();
-
-        let entry = LogEntry {
-            ts_ms: now_ms(),
-            level: LogLevel::Info,
-            message: "Reset".to_string(),
-            path: None,
-        };
-        push_bounded(&mut inner.logs, entry.clone(), MAX_UI_LOG_ENTRIES);
-        Ok(entry)
+        Ok(())
     }
 }
 
@@ -249,23 +241,12 @@ fn force_stop_if_still_stopping(inner: &Mutex<Inner>, job_id: u64) {
         job.stop_requested_by_user.store(true, Ordering::SeqCst);
         job.stop.store(true, Ordering::SeqCst);
 
-        let warning = force_stop_warning(&job.path);
-        push_bounded(
-            &mut inner.logs,
-            LogEntry {
-                ts_ms: now_ms(),
-                level: LogLevel::Warn,
-                message: warning.clone(),
-                path: None,
-            },
-            MAX_UI_LOG_ENTRIES,
-        );
         inner.state = RecordingState::Error {
-            message: "Recording force-stopped after stop timeout.".to_string(),
+            failure: RecordingFailure::StopTimedOut,
         };
         let outcome = ForceStopOutcome {
             state: inner.state.clone(),
-            warning: Some(warning),
+            partial_wav: Some(job.path),
         };
         (outcome, job.on_force_stopped)
     };
@@ -273,12 +254,6 @@ fn force_stop_if_still_stopping(inner: &Mutex<Inner>, job_id: u64) {
     if let Some(callback) = callback {
         callback(outcome);
     }
-}
-
-fn force_stop_warning(path: &str) -> String {
-    format!(
-        "The partial WAV may need repair, and qaptar should be restarted to release any stuck audio resources: {path}"
-    )
 }
 
 #[cfg(test)]
@@ -296,7 +271,7 @@ mod tests {
     };
     use crate::recording::application::types::StartRecordingRequest;
     use crate::recording::domain::{
-        AudioProfile, CaptureMode, MicMode, ProcessInfo, RecordingState,
+        AudioProfile, CaptureMode, MicMode, ProcessInfo, RecordingFailure, RecordingState,
     };
     use crate::shared::kernel::error::AppResult;
 
@@ -419,20 +394,21 @@ mod tests {
         let (forced_tx, forced_rx) = mpsc::channel();
         let mut req = request(MicMode::Off);
         req.on_force_stopped = Some(Arc::new(move |outcome| {
-            forced_tx.send(outcome.warning).unwrap();
+            forced_tx.send(outcome.partial_wav).unwrap();
         }));
 
         let path = service.start(req).unwrap();
         wait_until(|| matches!(service.state(), RecordingState::Recording { .. }));
         service.stop().unwrap();
 
-        let warning = forced_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert!(warning.unwrap().contains(&path));
-        assert!(matches!(service.state(), RecordingState::Error { .. }));
-        assert!(service
-            .logs()
-            .iter()
-            .any(|entry| entry.message.contains(&path)));
+        let partial_wav = forced_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(partial_wav, Some(path));
+        assert!(matches!(
+            service.state(),
+            RecordingState::Error {
+                failure: RecordingFailure::StopTimedOut
+            }
+        ));
         release.store(true, Ordering::SeqCst);
     }
 
