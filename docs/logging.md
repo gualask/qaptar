@@ -12,11 +12,12 @@ Questo documento descrive come qaptar gestisce i messaggi verso la GUI e come (o
 
 ### 1) UI log (user-facing)
 
-- Scopo: feedback chiaro per l’utente.
-- Dove appare: “console” della GUI.
+- Scopo: feedback chiaro per l’utente, in italiano.
+- Dove appare: pannello **Mostra log** della GUI, una lista per workspace.
 - Dove vive nel codice:
-  - vista dei log: `src-rune/src/view.rs`
-  - storage in memoria: `RecordingService` / `TranscriptionService` (`core/src/features/*/service/`, lista `LogEntry`)
+  - vista dei log: `logs` in [app/view.rs](../src-rune/src/app/view.rs)
+  - storage in memoria: `RecordingService` / `TranscriptionService` (`core/src/<modulo>/application/service/mod.rs`), lista di `LogEntry` ([logging.rs](../core/src/shared/kernel/logging.rs)) limitata a `MAX_UI_LOG_ENTRIES`
+  - testi: la shell li scrive dagli eventi tipizzati del core (`messages.rs` di ciascun modulo)
 - Nota: questi messaggi sono volutamente pochi e ad alto livello.
 
 ### 2) DebugLog su file (opt-in)
@@ -24,8 +25,10 @@ Questo documento descrive come qaptar gestisce i messaggi verso la GUI e come (o
 - Scopo: diagnosi tecnica (WASAPI, activation, per-app PID resolve, ecc.).
 - Dove viene scritto: **stesso path del WAV**, con estensione `.log` (es: `.../qaptar-xyz.wav` → `.../qaptar-xyz.log`).
 - Toggle: runtime-only (non persistito in config), attivabile in **Mostra log → Attiva file di log**.
+- Sessione: `RecordingService` la apre quando conosce il path del WAV e la chiude a fine registrazione.
 - Dove vive nel codice:
-  - writer del file: `core/src/shared/diagnostic/debug_log.rs`
+  - writer del file: [debug_log.rs](../core/src/shared/kernel/diagnostic/debug_log.rs)
+- I messaggi sono in inglese.
 
 ## Formato del DebugLog
 
@@ -33,17 +36,17 @@ Il DebugLog usa una riga per evento, in formato **key=value** con valori sempre 
 
 Esempio:
 
-`ts_ms=1769164034352 level=info component="ui" msg="Recording started" path="C:\\Users\\...\\file.wav"`
+`ts_ms=1769164034352 level=info component="session" msg="start" wav_path="C:\\Users\\...\\file.wav" app_version="0.1.0"`
 
 Campi tipici:
 
 - `ts_ms`: timestamp Unix in millisecondi.
 - `level`: `debug|info|warn|error`.
-- `component`: area logica (es. `session`, `per_app`, `activation`, `wasapi`, `ui`).
+- `component`: area logica (es. `session`, `recording_start`, `per_app`, `activation`, `wasapi`).
 - `msg`: evento/messaggio.
 - Fields addizionali (variabili): `pid`, `timeout_ms`, `render_device_id`, `error`, ecc.
 
-## Diagnostica sync/mix (event-driven)
+## Diagnostica sync e mix del microfono (Windows)
 
 Nel path recording con microfono (`with_mic`) sono presenti eventi specifici per la diagnosi della sincronizzazione mic/render:
 
@@ -82,32 +85,20 @@ Questi eventi sono emessi su transizioni stato (non in loop ad alta frequenza), 
 All’inizio di una sessione (quando viene determinato il path del WAV) vengono scritti:
 
 - `component=session msg="start"` con `wav_path` e `app_version`
-- `component=session msg="config"` con dettagli utili (target, profile, mic_mode, wait_for_audio, render_device_id, out_dir, filestamp, job_id)
+- `component=session msg="config"` con dettagli utili (job_id, out_dir, label, filestamp, profile, mic_mode, wait_for_audio, render_device_id, target e, per un’app, selector_type e selector_value)
 
-## Mirror UI → DebugLog (quando abilitato)
+## Canali indipendenti
 
-Quando il DebugLog è attivo, ogni entry “importante” inviata alla UI viene anche riportata nel file con:
+I due canali non si scambiano messaggi:
 
-- `component=ui`
-- `ts_ms` uguale a quello della UI (per correlazione precisa)
-- eventuale `path=...` se presente
-
-Questo mantiene la GUI pulita, ma consente di ricostruire una timeline completa nel `.log`.
-
-## Regola di inoltro (direzione unica)
-
-Per evitare ambiguità, la regola è intenzionalmente **one-way**:
-
-- un messaggio UI (`append_and_emit_log`) viene mostrato in GUI e, se debug è ON, viene anche scritto nel file `.log`;
-- un evento scritto direttamente con `debug_log::event(...)` è **debug-only** e non viene aggiunto alla console UI.
-
-In pratica: il file debug può contenere più dettaglio della UI, ma non il contrario.
+- un messaggio UI (`append_log` / `append_log_entry` dei servizi) resta nella lista in memoria e non viene scritto nel file `.log`;
+- un evento scritto con `debug_log::event(...)` va solo nel file e non compare nella console UI.
 
 ### Caso trascrizione: warning KV cache
 
 Durante la trascrizione, i warning tecnici della KV cache seguono questa policy:
 
-- in UI: un warning sintetico una sola volta per job;
+- in UI: un warning sintetico una sola volta per job (`TranscriptionEvent` di KV cache);
 - in debug log (se ON): dettagli tecnici completi (fallback, motivo, eventuali input opzionali ignorati).
 
 Obiettivo: UI leggibile per l’utente, dettaglio completo disponibile nel `.log` per diagnosi.
@@ -116,7 +107,7 @@ Obiettivo: UI leggibile per l’utente, dettaglio completo disponibile nel `.log
 
 Separatamente dal DebugLog, qaptar installa un panic hook per scrivere un **crash report** (solo in caso di panic Rust).
 
-- Dove vive: `core/src/shared/diagnostic/crash_log.rs`
+- Dove vive: [crash_log.rs](../core/src/shared/kernel/diagnostic/crash_log.rs)
 - Output: file `qaptar-crash-<ts_ms>.log`
 - Destinazione: nella directory di configurazione del profilo e (se disponibile) anche nella output dir selezionata dall’utente.
 
@@ -130,7 +121,7 @@ Nota: questo non è un “Windows minidump”. È un report testuale con backtra
 
 ## Sonda nativa macOS: `record_probe`
 
-Oltre ai log, per la diagnosi su macOS esiste una sonda eseguibile che esercita il **vero percorso di registrazione system mix** (`MacRecorder::record_to_wav`) senza avviare l'app né la UI:
+Oltre ai log, per la diagnosi su macOS esiste una sonda eseguibile ([record_probe.rs](../core/examples/record_probe.rs)) che esercita il **vero percorso di registrazione system mix** (il recorder di `wiring::recording_ports()`) senza avviare l'app né la UI:
 
 ```sh
 cargo run --locked -p qaptar-core --example record_probe                # registra 3 secondi in $TMPDIR
@@ -156,7 +147,7 @@ L'app bundled non ha questo problema: `src-rune/macos/Info.plist` contiene la ch
 
 | Esito sonda | Diagnosi |
 | --- | --- |
-| WAV con audio reale | nativo OK; se l'app fallisce, guardare UI/comandi |
+| WAV con audio reale | nativo OK; se l'app fallisce, guardare la shell e il suo collegamento al core |
 | WAV di solo silenzio (dimensione corretta) | permesso TCC mancante per il processo responsabile |
 | `Err(... produced no audio frames ...)` | il tap non consegna callback (device/aggregate); nessun file residuo su disco |
 | sonda che non termina (WAV resta a 40 byte) | thread appeso all'avvio degli stream (deadlock HAL); campionare con `sample <pid>` |

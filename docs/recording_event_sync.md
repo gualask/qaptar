@@ -1,6 +1,6 @@
 # Recording Windows: Event-Driven + Sync/Auto-Healing
 
-Questo documento descrive il comportamento attuale della pipeline di registrazione audio su Windows nel path con microfono (`with_mic`), dopo la migrazione da polling a callback/event-driven.
+Questo documento descrive la pipeline di registrazione audio su Windows, event-driven sia nel path con microfono (`with_mic`) sia in quello solo render (`render_only`).
 
 ## Ambito
 
@@ -10,7 +10,7 @@ Questo documento descrive il comportamento attuale della pipeline di registrazio
   - registrazione solo render (`mic_mode=off`)
 - Target coperti: per-app e system-mix
 
-## Obiettivi della migrazione
+## Perché event-driven
 
 - Ridurre scricchiolii/glitch dovuti a polling e drift tra clock render/mic
 - Stabilizzare l’allineamento temporale in sessioni lunghe
@@ -34,9 +34,9 @@ Questo documento descrive il comportamento attuale della pipeline di registrazio
 7. Scrittura streaming nel WAV pipeline.
 
 Riferimenti codice:
-- `core/src/infrastructure/windows/recording/wasapi/recording/with_mic.rs`
-- `core/src/infrastructure/windows/recording/wasapi/recording/with_mic/sync_controller/`
-- `core/src/domain/dsp/mixer.rs`
+- [with_mic.rs](../core/src/recording/infrastructure/windows/capture/wasapi/recording/with_mic.rs)
+- [with_mic/sync_controller/](../core/src/recording/infrastructure/windows/capture/wasapi/recording/with_mic/sync_controller/)
+- [mixer.rs](../core/src/shared/audio/dsp/mixer.rs)
 
 ## Pipeline (render_only)
 
@@ -48,11 +48,11 @@ Anche il path `render_only` usa callback/event-driven WASAPI:
 4. drain packet render e push nel WAV pipeline.
 
 Riferimento codice:
-- `core/src/infrastructure/windows/recording/wasapi/recording/render_only.rs`
+- [render_only.rs](../core/src/recording/infrastructure/windows/capture/wasapi/recording/render_only.rs)
 
 ## Coda mic e comportamento in assenza render
 
-- La coda mic è bounded (finestra massima ~5s).
+- La coda mic è bounded (5 s di campioni, `max_mic_samples` in [recorder/mod.rs](../core/src/recording/infrastructure/windows/capture/wasapi/recording/with_mic/recorder/mod.rs)).
 - Se supera il limite, scarta i sample più vecchi (comportamento ring-buffer).
 - Se il render non produce pacchetti per un intervallo breve, il path `mic-only` drena la coda e continua a scrivere chunk mic.
 
@@ -72,24 +72,7 @@ Questa policy evita correzioni aggressive durante silence render prolungato.
 
 ## Diagnostica (DebugLog)
 
-Eventi principali:
-
-- `mic_sync_offset_established`
-- `mic_sync_autotune`
-- `mic_mix_diagnostics`
-
-Metriche chiave da osservare:
-
-- `underflow_samples`
-- `concealed_samples`
-- `sync_late_drop_samples`
-- `sync_gap_samples`
-- `sync_jitter_absorbed_samples`
-- `sync_jitter_tolerance_samples`
-- `sync_target_queue_samples`
-- `sync_offset_samples`
-
-In condizioni stabili ci si aspetta gap/underflow/drop prossimi a zero (a parte assestamento iniziale).
+Gli eventi `mic_sync_*` e `mic_mix_diagnostics`, con le metriche e la loro lettura, sono descritti in [logging.md](./logging.md#diagnostica-sync-e-mix-del-microfono-windows).
 
 ## Compatibilità funzionale
 

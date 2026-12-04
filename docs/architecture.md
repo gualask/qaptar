@@ -1,117 +1,87 @@
-# Architettura (target “B”: vertical slices + ports/adapters minimale)
+# Architettura
 
-Qaptar è un’app desktop Rune che usa il crate Rust `qaptar-core` per registrare audio e trascrivere WAV con Parakeet ONNX. Il core organizza i servizi in vertical slices e usa port e adapter per le dipendenze sostituibili.
+Qaptar è un’app desktop Rune che usa il crate Rust `qaptar-core` per registrare audio e trascrivere WAV con Parakeet ONNX. Windows è la piattaforma principale: lì si registra il mix di sistema o una singola app; su macOS solo il mix di sistema.
 
-## Principi
-
-- **Slice alte, non micro-slice**: separazione forte tra `recording` e `transcription`, senza frammentare in troppi layer se non porta valore.
-- **Ports solo quando necessari**: definire un port quando prevediamo ≥2 implementazioni (CPU/GPU, downloader mock, ecc.) o quando vogliamo testare l’orchestrazione senza dipendenze reali.
-- **Infrastructure = adapter concreti**: qualsiasi cosa che tocchi OS, filesystem, rete, librerie esterne pesanti o formati file vive in infrastructure.
-- **Windows-first, cross-platform-friendly**: codice Windows-only sotto `#[cfg(windows)]` e in percorsi `windows/…` quando ha senso; il resto deve poter vivere senza assumere Win32/COM.
-- **Cerimonia minima**: niente cartelle “inbound/outbound” obbligatorie; l’“inbound” è negli handler della shell.
+Questo documento descrive i moduli, la direzione delle dipendenze e i flussi principali. Gli errori sono in [error_handling.md](./error_handling.md), log e diagnostica in [logging.md](./logging.md).
 
 ## Struttura
 
-Il workspace Cargo contiene [il core](../core/Cargo.toml) e [l’app Rune](../src-rune/Cargo.toml). Il core si verifica con `cargo test --locked -p qaptar-core` dalla radice.
+Il workspace Cargo contiene [il core](../core/Cargo.toml) e [la shell Rune](../src-rune/Cargo.toml). Entrambi sono divisi per capability: `recording` e `transcription`.
 
-### `core/src/features/`
-Contiene le feature (vertical slices). Ogni feature espone principalmente il proprio service/use-case e nasconde il resto.
+```text
+core/src/
+├── shared/           usato da entrambi i moduli
+│   ├── kernel/       AppError, log in memoria, debug log, crash log
+│   ├── audio/        formato audio e DSP (mixer, resampler, quantizzazione)
+│   ├── wav/          writer, reader e riparazione dei WAV
+│   └── preferences/  config.json diviso in sezioni (PreferenceSection)
+├── recording/
+│   ├── domain/       regole pure: profili, modi del microfono, target di cattura, errori tipizzati
+│   ├── application/  servizi e port: RecordingService, SystemQueryService, DiagnosticsService, WavToolsService
+│   └── infrastructure/
+│       ├── windows/  WASAPI: mix di sistema, cattura per app, gating del microfono
+│       ├── macos/    CoreAudio process tap, solo mix di sistema
+│       ├── pipeline/ conversione verso il profilo e scrittura del WAV
+│       └── unsupported.rs
+├── transcription/
+│   ├── domain/       piano dei chunk, stato dei run, scelta della precisione, errori ed eventi tipizzati
+│   ├── application/  TranscriptionService, run, preferenze, decodifica del WAV
+│   └── infrastructure/  ORT Parakeet TDT, cache Hugging Face, run store su disco, rilevamento hardware
+└── wiring.rs         compone i servizi e sceglie la piattaforma
 
-- `core/src/features/recording/`
-  - `service/`: `RecordingService` (start/stop, stato, log, output WAV)
-  - `usecases/`: logica specifica (es. risoluzione per-app su Windows)
-  - `ports/`: contratti verso l’esterno (recorder/audio sessions/processes/render devices/…)
-  - `dto/`: tipi scambiati con UI/infra (es. `ProcessInfo`, `RenderDeviceInfo`)
+src-rune/src/
+├── main.rs           avvio, tray, uscita
+├── app/              State con le due schermate, layout, pannello log, manutenzione
+├── ui/               widget, Confirmation, UiHost, testi degli errori comuni
+├── recording/        schermata, handler e viste della registrazione
+└── transcription/    schermata, handler e viste della trascrizione
+```
 
-- `core/src/features/transcription/`
-  - `domain/`: `Transcript`, `TranscriptionOptions`, `ModelRef`, run state, modelli supportati, policy di scelta precisione Parakeet (`parakeet_choice`)
-  - `service/`: `TranscriptionService` (start/resume/redo, job runner a chunk, progress/log)
-  - `usecases/`: run state su disco (piano chunk, salvataggio atomico, txt finale), decode WAV → mono 16 kHz
-  - `ports/`: punti di sostituibilità
-    - `TranscriptionEnginePort` (ORT Parakeet TDT)
-    - `ModelResolverPort` (download/cache modelli)
-    - `HardwareProbePort` (capabilities host per la scelta precisione)
-    - `WavSourcePort` (lettura WAV → f32 interleaved)
+## Regole di dipendenza
 
-Regola: una feature non importa i dettagli interni di un’altra feature. L’unico punto “che vede tutto” è il wiring.
+La direzione è unica: nel core `shared` → `recording` → `transcription` → `wiring`, nella shell `ui` → `recording` → `transcription` → `app`. Un modulo non nomina quelli che vengono dopo.
 
-### `core/src/infrastructure/`
-Adapter e dettagli di piattaforma/IO, organizzati per OS/tecnologia quando serve riuso o raggruppamento.
+- **Layer**: in ogni modulo del core `domain` e `application` non nominano `infrastructure`. L’`application` definisce i port (`application/ports/`), l’`infrastructure` li implementa.
+- **Piattaforma**: i `#[cfg]` di piattaforma stanno solo in `infrastructure/` e in [`wiring.rs`](../core/src/wiring.rs), che sceglie quale `recording_ports()` usare. Un adapter che manca su una piattaforma restituisce `AppError::UnsupportedPlatform`.
+- **Capacità**: la shell non sceglie la piattaforma. `RecordingService::capabilities()` dice se si può registrare una singola app e scegliere il dispositivo di uscita, e la shell mostra i controlli di conseguenza.
+- **Regole nel core**: ciclo di vita dei job, timeout di stop, validazione degli input e gestione dei checkpoint stanno nei servizi del core, così non vanno riscritte quando cambia la shell.
+- **Host nella shell**: handler e viste di un modulo sono generici sullo stato dell’app e lo raggiungono solo tramite il proprio host (`RecordingHost`, `TranscriptionHost`, entrambi estensioni di `UiHost`). `app/state.rs` li implementa.
 
-- `core/src/infrastructure/windows/recording/wasapi/`: WASAPI capture + plumbing (convenzione esistente)
-- `core/src/infrastructure/macos/recording/`: capture system mix via CoreAudio process tap
-- `core/src/infrastructure/transcription/`: engine ORT Parakeet TDT (EP DirectML best-effort su Windows, fallback CPU) e `HfHubModelResolver` (cache Hugging Face)
-- `core/src/infrastructure/system/`: rilevamento hardware (`HostHardwareProbe`)
-- `core/src/infrastructure/formats/`: writer/reader WAV + adapter dei port WAV (`FormatsWavToolsPort`, `FormatsWavSourcePort`)
+Le regole sono verificate da [`core/tests/module_boundaries.rs`](../core/tests/module_boundaries.rs) e [`src-rune/tests/module_boundaries.rs`](../src-rune/tests/module_boundaries.rs), eseguiti da `cargo test --locked`.
 
-Regola: `infrastructure` implementa i `ports` delle feature; non contiene logica di prodotto/UI.
+## Profilo e persistenza
 
-### `core/src/shared/`
-Cross-cutting *minimo* (usato da più feature), neutro rispetto a UI e Windows-specific.
-
-Esempi: paths comuni (output/model dir), schema settings, payload eventi comuni, error mapping “generico”, diagnostica.
-
-Regola: `shared` non deve dipendere da `interface` né da `infrastructure/windows/*`.
-
-### `src-rune/src/`
-
-La shell Rune presenta lo stato, gestisce tray e dialog e converte gli errori in messaggi per la UI. L’entry point usa il [wiring del core](../core/src/wiring.rs). I callback dei servizi aggiornano la vista tramite `AppHandle`.
-
-La shell risolve la directory di configurazione di `com.andrea.qaptar`. Il core usa `config.json` e la directory `transcriptions/` e identifica i checkpoint a partire dal percorso canonico del WAV.
-
-## Regole di dipendenza (in pratica)
-
-- `features/*` può dipendere da `domain` e `shared`; **mai** da `infrastructure` o `interface`.
-- `features/*/service` e `features/*/usecases` possono dipendere da `features/*/ports`.
-- `infrastructure/**` dipende da `ports` e può dipendere da `shared`; non deve dipendere da `interface`.
-- La shell usa i servizi e i tipi pubblici di `qaptar-core`. Il wiring del core collega i port agli adapter di piattaforma.
+La shell risolve la directory di configurazione di `com.andrea.qaptar`, o `QAPTAR_PROFILE_DIR` se impostata. Ogni modulo legge e scrive la propria sezione di `config.json` tramite `PreferencesStore`. I run di trascrizione stanno nella directory `transcriptions/` e si ritrovano da un hash del percorso canonico del WAV (`compute_run_state_path`).
 
 ## Flussi principali
 
-### Recording (esistente)
+### Registrazione
 
-1. UI/commands seleziona un target (PID/finestra) e un profilo audio.
-2. Pipeline Windows cattura render loopback e microfono (WASAPI).
-3. Path con microfono (`mic_mode=on|auto`): capture **event-driven** (`AUDCLNT_STREAMFLAGS_EVENTCALLBACK`) con allineamento timestamp-based tra render e mic.
-4. Mic gating (`auto`) decide se includere il microfono in base a sessioni attive.
-5. Mixdown in f32 con headroom conservativo, conversione/resampling verso il profilo.
-6. Scrittura WAV streaming e finalize dell’header a fine registrazione.
+1. La shell chiede a `RecordingService` il modo di cattura: l’app scelta o il mix di sistema. Una registrazione di un’app salvata diventa mix di sistema dove la piattaforma non registra le app.
+2. Il servizio risolve il target tramite i port dei processi e delle sessioni audio, sceglie il microfono effettivo e, per un’app, aspetta che l’app produca audio prima di avviare la cattura.
+3. L’adapter della piattaforma cattura render e microfono, mixa in f32 e passa i campioni alla pipeline, che converte verso il profilo e scrive il WAV in streaming.
+4. Lo stop chiude il WAV; se non termina entro il timeout, il servizio forza l’arresto e segnala il WAV parziale.
 
-Nota qualità (MVP):
-- Per output PCM16, qaptar applica un soft limiter conservativo prima della quantizzazione e usa TPDF dither durante la conversione float→PCM16.
+Per i profili PCM16 la quantizzazione applica un soft limiter conservativo e il dither TPDF ([quantize.rs](../core/src/shared/audio/dsp/quantize.rs)). Il path Windows con microfono è descritto in [recording_event_sync.md](./recording_event_sync.md).
 
-Nota implementativa (stato attuale):
-- Il path `with_mic` è event-driven con sync controller + auto-healing.
-- Il path `render_only` (`mic_mode=off`) è event-driven.
-- Dettagli: [recording_event_sync.md](./recording_event_sync.md)
+### Trascrizione
 
-### Transcription
+1. L’utente sceglie un WAV; se ha già un run, `TranscriptionService` lo riapre invece di avviarne uno nuovo.
+2. Il servizio decodifica il WAV in mono 16 kHz tramite `WavSourcePort`.
+3. Pianifica i chunk (lunghezza e overlap) e salva lo stato del run tramite `RunStorePort`.
+4. Sceglie la precisione Parakeet con `resolve_parakeet_choice` e le capacità di `HardwareProbePort`.
+5. Risolve il modello tramite `ModelResolverPort`, con il progresso del download.
+6. Trascrive un chunk alla volta con `TranscriptionEnginePort`, aggiornando lo stato del run.
+7. A run completo scrive il `.txt` finale.
 
-1. L’utente seleziona un file WAV (file picker UI).
-2. La shell invoca il servizio per avviare, riprendere o rifare un blocco.
-3. `TranscriptionService` (job runner):
-   - decodifica il WAV via `WavSourcePort` e lo porta a mono 16 kHz
-   - pianifica i chunk (lunghezza + overlap) e salva il run state JSON in modo atomico
-   - sceglie la precisione Parakeet (`resolve_parakeet_choice`, con capabilities da `HardwareProbePort`)
-   - risolve il modello tramite `ModelResolverPort` (download/cache con progress)
-   - invoca `TranscriptionEnginePort` chunk per chunk, aggiornando run state e progress
-   - a run completo genera il `.txt` finale
-   - emette stato/log/chunk verso UI via eventi
+Gli eventi del job arrivano alla shell come `TranscriptionEvent`. C’è una sola trascrizione attiva alla volta, e un run interrotto si riprende dal suo stato.
 
-Non c’è “job queue”: una trascrizione attiva alla volta; i run interrotti si riprendono da run state.
+## Modelli
 
-## Modelli: download, cache, fallback
-
-- I modelli non vivono in repo: vengono scaricati dalla cache Hugging Face (`HfHubModelResolver`, configurabile via env `hf-hub`).
-- Scelta execution provider: DirectML best-effort su Windows con fallback CPU; CPU altrove.
-
-## Stato attuale
-
-La logica “di prodotto” vive in `core/src/features/`, il cross-cutting (settings/error/paths/diagnostica) in `core/src/shared/`, i tipi puri condivisi (audio, capture, hardware, DSP) in `core/src/domain/`.
-
-La parte platform-specific resta sotto `core/src/infrastructure/<os>/**`: `windows/recording/wasapi/` è la home del WASAPI code, `macos/recording/` quella del CoreAudio tap.
+I modelli non stanno nel repository: `HfHubModelResolver` li scarica nella cache Hugging Face, configurabile con le variabili d’ambiente di `hf-hub`. L’execution provider è DirectML su Windows, con fallback CPU se non si inizializza; CPU altrove.
 
 ## Riferimenti
 
 - Specifica prodotto: [PRODUCT.md](../PRODUCT.md)
-- Logging/diagnostica: [logging.md](./logging.md)
+- Errori: [error_handling.md](./error_handling.md)
+- Log e diagnostica: [logging.md](./logging.md)
