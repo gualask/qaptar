@@ -13,7 +13,11 @@ use qaptar_core::recording::{
 use rune::{El, col, row};
 
 pub(super) fn sidebar(state: &State) -> El {
-    let Some(settings) = state.settings.as_ref().map(|settings| settings.get()) else {
+    let Some(settings) = state
+        .settings
+        .as_ref()
+        .map(|settings| settings.recording.get())
+    else {
         return col();
     };
     let adjustable = !state.recording_active();
@@ -29,10 +33,10 @@ pub(super) fn sidebar(state: &State) -> El {
             action(
                 title,
                 adjustable,
-                profile.as_str() == settings.profile,
+                profile == settings.profile,
                 move |state, _| {
                     if let Some(settings) = &state.settings {
-                        let result = settings.set_profile(profile);
+                        let result = settings.recording.set_profile(profile);
                         state.report(result);
                     }
                 },
@@ -40,10 +44,10 @@ pub(super) fn sidebar(state: &State) -> El {
             .w_full(),
         );
     }
-    let description = match settings.profile.as_str() {
-        "standard" => "48 kHz · Stereo · PCM16",
-        "studio" => "48 kHz · Stereo · Float32",
-        _ => "16 kHz · Mono · PCM16",
+    let description = match settings.profile {
+        AudioProfile::Standard => "48 kHz · Stereo · PCM16",
+        AudioProfile::Studio => "48 kHz · Stereo · Float32",
+        AudioProfile::Speech => "16 kHz · Mono · PCM16",
     };
     col()
         .gap(4.)
@@ -93,7 +97,7 @@ pub(super) fn render(state: &State) -> El {
     let output = state
         .settings
         .as_ref()
-        .and_then(|settings| settings.get_output_dir())
+        .and_then(|settings| settings.recording.output_dir())
         .unwrap_or_else(|| std::env::temp_dir().join("qaptar"));
     let mut body = col()
         .gap(14.)
@@ -186,7 +190,7 @@ fn transcribe_last_recording(state: &mut State, tx: &mut rune::Tx) {
 
 fn set_mic(state: &mut State, mode: MicMode) {
     if let Some(settings) = &state.settings {
-        let result = settings.set_mic_mode(mode);
+        let result = settings.recording.set_mic_mode(mode);
         state.report(result);
     }
 }

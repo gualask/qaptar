@@ -4,6 +4,7 @@ pub mod infrastructure;
 
 pub use application::diagnostics::{DiagnosticsPorts, DiagnosticsService};
 pub use application::ports::RecordingPorts;
+pub use application::preferences::{RecordingPreferences, RecordingSettings};
 pub use application::service::RecordingService;
 pub use application::system_query::{SystemQueryPorts, SystemQueryService};
 pub use application::types::{

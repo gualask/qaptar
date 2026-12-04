@@ -21,11 +21,11 @@ pub fn start(state: &mut State, tx: &mut Tx) {
     let (Some(settings), Some(window)) = (&state.settings, &state.window) else {
         return;
     };
-    let settings = settings.get();
+    let settings = settings.recording.get();
     state.live_recording.reset();
     state.recorder.set_meter_enabled(true);
     let result: Result<(), String> = (|| {
-        let profile = settings.profile.parse()?;
+        let profile = settings.profile;
         let mic_mode = if settings.mic_mode == MicMode::Auto {
             MicMode::On
         } else {
@@ -171,13 +171,15 @@ pub fn choose_output(state: &mut State, tx: &mut Tx) {
             directory: state
                 .settings
                 .as_ref()
-                .and_then(|settings| settings.get_output_dir()),
+                .and_then(|settings| settings.recording.output_dir()),
             ..Default::default()
         },
         |state: &mut State, answer, _| match answer {
             Ok(Some(path)) => {
                 if let Some(settings) = &state.settings {
-                    let result = settings.set_output_dir(Some(normalize_dir_for_display(path)));
+                    let result = settings
+                        .recording
+                        .set_output_dir(Some(normalize_dir_for_display(path)));
                     state.report(result);
                 }
             }
@@ -191,7 +193,7 @@ pub fn open_output(state: &mut State, tx: &mut Tx) {
     let output = state
         .settings
         .as_ref()
-        .and_then(|settings| settings.get().output_dir);
+        .and_then(|settings| settings.recording.output_dir());
     let result = resolve_output_dir_or_default(output)
         .map_err(|error| error.to_string())
         .and_then(|path| tx.open_path(path).map_err(|error| error.to_string()));

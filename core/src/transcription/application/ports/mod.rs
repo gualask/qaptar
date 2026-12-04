@@ -1,6 +1,7 @@
 mod engine;
 mod hardware;
 mod model_resolver;
+mod preferences;
 mod run_store;
 mod wav_source;
 
@@ -12,6 +13,7 @@ pub use model_resolver::{
     ModelDownloadProgress, ModelDownloadProgressFn, ModelResolverPort, ResolveModelOptions,
     ResolvedModel, ResolvedModelKind, ResolvedParakeetTdtModel,
 };
+pub use preferences::TranscriptionPreferencesPort;
 pub use run_store::RunStorePort;
 pub use wav_source::{DecodedWav, WavSourcePort};
 

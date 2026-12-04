@@ -21,13 +21,12 @@ pub fn normalize_dir_for_display(path: std::path::PathBuf) -> std::path::PathBuf
     }
 }
 
-pub fn resolve_output_dir_or_default(out_dir: Option<String>) -> AppResult<std::path::PathBuf> {
-    let out_dir = out_dir.unwrap_or_default();
-    let out_dir = if out_dir.trim().is_empty() {
-        std::env::temp_dir().join("qaptar")
-    } else {
-        std::path::PathBuf::from(out_dir)
-    };
+pub fn resolve_output_dir_or_default(
+    out_dir: Option<std::path::PathBuf>,
+) -> AppResult<std::path::PathBuf> {
+    let out_dir = out_dir
+        .filter(|dir| !dir.to_string_lossy().trim().is_empty())
+        .unwrap_or_else(|| std::env::temp_dir().join("qaptar"));
     std::fs::create_dir_all(&out_dir)
         .map_err(|e| AppError::io_path("create out_dir", &out_dir, e))?;
     Ok(normalize_dir_for_display(out_dir))

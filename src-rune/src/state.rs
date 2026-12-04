@@ -2,11 +2,11 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use crate::{
     maintenance::Action,
-    settings::Draft,
+    settings::{Draft, Preferences},
     transcription::{ChunkPreview, Progress, can_restart_run},
     tray::RecordingIcon,
 };
-use qaptar_core::shared::settings_service::{SettingsService, TranscriptionDefaults};
+use qaptar_core::transcription::TranscriptionDefaults;
 use qaptar_core::{
     recording::{DiagnosticsService, RecordingService, RecordingState, WavToolsService},
     transcription::{
@@ -29,7 +29,7 @@ pub enum Workspace {
 
 pub struct State {
     pub window: Option<AppHandle<Self>>,
-    pub settings: Option<SettingsService>,
+    pub settings: Option<Preferences>,
     pub profile_dir: Option<PathBuf>,
     pub recorder: RecordingService,
     pub wav_tools: WavToolsService,
@@ -67,8 +67,14 @@ impl State {
             .map(PathBuf::from)
             .or_else(|| dirs::config_dir().map(|dir| dir.join("com.andrea.qaptar")));
         let (settings, message) = match &profile_dir {
-            Some(dir) => match SettingsService::load_or_default(dir) {
-                Ok(settings) => (Some(settings), None),
+            Some(dir) => match qaptar_core::wiring::build_preferences(dir) {
+                Ok((recording, transcription)) => (
+                    Some(Preferences {
+                        recording,
+                        transcription,
+                    }),
+                    None,
+                ),
                 Err(error) => (None, Some(error.to_string())),
             },
             None => (
@@ -78,11 +84,13 @@ impl State {
         };
         let (recorder, _, diagnostics, wav_tools, asr) = qaptar_core::wiring::build_app_services();
         if let Some(settings) = &settings {
-            let (render, mic) = settings.get_gains_db();
+            let (render, mic) = settings.recording.gains_db();
             recorder.set_gains_db(render, mic);
         }
         if let Some(dir) = &profile_dir {
-            let output = settings.as_ref().and_then(SettingsService::get_output_dir);
+            let output = settings
+                .as_ref()
+                .and_then(|settings| settings.recording.output_dir());
             qaptar_core::shared::kernel::diagnostic::crash_log::init_crash_logging(
                 dir.clone(),
                 output,

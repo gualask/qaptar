@@ -1,13 +1,10 @@
 use std::{path::PathBuf, sync::Arc};
 
-use qaptar_core::shared::{
-    kernel::{error::AppError, logging::AppLogStore},
-    settings_service::TranscriptionDefaults,
-};
+use qaptar_core::shared::kernel::{error::AppError, logging::AppLogStore};
 use qaptar_core::transcription::{
     OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionFinished, OnTranscriptionLog,
     OnTranscriptionProgress, RedoChunkTranscriptionRequest, ResumeTranscriptionRequest,
-    StartTranscriptionRequest, TranscriptionState,
+    StartTranscriptionRequest, TranscriptionDefaults, TranscriptionState,
     domain::{ChunkStatus, ModelRef, ParakeetTdtTuning, SkipLowLevelAudio, TranscriptionOptions},
     infrastructure::run_store::{archive_run_files, compute_run_state_path, load_run_state},
 };
@@ -74,7 +71,7 @@ pub fn start(state: &mut State, _: &mut Tx) {
     let defaults = state
         .session_transcription
         .clone()
-        .unwrap_or_else(|| settings.get().transcription_defaults);
+        .unwrap_or_else(|| settings.transcription.get());
     let (progress, download, chunk, finished) = callbacks(window, run_path.clone());
     let result = state.asr.start(StartTranscriptionRequest {
         wav_path: wav.clone(),

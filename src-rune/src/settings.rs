@@ -1,7 +1,16 @@
-use qaptar_core::shared::settings_service::TranscriptionDefaults;
+use qaptar_core::{
+    recording::RecordingPreferences,
+    transcription::{TranscriptionDefaults, TranscriptionPreferences},
+};
 use rune::{TextEdit, Tx};
 
 use crate::state::State;
+
+/// The saved settings of both modules, from `config.json`.
+pub struct Preferences {
+    pub recording: RecordingPreferences,
+    pub transcription: TranscriptionPreferences,
+}
 
 pub struct Draft {
     pub transcription: TranscriptionDefaults,
@@ -49,11 +58,10 @@ impl Draft {
 
 pub fn open(state: &mut State, _: &mut Tx) {
     if let Some(settings) = &state.settings {
-        let settings = settings.get();
         let defaults = state
             .session_transcription
             .clone()
-            .unwrap_or_else(|| settings.transcription_defaults.clone());
+            .unwrap_or_else(|| settings.transcription.get());
         state.settings_draft = Some(Draft::new(defaults));
         state.show_settings = true;
         state.show_maintenance = false;
@@ -67,7 +75,7 @@ pub fn gains(state: &State) -> [f32; 2] {
         let (output, mic) = state
             .settings
             .as_ref()
-            .map(|settings| settings.get_gains_db())
+            .map(|settings| settings.recording.gains_db())
             .unwrap_or_default();
         [output, mic]
     })
@@ -83,7 +91,7 @@ pub fn change_gain(state: &mut State, channel: usize, value: f32, done: bool) {
     state.recorder.set_gains_db(output, mic);
     state.pending_gains = (!done).then_some(gains);
     if done {
-        let result = settings.set_gains_db(output, mic);
+        let result = settings.recording.set_gains_db(output, mic);
         state.report(result);
     }
 }
@@ -95,7 +103,8 @@ pub fn apply_transcription(state: &mut State, save: bool) {
     let result = draft.transcription_defaults().and_then(|defaults| {
         if save {
             settings
-                .set_transcription_defaults(defaults)
+                .transcription
+                .set(defaults)
                 .map_err(|error| error.to_string())?;
             state.session_transcription = None;
         } else {

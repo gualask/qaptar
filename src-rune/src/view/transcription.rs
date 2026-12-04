@@ -16,7 +16,7 @@ pub(super) fn sidebar(state: &State) -> El {
         state
             .settings
             .as_ref()
-            .map(|settings| settings.get().transcription_defaults)
+            .map(|settings| settings.transcription.get())
     });
     let mut section = col()
         .gap(10.)
