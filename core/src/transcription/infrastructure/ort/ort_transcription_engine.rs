@@ -3,7 +3,7 @@ use crate::transcription::application::ports::{
     ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
 };
 
-use super::ort_parakeet_tdt_engine::OrtParakeetTdtEngine;
+use super::parakeet_tdt::engine::OrtParakeetTdtEngine;
 
 pub struct OrtTranscriptionEngine {
     parakeet_tdt: OrtParakeetTdtEngine,

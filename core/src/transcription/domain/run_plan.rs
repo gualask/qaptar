@@ -13,36 +13,35 @@ pub const DEFAULT_MAX_NEW_TOKENS: usize = 256;
 pub const RUN_STATE_SCHEMA_VERSION: u32 = 1;
 
 pub fn validate_override_patch(patch: &TranscriptionOptionsPatch) -> AppResult<()> {
-    if let Some(model) = patch.model.as_ref() {
-        if let Some(repo_id) = model.repo_id.as_ref() {
-            if repo_id.trim().is_empty() {
-                return Err(AppError::invalid_input(
-                    "override patch model.repo_id must not be empty",
-                ));
-            }
-        }
+    if let Some(model) = patch.model.as_ref()
+        && let Some(repo_id) = model.repo_id.as_ref()
+        && repo_id.trim().is_empty()
+    {
+        return Err(AppError::invalid_input(
+            "override patch model.repo_id must not be empty",
+        ));
     }
     if patch.max_new_tokens == Some(0) {
         return Err(AppError::invalid_input(
             "override patch max_new_tokens must be > 0",
         ));
     }
-    if let Some(parakeet) = patch.parakeet_tdt.as_ref() {
-        if let Some(skip) = parakeet.skip_low_level.as_ref() {
-            if let Some(v) = skip.rms_threshold {
-                if !v.is_finite() || v < 0.0 {
-                    return Err(AppError::invalid_input(
-                        "override patch parakeet_tdt.skip_low_level.rms_threshold must be >= 0",
-                    ));
-                }
-            }
-            if let Some(v) = skip.peak_abs_threshold {
-                if !v.is_finite() || v < 0.0 {
-                    return Err(AppError::invalid_input(
-                        "override patch parakeet_tdt.skip_low_level.peak_abs_threshold must be >= 0",
-                    ));
-                }
-            }
+    if let Some(filters) = patch.filters.as_ref()
+        && let Some(skip) = filters.skip_low_level.as_ref()
+    {
+        if let Some(v) = skip.rms_threshold
+            && (!v.is_finite() || v < 0.0)
+        {
+            return Err(AppError::invalid_input(
+                "override patch filters.skip_low_level.rms_threshold must be >= 0",
+            ));
+        }
+        if let Some(v) = skip.peak_abs_threshold
+            && (!v.is_finite() || v < 0.0)
+        {
+            return Err(AppError::invalid_input(
+                "override patch filters.skip_low_level.peak_abs_threshold must be >= 0",
+            ));
         }
     }
     Ok(())
@@ -77,24 +76,27 @@ pub fn apply_options_patch(
         out.max_new_tokens = max_new_tokens;
     }
 
-    if let Some(parakeet_patch) = patch.parakeet_tdt.as_ref() {
-        if let Some(skip_patch) = parakeet_patch.skip_low_level.as_ref() {
+    if let Some(filters_patch) = patch.filters.as_ref() {
+        if let Some(skip_patch) = filters_patch.skip_low_level.as_ref() {
             if let Some(enabled) = skip_patch.enabled {
-                out.parakeet_tdt.skip_low_level.enabled = enabled;
+                out.filters.skip_low_level.enabled = enabled;
             }
             if let Some(v) = skip_patch.rms_threshold {
-                out.parakeet_tdt.skip_low_level.rms_threshold = v.max(0.0);
+                out.filters.skip_low_level.rms_threshold = v.max(0.0);
             }
             if let Some(v) = skip_patch.peak_abs_threshold {
-                out.parakeet_tdt.skip_low_level.peak_abs_threshold = v.max(0.0);
+                out.filters.skip_low_level.peak_abs_threshold = v.max(0.0);
             }
         }
-        if let Some(v) = parakeet_patch.drop_punct_only {
-            out.parakeet_tdt.drop_punct_only = v;
+        if let Some(v) = filters_patch.drop_punct_only {
+            out.filters.drop_punct_only = v;
         }
-        if let Some(v) = parakeet_patch.encoder_backend {
-            out.parakeet_tdt.encoder_backend = v;
-        }
+    }
+
+    if let Some(parakeet_patch) = patch.parakeet_tdt.as_ref()
+        && let Some(v) = parakeet_patch.encoder_backend
+    {
+        out.parakeet_tdt.encoder_backend = v;
     }
 
     if out.max_new_tokens == 0 {
@@ -276,6 +278,7 @@ mod tests {
             return_timestamps: false,
             max_new_tokens: 256,
             cpu_threads: 0,
+            filters: Default::default(),
             parakeet_tdt: Default::default(),
         }
     }
@@ -329,6 +332,7 @@ mod tests {
                 language: Some(None),
                 return_timestamps: Some(true),
                 max_new_tokens: Some(128),
+                filters: None,
                 parakeet_tdt: None,
             },
         )

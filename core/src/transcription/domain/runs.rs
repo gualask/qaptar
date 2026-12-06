@@ -117,6 +117,7 @@ mod tests {
             return_timestamps: true,
             max_new_tokens: 256,
             cpu_threads: 0,
+            filters: Default::default(),
             parakeet_tdt: Default::default(),
         };
         let chunks = statuses
