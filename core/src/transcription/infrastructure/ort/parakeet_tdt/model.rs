@@ -2,6 +2,7 @@ use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::ResolvedParakeetTdtModel;
 use crate::transcription::domain::ParakeetEncoderBackend;
 
+use super::audio::{extract_features, load_preprocessor};
 use super::decoder::{DecoderInput, greedy_decode};
 use super::encoder::run_encoder;
 use super::types::{
@@ -30,8 +31,10 @@ pub(crate) fn load_model(
     let decoder_joint = load_session(&decoder_builder, &model.decoder_joint_model_path)
         .map_err(|e| AppError::infrastructure("parakeet tdt load decoder_joint", e.to_string()))?;
     let decoder_contract = inspect_decoder_contract(&decoder_joint);
+    let preprocessor = load_preprocessor(&decoder_builder)?;
 
     Ok(LoadedParakeetTdtModel {
+        preprocessor,
         encoder,
         decoder_joint,
         decoder_contract,
@@ -49,17 +52,14 @@ impl LoadedParakeetTdtModel {
         let audio = audio_16khz_mono_f32;
 
         let t0 = std::time::Instant::now();
-        let features = super::audio::extract_tdt_features(audio)?;
+        let features = extract_features(&mut self.preprocessor, audio)?;
         let feat_ms = t0.elapsed().as_millis();
 
-        let features_len = (audio.len() / super::audio::HOP_LENGTH) as i64;
-        let max_frames = features.shape()[0] as i64;
-        let encoder_input_len = features_len.max(1).min(max_frames.max(1));
+        let features_len = features.len;
         let t1 = std::time::Instant::now();
         let encoder = run_encoder(
             &mut self.encoder,
             features,
-            encoder_input_len,
             self.decoder_contract.encoder_dim,
         )?;
         let enc_ms = t1.elapsed().as_millis();
@@ -89,7 +89,7 @@ impl LoadedParakeetTdtModel {
             let feat_s = feat_ms.to_string();
             let enc_s = enc_ms.to_string();
             let dec_s = dec_ms.to_string();
-            crate::shared::kernel::diagnostic::debug_log::event(
+            crate::transcription::application::DEBUG_LOG.event(
                 "info",
                 "parakeet",
                 "timings_ms",
@@ -106,7 +106,6 @@ impl LoadedParakeetTdtModel {
             tokens: decoded.tokens,
             frame_indices: decoded.frame_indices,
             features_len,
-            encoder_input_len,
             encoder_len: encoder.len,
             stats: DecodeStats {
                 decoder_contract: self.decoder_contract,

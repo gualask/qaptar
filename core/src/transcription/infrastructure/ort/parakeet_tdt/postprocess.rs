@@ -115,12 +115,10 @@ fn merge_punctuation_words(mut words: Vec<Segment>) -> Vec<Segment> {
                 .text
                 .chars()
                 .all(|c| PUNCT_NO_LEADING_SPACE.contains(&c));
-        if is_punct {
-            if let Some(last) = merged.last_mut() {
-                last.text.push_str(&word.text);
-                last.t1_s = word.t1_s.max(last.t1_s);
-                continue;
-            }
+        if is_punct && let Some(last) = merged.last_mut() {
+            last.text.push_str(&word.text);
+            last.t1_s = word.t1_s.max(last.t1_s);
+            continue;
         }
         if !word.text.is_empty() {
             merged.push(word);

@@ -6,7 +6,6 @@ pub(crate) struct WarningContext<'a> {
     pub text: &'a str,
     pub token_count: usize,
     pub features_len: i64,
-    pub encoder_input_len: i64,
     pub encoder_len: i64,
     pub stats: DecodeStats,
     pub vocab: &'a Vocabulary,
@@ -86,10 +85,9 @@ pub(crate) fn build_warnings(ctx: WarningContext<'_>) -> Vec<String> {
             "punct_dominated"
         };
         warnings.push(format!(
-            "Parakeet TDT produced a suspicious transcript for this chunk (kind={kind}, tokens_emitted={}, features_len={}, encoder_input_len={}, encoder_len={}, vocab_size={}, blank_id={}, init_token_id={}, logits_len={}, duration_logits_len={}, first_step_blank_logit={:?}, first_step_best_non_blank={:?}, first_step_blank_margin={:?}, decode_time_steps={}, decoder_steps={}, blank_top_ratio={:.3}, first_non_blank_step={}, top_non_blank={}, top_non_blank_count={}, preprocess=manual, targets_dtype={}, target_length_dtype={}, state_shape={:?}, encoder_raw_shape={:?}, encoder_norm_shape={:?}, encoder_layout={}).",
+            "Parakeet TDT produced a suspicious transcript for this chunk (kind={kind}, tokens_emitted={}, features_len={}, encoder_len={}, vocab_size={}, blank_id={}, init_token_id={}, logits_len={}, duration_logits_len={}, first_step_blank_logit={:?}, first_step_best_non_blank={:?}, first_step_blank_margin={:?}, decode_time_steps={}, decoder_steps={}, blank_top_ratio={:.3}, first_non_blank_step={}, top_non_blank={}, top_non_blank_count={}, targets_dtype={}, target_length_dtype={}, state_shape={:?}, encoder_raw_shape={:?}, encoder_norm_shape={:?}, encoder_layout={}).",
             ctx.token_count,
             ctx.features_len,
-            ctx.encoder_input_len,
             ctx.encoder_len,
             ctx.stats.vocab_size,
             ctx.stats.blank_id,

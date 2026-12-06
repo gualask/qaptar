@@ -4,6 +4,8 @@ use ort::session::Session;
 use super::vocab::Vocabulary;
 
 pub(crate) struct LoadedParakeetTdtModel {
+    /// Turns audio into the encoder's features, on the CPU.
+    pub preprocessor: Session,
     pub encoder: Session,
     pub decoder_joint: Session,
     pub decoder_contract: DecoderContract,
@@ -84,7 +86,6 @@ pub(crate) struct DecodeTokensOutput {
     pub tokens: Vec<usize>,
     pub frame_indices: Vec<usize>,
     pub features_len: i64,
-    pub encoder_input_len: i64,
     pub encoder_len: i64,
     pub stats: DecodeStats,
 }

@@ -1,29 +1,21 @@
-use ndarray::{Array1, Array2, Array3};
+use ndarray::{Array1, Array3};
 use ort::session::Session;
 
 use crate::shared::kernel::error::{AppError, AppResult};
 
+use super::audio::Features;
 use super::types::{EncoderMeta, EncoderOutput};
 
 pub(crate) fn run_encoder(
     session: &mut Session,
-    features: Array2<f32>,
-    input_length: i64,
+    features: Features,
     expected_encoder_dim: usize,
 ) -> AppResult<EncoderOutput> {
-    let batch_size = 1usize;
-    let time_steps = features.shape()[0];
-    let feature_size = features.shape()[1];
-    let input = features
-        .t()
-        .to_shape((batch_size, feature_size, time_steps))
-        .map_err(|e| AppError::infrastructure("parakeet tdt encoder input reshape", e.to_string()))?
-        .to_owned();
-    let input_length = Array1::from_vec(vec![input_length.max(1)]);
+    let input_length = Array1::from_vec(vec![features.len.max(1)]);
 
     let outputs = session
         .run(ort::inputs!(
-            "audio_signal" => ort::value::Value::from_array(input).map_err(ort_error("parakeet tdt encoder input"))?,
+            "audio_signal" => ort::value::Value::from_array(features.values).map_err(ort_error("parakeet tdt encoder input"))?,
             "length" => ort::value::Value::from_array(input_length).map_err(ort_error("parakeet tdt encoder length"))?,
         ))
         .map_err(ort_error("parakeet tdt encoder run"))?;
