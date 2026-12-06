@@ -1,24 +1,9 @@
-#[cfg(not(windows))]
-pub fn list_active_audio_session_pids() -> Result<Vec<u32>, String> {
-    Ok(Vec::new())
-}
-
-#[cfg(windows)]
 pub fn list_active_audio_session_pids() -> Result<Vec<u32>, String> {
     let _com = crate::recording::infrastructure::windows::com::ComMtaGuard::new()?;
 
     unsafe { list_active_audio_session_pids_inner() }
 }
 
-#[cfg(not(windows))]
-pub fn best_session_peak_pid(
-    _render_device_id: Option<&str>,
-    _candidate_pids: &[u32],
-) -> Result<Option<(u32, f32)>, String> {
-    Ok(None)
-}
-
-#[cfg(windows)]
 pub fn best_session_peak_pid(
     render_device_id: Option<&str>,
     candidate_pids: &[u32],
@@ -28,7 +13,6 @@ pub fn best_session_peak_pid(
     unsafe { best_session_peak_pid_inner(render_device_id, candidate_pids) }
 }
 
-#[cfg(windows)]
 unsafe fn list_active_audio_session_pids_inner() -> Result<Vec<u32>, String> {
     unsafe {
         use std::collections::BTreeSet;
@@ -95,7 +79,6 @@ unsafe fn list_active_audio_session_pids_inner() -> Result<Vec<u32>, String> {
     }
 }
 
-#[cfg(windows)]
 unsafe fn best_session_peak_pid_inner(
     render_device_id: Option<&str>,
     candidate_pids: &[u32],

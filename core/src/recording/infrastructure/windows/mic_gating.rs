@@ -1,9 +1,3 @@
-#[cfg(not(windows))]
-pub fn find_active_pid_on_default_capture_endpoint(_pids: &[u32]) -> Result<Option<u32>, String> {
-    Ok(None)
-}
-
-#[cfg(windows)]
 pub fn find_active_pid_on_default_capture_endpoint(pids: &[u32]) -> Result<Option<u32>, String> {
     if pids.is_empty() {
         return Ok(None);

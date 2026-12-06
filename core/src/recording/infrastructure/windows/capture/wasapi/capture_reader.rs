@@ -1,12 +1,10 @@
 use super::format::{CaptureFormat, CaptureSampleFormat};
 
-#[cfg(windows)]
 pub(crate) struct TimestampedCapturePacket {
     pub(crate) qpc_position_100ns: u64,
     pub(crate) samples: Vec<f32>,
 }
 
-#[cfg(windows)]
 pub(crate) fn drain_capture_into_f32(
     capture_client: &windows::Win32::Media::Audio::IAudioCaptureClient,
     in_spec: CaptureFormat,
@@ -46,7 +44,6 @@ pub(crate) fn drain_capture_into_f32(
     Ok(())
 }
 
-#[cfg(windows)]
 pub(crate) fn drain_capture_packets_into_f32(
     capture_client: &windows::Win32::Media::Audio::IAudioCaptureClient,
     in_spec: CaptureFormat,
@@ -100,7 +97,6 @@ pub(crate) fn drain_capture_packets_into_f32(
     Ok(())
 }
 
-#[cfg(windows)]
 fn append_packet_samples_to_f32(
     in_spec: CaptureFormat,
     channels: usize,

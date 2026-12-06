@@ -1,9 +1,7 @@
-#[cfg(windows)]
 pub struct ComMtaGuard {
     initialized: bool,
 }
 
-#[cfg(windows)]
 impl ComMtaGuard {
     pub fn new() -> Result<Self, String> {
         use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
@@ -35,25 +33,10 @@ impl ComMtaGuard {
     }
 }
 
-#[cfg(windows)]
 impl Drop for ComMtaGuard {
     fn drop(&mut self) {
         if self.initialized {
             unsafe { windows::Win32::System::Com::CoUninitialize() };
         }
-    }
-}
-
-#[cfg(not(windows))]
-pub struct ComMtaGuard;
-
-#[cfg(not(windows))]
-impl ComMtaGuard {
-    pub fn new() -> Result<Self, String> {
-        Ok(Self)
-    }
-
-    pub fn try_new() -> Self {
-        Self
     }
 }

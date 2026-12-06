@@ -47,32 +47,6 @@ impl AudioPipeline {
         })
     }
 
-    pub fn push_silence_frames(&mut self, frames: usize) -> Result<(), String> {
-        let out_channels = self.out_spec.channels as usize;
-        if out_channels == 0 {
-            return Err("invalid channel count".to_string());
-        }
-
-        if self.resampler.is_none() {
-            self.tmp_interleaved.clear();
-            self.tmp_interleaved
-                .resize(frames.saturating_mul(out_channels), 0.0);
-            return output::write_output_f32_interleaved(
-                &mut self.writer,
-                self.out_spec,
-                &mut self.tmp_pcm16,
-                &mut self.dither,
-                &self.tmp_interleaved,
-            );
-        }
-
-        self.pending.extend(std::iter::repeat_n(
-            0.0,
-            frames.saturating_mul(out_channels),
-        ));
-        resample::process_pending_resample(self)
-    }
-
     pub fn push_interleaved_f32(&mut self, input: &[f32]) -> Result<(), String> {
         let in_channels = self.in_spec.channels as usize;
         let out_channels = self.out_spec.channels as usize;

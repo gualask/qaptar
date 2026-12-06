@@ -3,24 +3,9 @@ use std::path::Path;
 use crate::recording::domain::{MicMode, RecordingControls};
 use crate::shared::audio::AudioSpec;
 
-#[cfg(not(windows))]
-/// Stub for non-Windows builds.
-pub fn record_process_loopback_to_wav(
-    _pid: u32,
-    _path: &Path,
-    _out_spec: AudioSpec,
-    _mic_mode: MicMode,
-    _controls: &RecordingControls,
-) -> Result<(), String> {
-    Err("per-app capture is only supported on Windows (for now)".to_string())
-}
-
-#[cfg(windows)]
 const COMPONENT: &str = "per_app";
-#[cfg(windows)]
 const RENDER_STREAM_ALL_ZERO_TAG: &str = "render_stream_all_zero";
 
-#[cfg(windows)]
 /// Candidate PID set used by mic auto-gate when capturing a process tree.
 struct MicGateCandidates {
     pids: Vec<u32>,
@@ -28,11 +13,9 @@ struct MicGateCandidates {
     strategy: &'static str,
 }
 
-#[cfg(windows)]
 /// RAII handle closer for process liveness watcher.
 struct HandleGuard(windows::Win32::Foundation::HANDLE);
 
-#[cfg(windows)]
 impl Drop for HandleGuard {
     /// Ensures process HANDLE is always closed when guard leaves scope.
     fn drop(&mut self) {
@@ -42,7 +25,6 @@ impl Drop for HandleGuard {
     }
 }
 
-#[cfg(windows)]
 /// Records loopback audio for a specific process and optionally mixes mic input.
 pub fn record_process_loopback_to_wav(
     pid: u32,
@@ -55,7 +37,6 @@ pub fn record_process_loopback_to_wav(
     record_process_loopback_to_wav_impl(pid, path, out_spec, mic_mode, render_device_id, controls)
 }
 
-#[cfg(windows)]
 /// Windows implementation entry point for per-process loopback recording.
 fn record_process_loopback_to_wav_impl(
     pid: u32,
@@ -143,7 +124,6 @@ fn record_process_loopback_to_wav_impl(
     Err(first_attempt_error.unwrap_or_else(|| "capture attempt failed".to_string()))
 }
 
-#[cfg(windows)]
 /// Builds and logs PID candidates for mic auto-gate mode.
 fn collect_and_log_mic_gate_candidates(
     selected_pid: u32,
@@ -178,7 +158,6 @@ fn collect_and_log_mic_gate_candidates(
     Some(candidates)
 }
 
-#[cfg(windows)]
 /// Resolves render mix format from selected endpoint and initializes process loopback client.
 fn resolve_render_format_and_init_process_client(
     client: &windows::Win32::Media::Audio::IAudioClient,
@@ -279,12 +258,10 @@ fn resolve_render_format_and_init_process_client(
     Ok(render_fmt)
 }
 
-#[cfg(windows)]
 fn is_render_stream_all_zero_error(err: &str) -> bool {
     err.contains(RENDER_STREAM_ALL_ZERO_TAG)
 }
 
-#[cfg(windows)]
 /// Runs recording with a best-effort watcher that stops when target PID exits.
 fn run_with_process_liveness_watcher<F>(
     pid: u32,
@@ -316,7 +293,6 @@ where
     result
 }
 
-#[cfg(windows)]
 /// Starts a best-effort watcher that sets stop=true when target PID exits.
 fn spawn_process_liveness_watcher(
     pid: u32,
@@ -367,7 +343,6 @@ fn spawn_process_liveness_watcher(
     (Some(HandleGuard(handle)), Some(thread_handle))
 }
 
-#[cfg(windows)]
 /// Collects same-identity processes rooted in the selected process tree.
 fn collect_mic_gate_candidate_pids(selected_pid: u32) -> MicGateCandidates {
     use std::collections::{HashMap, HashSet};

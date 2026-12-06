@@ -1,19 +1,11 @@
-#[cfg(not(windows))]
-pub fn activate_process_loopback_audio_client(_pid: u32) -> Result<(), String> {
-    Err("process loopback activation is only supported on Windows".to_string())
-}
-
-#[cfg(windows)]
 const COMPONENT: &str = "activation";
 
-#[cfg(windows)]
 pub fn activate_process_loopback_audio_client(
     pid: u32,
 ) -> Result<windows::Win32::Media::Audio::IAudioClient, String> {
     activate_process_loopback_audio_client_with_timeout(pid, std::time::Duration::from_secs(5))
 }
 
-#[cfg(windows)]
 pub fn activate_process_loopback_audio_client_with_timeout(
     pid: u32,
     timeout: std::time::Duration,

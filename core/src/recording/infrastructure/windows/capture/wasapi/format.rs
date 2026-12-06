@@ -1,7 +1,5 @@
-#[cfg(windows)]
 use windows::Win32::Media::Audio::WAVEFORMATEX;
 
-#[cfg(windows)]
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum CaptureSampleFormat {
     Float32,
@@ -10,7 +8,6 @@ pub(crate) enum CaptureSampleFormat {
     Pcm32,
 }
 
-#[cfg(windows)]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CaptureFormat {
     pub(crate) sample_rate_hz: u32,
@@ -20,7 +17,6 @@ pub(crate) struct CaptureFormat {
     pub(crate) valid_bits_per_sample: u16,
 }
 
-#[cfg(windows)]
 pub(crate) unsafe fn parse_waveformatex_to_capture_format(
     ptr: *const WAVEFORMATEX,
 ) -> Result<CaptureFormat, String> {

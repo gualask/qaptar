@@ -1,16 +1,9 @@
-#[cfg(not(windows))]
-pub fn list_render_devices() -> Result<Vec<(String, String, bool, bool)>, String> {
-    Ok(Vec::new())
-}
-
-#[cfg(windows)]
 pub fn list_render_devices() -> Result<Vec<(String, String, bool, bool)>, String> {
     let _com = crate::recording::infrastructure::windows::com::ComMtaGuard::new()?;
 
     unsafe { list_render_devices_inner() }
 }
 
-#[cfg(windows)]
 pub fn resolve_render_device(
     enumerator: &windows::Win32::Media::Audio::IMMDeviceEnumerator,
     render_device_id: Option<&str>,
@@ -37,7 +30,6 @@ pub fn resolve_render_device(
     }
 }
 
-#[cfg(windows)]
 unsafe fn list_render_devices_inner() -> Result<Vec<(String, String, bool, bool)>, String> {
     unsafe {
         use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;

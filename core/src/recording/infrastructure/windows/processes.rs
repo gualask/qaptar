@@ -6,12 +6,6 @@ pub struct ProcessEntry {
     pub exe_path: Option<String>,
 }
 
-#[cfg(not(windows))]
-pub fn list_processes() -> Result<Vec<ProcessEntry>, String> {
-    Ok(Vec::new())
-}
-
-#[cfg(windows)]
 pub fn list_processes() -> Result<Vec<ProcessEntry>, String> {
     use std::mem::size_of;
 
@@ -66,7 +60,6 @@ pub fn list_processes() -> Result<Vec<ProcessEntry>, String> {
     Ok(results)
 }
 
-#[cfg(windows)]
 fn query_exe_path(pid: u32) -> Option<String> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{
@@ -99,7 +92,6 @@ fn query_exe_path(pid: u32) -> Option<String> {
     }
 }
 
-#[cfg(windows)]
 fn wide_cstr_to_string(buf: &[u16]) -> String {
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..len])

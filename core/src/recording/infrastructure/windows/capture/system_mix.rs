@@ -3,19 +3,6 @@ use std::path::Path;
 use crate::recording::domain::{MicMode, RecordingControls};
 use crate::shared::audio::AudioSpec;
 
-#[cfg(not(windows))]
-/// Stub for non-Windows builds.
-pub fn record_system_mix_to_wav(
-    _path: &Path,
-    _out_spec: AudioSpec,
-    _mic_mode: MicMode,
-    _render_device_id: Option<&str>,
-    _controls: &RecordingControls,
-) -> Result<(), String> {
-    Err("system-mix capture is only supported on Windows (for now)".to_string())
-}
-
-#[cfg(windows)]
 /// Records the default/selected render device mix (system mix).
 pub fn record_system_mix_to_wav(
     path: &Path,
@@ -27,7 +14,6 @@ pub fn record_system_mix_to_wav(
     record_system_mix_to_wav_impl(path, out_spec, mic_mode, render_device_id, controls)
 }
 
-#[cfg(windows)]
 fn record_system_mix_to_wav_impl(
     path: &Path,
     out_spec: AudioSpec,
