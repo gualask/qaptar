@@ -6,22 +6,38 @@ use crate::shared::kernel::error::{AppError, AppResult};
 use crate::shared::kernel::logging::{
     AppLogStore, LogEntry, LogLevel, MAX_UI_LOG_ENTRIES, now_ms, push_bounded,
 };
-use crate::transcription::application::ports::TranscriptionPorts;
+use crate::transcription::application::ports::{ModelLocationsPort, TranscriptionPorts};
 use crate::transcription::application::service::state::Inner;
 use crate::transcription::application::types::{TranscriptionProgress, TranscriptionState};
 
 mod job_runner;
+mod models;
 mod start;
+
+use models::ModelLibrary;
 
 pub struct TranscriptionService {
     ports: TranscriptionPorts,
+    models: Arc<ModelLibrary>,
     inner: Arc<Mutex<Inner>>,
 }
 
 impl TranscriptionService {
-    pub fn new(ports: TranscriptionPorts) -> Self {
+    /// Without `model_locations`, the folders where the model was found
+    /// are remembered until the app closes.
+    pub fn new(
+        ports: TranscriptionPorts,
+        model_locations: Option<Arc<dyn ModelLocationsPort>>,
+    ) -> Self {
+        let models = ModelLibrary::new(
+            Arc::clone(&ports.model_store),
+            Arc::clone(&ports.model_files),
+            Arc::clone(&ports.hardware),
+            model_locations,
+        );
         Self {
             ports,
+            models: Arc::new(models),
             inner: Arc::new(Mutex::new(Inner::default())),
         }
     }
@@ -100,14 +116,10 @@ impl TranscriptionService {
     /// Whether the user asked the running job to stop and it has not yet.
     pub fn is_cancelling(&self) -> bool {
         let inner = self.inner.lock().unwrap();
-        inner.job.is_some()
-            && matches!(
-                inner.state,
-                TranscriptionState::Running {
-                    cancel_requested: true,
-                    ..
-                }
-            )
+        inner
+            .job
+            .as_ref()
+            .is_some_and(|job| job.stop_requested_by_user.load(Ordering::SeqCst))
     }
 
     pub(crate) fn ensure_no_job(&self) -> AppResult<()> {

@@ -3,6 +3,8 @@
 pub mod handlers;
 mod host;
 pub mod messages;
+pub mod model_handlers;
+mod models_view;
 pub mod runs_view;
 mod screen;
 pub mod settings;

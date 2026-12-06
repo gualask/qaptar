@@ -1,10 +1,28 @@
 //! What the transcription capability tells the user, in Italian.
 
 use qaptar_core::shared::kernel::error::AppError;
-use qaptar_core::transcription::domain::{RunError, TranscriptionEvent};
+use qaptar_core::transcription::{
+    ModelJobOutcome, ModelProgress,
+    domain::{ModelError, ParakeetResolvedPrecision, RunError, TranscriptionEvent},
+};
+
+use crate::ui::errors::UserText;
 
 /// The text of a transcription rule error, when `error` is one.
 pub fn rule_text(error: &AppError) -> Option<String> {
+    if let Some(error) = error.rule::<ModelError>() {
+        return Some(match error {
+            ModelError::Missing(precision) => {
+                format!(
+                    "Il modello {} non è sul computer.",
+                    variant_name(*precision)
+                )
+            }
+            ModelError::Download(reason) => {
+                format!("Download del modello non riuscito: {reason}.")
+            }
+        });
+    }
     Some(match error.rule::<RunError>()? {
         RunError::WavMissing(path) => format!("Il WAV non esiste: {}.", path.display()),
         RunError::WavChanged(_) => {
@@ -23,6 +41,74 @@ pub fn rule_text(error: &AppError) -> Option<String> {
         RunError::ChunkNotFound(index) => format!("Blocco {index} non trovato nel lavoro."),
         RunError::NoProfile => "Cartella dei lavori non disponibile.".into(),
     })
+}
+
+/// The variant's name in the model list.
+pub fn variant_name(precision: ParakeetResolvedPrecision) -> &'static str {
+    match precision {
+        ParakeetResolvedPrecision::Balanced => "Bilanciato",
+        ParakeetResolvedPrecision::Quality => "Qualità",
+    }
+}
+
+/// What the variant trades, under its name.
+pub fn variant_detail(precision: ParakeetResolvedPrecision) -> &'static str {
+    match precision {
+        ParakeetResolvedPrecision::Balanced => "INT8: veloce e leggero, per ogni computer.",
+        ParakeetResolvedPrecision::Quality => "FP32: un po' più preciso, più lento e pesante.",
+    }
+}
+
+/// A size as the user reads it: 725 MB, 2,5 GB.
+pub fn size_text(bytes: u64) -> String {
+    const MB: f64 = 1_000_000.;
+    let mb = bytes as f64 / MB;
+    if mb < 1000. {
+        format!("{mb:.0} MB")
+    } else {
+        format!("{:.1} GB", mb / 1000.).replace('.', ",")
+    }
+}
+
+/// The question before downloading a variant a job needs.
+pub fn missing_model_question(precision: ParakeetResolvedPrecision, bytes: u64) -> String {
+    format!(
+        "Il modello {} non è sul computer. Scaricarlo ({})? Se lo hai già, scegli la \
+         cartella che lo contiene.",
+        variant_name(precision),
+        size_text(bytes)
+    )
+}
+
+pub fn download_progress_text(progress: &ModelProgress) -> String {
+    format!(
+        "Download del modello · {}% ({} di {})",
+        progress.percent,
+        size_text(progress.done_bytes),
+        size_text(progress.total_bytes)
+    )
+}
+
+pub fn scan_progress_text(progress: &ModelProgress) -> String {
+    format!("Verifica della cartella · {}%", progress.percent)
+}
+
+/// What the user is told once a download or a folder search ends.
+pub fn model_job_text(outcome: &ModelJobOutcome) -> String {
+    match outcome {
+        ModelJobOutcome::Downloaded(precision) => {
+            format!("Modello {} scaricato.", variant_name(*precision))
+        }
+        ModelJobOutcome::Found(found) if found.is_empty() => {
+            "Nessun modello compatibile in questa cartella.".into()
+        }
+        ModelJobOutcome::Found(found) => {
+            let names: Vec<_> = found.iter().map(|p| variant_name(*p)).collect();
+            format!("Trovato: {}.", names.join(", "))
+        }
+        ModelJobOutcome::Cancelled => "Operazione sul modello annullata.".into(),
+        ModelJobOutcome::Failed(error) => error.as_ref().user_text(),
+    }
 }
 
 /// The log line of a job event.
@@ -82,6 +168,21 @@ mod tests {
             Some("Il checkpoint selezionato appartiene a un altro WAV.")
         );
         assert_eq!(rule_text(&AppError::busy("already transcribing")), None);
+    }
+
+    #[test]
+    fn sizes_read_in_megabytes_then_in_gigabytes_with_a_comma() {
+        assert_eq!(size_text(724_798_831), "725 MB");
+        assert_eq!(size_text(2_549_805_858), "2,5 GB");
+    }
+
+    #[test]
+    fn a_missing_model_names_its_variant() {
+        let error = AppError::from_rule(ModelError::Missing(ParakeetResolvedPrecision::Quality));
+        assert_eq!(
+            rule_text(&error).as_deref(),
+            Some("Il modello Qualità non è sul computer.")
+        );
     }
 
     #[test]

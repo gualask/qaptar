@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::thread::JoinHandle;
 
 use crate::shared::kernel::logging::LogEntry;
 
@@ -11,7 +10,6 @@ pub(super) struct TranscriptionJob {
     pub(super) id: u64,
     pub(super) stop: Arc<AtomicBool>,
     pub(super) stop_requested_by_user: Arc<AtomicBool>,
-    pub(super) joiner: Option<JoinHandle<()>>,
 }
 
 #[derive(Debug, Default)]

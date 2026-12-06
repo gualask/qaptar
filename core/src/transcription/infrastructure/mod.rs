@@ -1,5 +1,6 @@
 pub mod hardware_detect;
-pub mod hf_hub_model_resolver;
+pub mod hf_hub_model_store;
+pub mod model_files;
 pub mod ort;
 pub mod preferences;
 pub mod run_store;

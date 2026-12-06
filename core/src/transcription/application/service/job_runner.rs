@@ -2,16 +2,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::shared::kernel::diagnostic::debug_log;
 use crate::shared::kernel::error::{AppError, AppResult};
+use crate::transcription::application::DEBUG_LOG;
 use crate::transcription::application::ports::{
-    RunStorePort, TranscriptionEngineRequest, TranscriptionPorts,
+    TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
+    TranscriptionPorts,
 };
 use crate::transcription::application::types::{
-    OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionFinished,
+    OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionFinished,
     OnTranscriptionProgress, OnTranscriptionStarted, TranscriptionState,
 };
-use crate::transcription::domain::resolve_parakeet_choice;
 use crate::transcription::domain::{
     ChunkStatus, Transcript, TranscriptionOptions, TranscriptionOptionsPatch,
     TranscriptionRunChunking, TranscriptionRunState, TranscriptionRunWavRef,
@@ -19,6 +19,7 @@ use crate::transcription::domain::{
 use crate::transcription::domain::{RunError, TranscriptionEvent, final_text_if_complete};
 
 use super::TranscriptionService;
+use super::models::JobModel;
 
 const SAMPLE_RATE_HZ: u32 = 16_000;
 const DEFAULT_CHUNK_LEN_S: f32 = 30.0;
@@ -28,7 +29,7 @@ const TRANSCRIPTION_DEBUG_COMPONENT: &str = "transcription";
 pub(super) struct WorkerCallbacks {
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
-    pub on_model_download: Option<OnModelDownloadProgress>,
+    pub on_model_download: Option<OnModelProgress>,
     pub on_event: Option<OnTranscriptionEvent>,
     pub on_chunk: Option<OnTranscriptionChunk>,
 }
@@ -39,10 +40,16 @@ struct RunStartNewArgs<'a> {
     base_options: TranscriptionOptions,
     chunk_len_s: f32,
     overlap_s: f32,
-    callbacks: WorkerCallbacks,
-    ports: TranscriptionPorts,
+    env: WorkerEnv,
     stop: &'a Arc<AtomicBool>,
     stop_honored: &'a Arc<AtomicBool>,
+}
+
+/// What every kind of job works with.
+pub(super) struct WorkerEnv {
+    pub callbacks: WorkerCallbacks,
+    pub ports: TranscriptionPorts,
+    pub model: JobModel,
 }
 
 pub(super) enum RunWorkerMode {
@@ -81,7 +88,8 @@ struct ProcessPendingChunksArgs<'a> {
     resume_overrides: TranscriptionOptionsPatch,
     start_from_chunk: Option<u32>,
     ports: &'a TranscriptionPorts,
-    on_model_download: Option<&'a OnModelDownloadProgress>,
+    model: &'a JobModel,
+    on_model_download: Option<&'a OnModelProgress>,
     on_progress: Option<&'a OnTranscriptionProgress>,
     on_event: Option<&'a OnTranscriptionEvent>,
     on_chunk: Option<&'a OnTranscriptionChunk>,
@@ -102,13 +110,13 @@ impl WorkerCallbacks {
         } = self;
         Self {
             on_started: Some(Arc::new(move |wav_path: PathBuf| {
-                debug_log::start_session_for_wav(&wav_path);
+                DEBUG_LOG.start_session_for_wav(&wav_path);
                 if let Some(cb) = &on_started {
                     cb(wav_path);
                 }
             })),
             on_event: Some(Arc::new(move |event: TranscriptionEvent| {
-                debug_log::event(
+                DEBUG_LOG.event(
                     event.level().as_str(),
                     TRANSCRIPTION_DEBUG_COMPONENT,
                     event.to_string(),
@@ -127,12 +135,14 @@ impl WorkerCallbacks {
 
 pub(super) fn run_worker(
     mode: RunWorkerMode,
-    callbacks: WorkerCallbacks,
-    ports: TranscriptionPorts,
+    env: WorkerEnv,
     stop: &Arc<AtomicBool>,
     stop_honored: &Arc<AtomicBool>,
 ) -> AppResult<Transcript> {
-    let callbacks = callbacks.with_debug_log();
+    let env = WorkerEnv {
+        callbacks: env.callbacks.with_debug_log(),
+        ..env
+    };
     match mode {
         RunWorkerMode::StartNew {
             wav_path,
@@ -146,8 +156,7 @@ pub(super) fn run_worker(
             base_options,
             chunk_len_s,
             overlap_s,
-            callbacks,
-            ports,
+            env,
             stop,
             stop_honored,
         }),
@@ -159,8 +168,7 @@ pub(super) fn run_worker(
             run_state_path,
             overrides,
             start_from_chunk,
-            callbacks,
-            ports,
+            env,
             stop,
             stop_honored,
         ),
@@ -172,19 +180,11 @@ pub(super) fn run_worker(
             run_state_path,
             chunk_index,
             overrides,
-            callbacks,
-            ports,
+            env,
             stop,
             stop_honored,
         ),
     }
-}
-
-pub(super) fn wav_path_for_run_state(
-    run_store: &dyn RunStorePort,
-    run_state_path: &Path,
-) -> AppResult<String> {
-    Ok(run_store.load(run_state_path)?.wav.path)
 }
 
 pub(super) fn finalize_job(
@@ -196,19 +196,19 @@ pub(super) fn finalize_job(
     let cancelled = ctx.stop_requested_by_user.load(Ordering::Relaxed)
         && ctx.stop_honored.load(Ordering::Relaxed);
     match &result {
-        Ok(_) if cancelled => debug_log::end_session_for_wav(
+        Ok(_) if cancelled => DEBUG_LOG.end_session_for_wav(
             &ctx.wav_path,
             "info",
             "finished",
             &[("outcome", "cancelled")],
         ),
-        Ok(_) => debug_log::end_session_for_wav(
+        Ok(_) => DEBUG_LOG.end_session_for_wav(
             &ctx.wav_path,
             "info",
             "finished",
             &[("outcome", "completed")],
         ),
-        Err(error) => debug_log::end_session_for_wav(
+        Err(error) => DEBUG_LOG.end_session_for_wav(
             &ctx.wav_path,
             "error",
             "finished",
@@ -254,8 +254,11 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         base_options,
         chunk_len_s,
         overlap_s,
-        callbacks,
-        ports,
+        env: WorkerEnv {
+            callbacks,
+            ports,
+            model,
+        },
         stop,
         stop_honored,
     } = args;
@@ -333,6 +336,7 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         resume_overrides: TranscriptionOptionsPatch::default(),
         start_from_chunk: None,
         ports: &ports,
+        model: &model,
         on_model_download: callbacks.on_model_download.as_ref(),
         on_progress: callbacks.on_progress.as_ref(),
         on_event: callbacks.on_event.as_ref(),
@@ -383,11 +387,15 @@ fn run_resume(
     run_state_path: PathBuf,
     overrides: TranscriptionOptionsPatch,
     start_from_chunk: Option<u32>,
-    callbacks: WorkerCallbacks,
-    ports: TranscriptionPorts,
+    env: WorkerEnv,
     stop: &Arc<AtomicBool>,
     stop_honored: &Arc<AtomicBool>,
 ) -> AppResult<Transcript> {
+    let WorkerEnv {
+        callbacks,
+        ports,
+        model,
+    } = env;
     let mut run_state = ports.run_store.load(&run_state_path)?;
     let wav_path = PathBuf::from(&run_state.wav.path);
 
@@ -415,6 +423,7 @@ fn run_resume(
         resume_overrides: overrides,
         start_from_chunk,
         ports: &ports,
+        model: &model,
         on_model_download: callbacks.on_model_download.as_ref(),
         on_progress: callbacks.on_progress.as_ref(),
         on_event: callbacks.on_event.as_ref(),
@@ -428,11 +437,15 @@ fn run_redo_one(
     run_state_path: PathBuf,
     chunk_index: u32,
     overrides: TranscriptionOptionsPatch,
-    callbacks: WorkerCallbacks,
-    ports: TranscriptionPorts,
+    env: WorkerEnv,
     stop: &Arc<AtomicBool>,
     stop_honored: &Arc<AtomicBool>,
 ) -> AppResult<Transcript> {
+    let WorkerEnv {
+        callbacks,
+        ports,
+        model,
+    } = env;
     let mut run_state = ports.run_store.load(&run_state_path)?;
     let wav_path = PathBuf::from(&run_state.wav.path);
 
@@ -470,6 +483,7 @@ fn run_redo_one(
         resume_overrides: TranscriptionOptionsPatch::default(),
         start_from_chunk: Some(chunk_index),
         ports: &ports,
+        model: &model,
         on_model_download: callbacks.on_model_download.as_ref(),
         on_progress: callbacks.on_progress.as_ref(),
         on_event: callbacks.on_event.as_ref(),
@@ -493,26 +507,20 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
     )?;
     ensure_model_not_overridden(&base_options, &resume_options)?;
 
-    let parakeet_choice = resolve_parakeet_choice(
-        base_options.parakeet_tdt.encoder_backend,
-        base_options.parakeet_tdt.precision_override,
-        &args.ports.hardware.capabilities(),
-    );
-    let resolve_options = crate::transcription::application::ports::ResolveModelOptions {
-        parakeet_precision: Some(parakeet_choice.precision),
+    let should_cancel = || args.stop.load(Ordering::Relaxed);
+    let resolved_model = match args.model.library.resolve(
+        &base_options,
+        args.model.allow_download,
+        args.on_model_download,
+        &should_cancel,
+    ) {
+        Err(AppError::Cancelled { .. }) => {
+            // Stopped while downloading: the run stays as it was.
+            args.stop_honored.store(true, Ordering::Relaxed);
+            return merge_run_state_to_transcript(args.run_state);
+        }
+        resolved => resolved?,
     };
-    let resolved_model = args.ports.model_resolver.resolve_model(
-        &base_options.model,
-        resolve_options,
-        args.on_model_download.map(|cb| {
-            cb.as_ref()
-                as &(
-                     dyn Fn(crate::transcription::application::ports::ModelDownloadProgress)
-                         + Send
-                         + Sync
-                 )
-        }),
-    )?;
 
     if let Some(cb) = args.on_event {
         cb(TranscriptionEvent::ModelReady {
@@ -538,10 +546,10 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
             if chunk.status != ChunkStatus::Pending {
                 continue;
             }
-            if let Some(start) = args.start_from_chunk {
-                if chunk.index < start {
-                    continue;
-                }
+            if let Some(start) = args.start_from_chunk
+                && chunk.index < start
+            {
+                continue;
             }
             (
                 chunk.start_sample,
@@ -568,12 +576,15 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
         }
 
         let should_cancel = || args.stop.load(Ordering::Relaxed);
-        let resp = args.ports.engine.transcribe(TranscriptionEngineRequest {
-            audio_16khz_mono_f32: chunk_audio,
-            model: &resolved_model,
-            options: &effective_options,
-            should_cancel: Some(&should_cancel),
-        });
+        let resp = transcribe_chunk(
+            args.ports.engine.as_ref(),
+            TranscriptionEngineRequest {
+                audio_16khz_mono_f32: chunk_audio,
+                model: &resolved_model,
+                options: &effective_options,
+                should_cancel: Some(&should_cancel),
+            },
+        );
 
         let mut error_to_return: Option<AppError> = None;
         let mut error_for_chunk_event: Option<(u32, ChunkStatus, String)> = None;
@@ -677,7 +688,7 @@ fn emit_engine_warnings(
     for warning in warnings {
         if is_kv_cache_warning(warning) {
             if debug_enabled {
-                crate::shared::kernel::diagnostic::debug_log::event(
+                crate::transcription::application::DEBUG_LOG.event(
                     "warn",
                     TRANSCRIPTION_DEBUG_COMPONENT,
                     warning,
@@ -700,6 +711,33 @@ fn emit_engine_warnings(
 
 fn is_kv_cache_warning(message: &str) -> bool {
     message.contains("decoder_with_past") || message.contains("KV-cache")
+}
+
+/// Transcribes a chunk, keeping only what the run's filters let through:
+/// a chunk too quiet to hold speech never reaches the model, and a transcript
+/// of punctuation alone is dropped with its warnings.
+fn transcribe_chunk(
+    engine: &dyn TranscriptionEnginePort,
+    req: TranscriptionEngineRequest<'_>,
+) -> AppResult<TranscriptionEngineResponse> {
+    let options = req.options;
+    let audio = req.audio_16khz_mono_f32;
+    let empty = || TranscriptionEngineResponse {
+        transcript: Transcript {
+            text: String::new(),
+            segments: options.return_timestamps.then_some(Vec::new()),
+        },
+        warnings: Vec::new(),
+    };
+    if options.filters.skips(audio) {
+        return Ok(empty());
+    }
+    let resp = engine.transcribe(req)?;
+    let audio_s = audio.len() as f32 / SAMPLE_RATE_HZ as f32;
+    if options.filters.drops(&resp.transcript.text, audio_s) {
+        return Ok(empty());
+    }
+    Ok(resp)
 }
 
 fn ensure_model_not_overridden(
@@ -764,8 +802,97 @@ fn merge_run_state_to_transcript(state: &TranscriptionRunState) -> AppResult<Tra
 
 #[cfg(test)]
 mod tests {
-    use super::ensure_model_not_overridden;
-    use crate::transcription::domain::{ModelRef, TranscriptionOptions};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::{ensure_model_not_overridden, transcribe_chunk};
+    use crate::shared::kernel::error::AppResult;
+    use crate::transcription::application::ports::{
+        ResolvedModel, ResolvedParakeetTdtModel, TranscriptionEnginePort,
+        TranscriptionEngineRequest, TranscriptionEngineResponse,
+    };
+    use crate::transcription::domain::{ModelRef, Transcript, TranscriptionOptions};
+
+    /// An engine that answers every chunk with the same text and a warning.
+    struct Answer {
+        text: &'static str,
+        calls: AtomicUsize,
+    }
+
+    impl TranscriptionEnginePort for Answer {
+        fn transcribe(
+            &self,
+            _req: TranscriptionEngineRequest<'_>,
+        ) -> AppResult<TranscriptionEngineResponse> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            Ok(TranscriptionEngineResponse {
+                transcript: Transcript {
+                    text: self.text.into(),
+                    segments: None,
+                },
+                warnings: vec!["suspicious".into()],
+            })
+        }
+    }
+
+    fn run_chunk(
+        text: &'static str,
+        options: &TranscriptionOptions,
+        audio: &[f32],
+    ) -> (String, usize, usize) {
+        let engine = Answer {
+            text,
+            calls: AtomicUsize::new(0),
+        };
+        let model = ResolvedModel::ParakeetTdt(ResolvedParakeetTdtModel {
+            repo_id: String::new(),
+            revision: String::new(),
+            encoder_model_path: "encoder".into(),
+            decoder_joint_model_path: "decoder".into(),
+            vocab_txt_path: "vocab".into(),
+        });
+        let resp = transcribe_chunk(
+            &engine,
+            TranscriptionEngineRequest {
+                audio_16khz_mono_f32: audio,
+                model: &model,
+                options,
+                should_cancel: None,
+            },
+        )
+        .unwrap();
+        (
+            resp.transcript.text,
+            resp.warnings.len(),
+            engine.calls.load(Ordering::Relaxed),
+        )
+    }
+
+    #[test]
+    fn a_quiet_chunk_never_reaches_the_model() {
+        let mut options = opts("repo", None);
+        options.filters.skip_low_level.enabled = true;
+
+        assert_eq!(
+            run_chunk("Sì.", &options, &[0.0; 16_000]),
+            (String::new(), 0, 0)
+        );
+        assert_eq!(
+            run_chunk("Sì.", &options, &[0.5; 16_000]),
+            ("Sì.".into(), 1, 1)
+        );
+    }
+
+    #[test]
+    fn a_punctuation_only_transcript_is_dropped_with_its_warnings() {
+        let options = opts("repo", None);
+        let long = [0.5; 3 * 16_000];
+
+        assert_eq!(run_chunk(" . ", &options, &long), (String::new(), 0, 1));
+        assert_eq!(
+            run_chunk(" . ", &options, &long[..16_000]),
+            (" . ".into(), 1, 1)
+        );
+    }
 
     fn opts(repo_id: &str, revision: Option<&str>) -> TranscriptionOptions {
         TranscriptionOptions {
@@ -777,6 +904,7 @@ mod tests {
             return_timestamps: false,
             max_new_tokens: 256,
             cpu_threads: 0,
+            filters: Default::default(),
             parakeet_tdt: Default::default(),
         }
     }

@@ -1,75 +1,189 @@
-use qaptar_core::transcription::domain::{ParakeetEncoderBackend, ParakeetPrecisionOverride};
-use rune::{El, TextEdit, TextStyle, col, oklch, row, text_input};
+use qaptar_core::transcription::{
+    application::preferences::{
+        CHUNK_LEN_RANGE_S, MAX_CPU_THREADS, OVERLAP_RANGE_S, PEAK_THRESHOLD_RANGE,
+        RMS_THRESHOLD_RANGE,
+    },
+    domain::ParakeetEncoderBackend,
+};
+use rune::{El, ScrollSpec, TextEdit, TextStyle, col, row, text_input};
 
 use super::{
-    TranscriptionHost,
+    TranscriptionHost, TranscriptionScreen, models_view,
     settings::{self, Draft},
 };
-use crate::ui::{button, label, panel};
+use crate::ui::{
+    theme::{ink, kit},
+    widgets::{
+        button, choice, field, page, page_header, primary_button, quiet_button, section,
+        stacked_field, switch,
+    },
+};
 
-pub fn render<S: TranscriptionHost>(draft: &Draft) -> El {
+const ENCODERS: [ParakeetEncoderBackend; 2] = [
+    ParakeetEncoderBackend::Auto,
+    ParakeetEncoderBackend::CpuOnly,
+];
+pub fn render<S: TranscriptionHost>(screen: &TranscriptionScreen, draft: &Draft) -> El {
     let defaults = &draft.transcription;
     let tuning = &defaults.parakeet_tdt;
-    let fields = panel("Trascrizione")
-        .child(label(format!("Modello · {}", defaults.model_repo_id)).wrap())
-        .child(
-            row()
-                .gap(10.)
-                .flex_wrap()
-                .child(input::<S>(
-                    "Thread CPU (0 = automatico)",
-                    &draft.threads,
-                    |d| &mut d.threads,
-                ))
-                .child(input::<S>("Durata blocco (s)", &draft.chunk, |d| {
-                    &mut d.chunk
-                }))
-                .child(input::<S>("Sovrapposizione (s)", &draft.overlap, |d| {
-                    &mut d.overlap
-                })),
-        )
-        .child(
-            row()
-                .gap(10.)
-                .flex_wrap()
-                .child(input::<S>("Soglia RMS", &draft.rms, |d| &mut d.rms))
-                .child(input::<S>("Soglia di picco", &draft.peak, |d| &mut d.peak)),
-        )
-        .child(
-            row()
-                .gap(8.)
-                .flex_wrap()
-                .child(toggle::<S>("Timestamp", defaults.return_timestamps, |d| {
-                    &mut d.transcription.return_timestamps
-                }))
-                .child(toggle::<S>(
+    let filters = &defaults.filters;
+    let encoder = ENCODERS
+        .iter()
+        .position(|mode| *mode == tuning.encoder_backend)
+        .unwrap_or(0);
+    let range =
+        |range: std::ops::RangeInclusive<f32>| format!("da {} a {}", range.start(), range.end());
+    let header = page_header(
+        "Impostazioni di trascrizione",
+        None,
+        row()
+            .gap(6.)
+            .child(quiet_button("Indietro", true, settings::close::<S>))
+            .child(button(
+                "Usa in questa sessione",
+                true,
+                |state: &mut S, _| settings::apply(state, false),
+            ))
+            .child(primary_button("Salva", true, |state: &mut S, _| {
+                settings::apply(state, true)
+            })),
+    );
+    let mut model = vec![field("Parakeet TDT", Some(&defaults.model_repo_id), col())];
+    model.extend(models_view::rows::<S>(screen, tuning.precision_override));
+    let left = col()
+        .gap(16.)
+        .child(section("Modello", model))
+        .child(section(
+            "Esecuzione",
+            [
+                stacked_field(
+                    "Encoder",
+                    Some("Automatico usa la GPU quando è disponibile."),
+                    choice(
+                        "Encoder",
+                        &["Automatico", "Solo CPU"],
+                        encoder,
+                        true,
+                        |state: &mut S, index| {
+                            edit(state, |draft| {
+                                draft.transcription.parakeet_tdt.encoder_backend = ENCODERS[index]
+                            })
+                        },
+                    ),
+                ),
+                field(
+                    "Thread CPU",
+                    Some(&format!("0 sceglie da solo; al massimo {MAX_CPU_THREADS}.")),
+                    input::<S>("Thread CPU", &draft.threads, |d| &mut d.threads),
+                ),
+            ],
+        ))
+        .child(section(
+            "Blocchi",
+            [
+                field(
+                    "Durata del blocco",
+                    Some(&format!("Secondi, {}.", range(CHUNK_LEN_RANGE_S))),
+                    input::<S>("Durata del blocco", &draft.chunk, |d| &mut d.chunk),
+                ),
+                field(
+                    "Sovrapposizione",
+                    Some(&format!(
+                        "Secondi, {}; minore della durata del blocco.",
+                        range(OVERLAP_RANGE_S)
+                    )),
+                    input::<S>("Sovrapposizione", &draft.overlap, |d| &mut d.overlap),
+                ),
+            ],
+        ));
+    let right = col()
+        .gap(16.)
+        .child(section(
+            "Filtri",
+            [
+                field(
                     "Salta audio debole",
-                    tuning.skip_low_level_enabled,
-                    |d| &mut d.transcription.parakeet_tdt.skip_low_level_enabled,
-                ))
-                .child(toggle::<S>(
+                    Some("Non trascrive i blocchi sotto le soglie: silenzio o rumore di fondo."),
+                    switch(
+                        "Salta audio debole",
+                        filters.skip_low_level.enabled,
+                        true,
+                        |state: &mut S| {
+                            edit(state, |draft| {
+                                let skip = &mut draft.transcription.filters.skip_low_level;
+                                skip.enabled = !skip.enabled
+                            })
+                        },
+                    ),
+                ),
+                field(
+                    "Soglia RMS",
+                    Some(&format!("Livello medio, {}.", range(RMS_THRESHOLD_RANGE))),
+                    input::<S>("Soglia RMS", &draft.rms, |d| &mut d.rms),
+                ),
+                field(
+                    "Soglia di picco",
+                    Some(&format!(
+                        "Livello massimo, {}.",
+                        range(PEAK_THRESHOLD_RANGE)
+                    )),
+                    input::<S>("Soglia di picco", &draft.peak, |d| &mut d.peak),
+                ),
+                field(
                     "Scarta sola punteggiatura",
-                    tuning.drop_punct_only,
-                    |d| &mut d.transcription.parakeet_tdt.drop_punct_only,
-                )),
-        )
-        .child(encoder::<S>(draft))
-        .child(precision::<S>(draft))
-        .child(
-            row()
-                .gap(8.)
-                .flex_wrap()
-                .child(button(
-                    "Usa in questa sessione",
+                    Some("Ignora i blocchi il cui testo è solo punteggiatura."),
+                    switch(
+                        "Scarta sola punteggiatura",
+                        filters.drop_punct_only,
+                        true,
+                        |state: &mut S| {
+                            edit(state, |draft| {
+                                let filters = &mut draft.transcription.filters;
+                                filters.drop_punct_only = !filters.drop_punct_only
+                            })
+                        },
+                    ),
+                ),
+            ],
+        ))
+        .child(section(
+            "Risultato",
+            [field(
+                "Timestamp",
+                Some("Unisce i blocchi con i tempi delle parole invece che confrontando il testo."),
+                switch(
+                    "Timestamp",
+                    defaults.return_timestamps,
                     true,
-                    |state: &mut S, _| settings::apply(state, false),
-                ))
-                .child(button("Salva preferenze", true, |state: &mut S, _| {
-                    settings::apply(state, true)
-                })),
-        );
+                    |state: &mut S| {
+                        edit(state, |draft| {
+                            draft.transcription.return_timestamps =
+                                !draft.transcription.return_timestamps
+                        })
+                    },
+                ),
+            )],
+        ));
+    page(
+        header,
+        col()
+            .key("transcription-settings")
+            .w_full()
+            .scroll(ScrollSpec::default())
+            .child(
+                row()
+                    .w_full()
+                    .gap(16.)
+                    .child(left.w(0.).grow(1.).min_w(0.))
+                    .child(right.w(0.).grow(1.).min_w(0.)),
+            ),
+    )
+}
 
-    fields
+fn edit<S: TranscriptionHost>(state: &mut S, change: impl FnOnce(&mut Draft)) {
+    if let Some(draft) = &mut state.transcription_mut().draft {
+        change(draft);
+    }
 }
 
 fn input<S: TranscriptionHost>(
@@ -77,80 +191,25 @@ fn input<S: TranscriptionHost>(
     current: &TextEdit,
     field: fn(&mut Draft) -> &mut TextEdit,
 ) -> El {
-    col().gap(5.).child(label(title)).child(
-        text_input(current, TextStyle::new(14., 450.))
-            .key(title)
-            .label(title)
-            .single_line()
-            .w(145.)
-            .padding(8.)
-            .radius(6.)
-            .fill(oklch(0.33, 0.02, 255.))
-            .color(oklch(0.96, 0.01, 255.))
-            .on_edit(move |state: &mut S| {
-                field(
-                    state
-                        .transcription_mut()
-                        .draft
-                        .as_mut()
-                        .expect("settings editor must be open"),
-                )
-            }),
-    )
-}
-
-fn toggle<S: TranscriptionHost>(
-    title: &'static str,
-    enabled: bool,
-    field: fn(&mut Draft) -> &mut bool,
-) -> El {
-    button(
-        format!("{title} · {}", if enabled { "sì" } else { "no" }),
-        true,
-        move |state: &mut S, _| {
-            if let Some(draft) = &mut state.transcription_mut().draft {
-                let value = field(draft);
-                *value = !*value;
-            }
-        },
-    )
-    .key(title)
-}
-
-fn encoder<S: TranscriptionHost>(draft: &Draft) -> El {
-    use ParakeetEncoderBackend::{Auto, CpuOnly};
-    let mut choices = row().gap(8.).center_y().child(label("Encoder Parakeet"));
-    for (mode, title) in [(Auto, "Encoder automatico"), (CpuOnly, "Solo CPU")] {
-        choices = choices.child(button(
-            title,
-            draft.transcription.parakeet_tdt.encoder_backend != mode,
-            move |state: &mut S, _| {
-                if let Some(draft) = &mut state.transcription_mut().draft {
-                    draft.transcription.parakeet_tdt.encoder_backend = mode;
-                }
-            },
-        ));
-    }
-    choices
-}
-
-fn precision<S: TranscriptionHost>(draft: &Draft) -> El {
-    use ParakeetPrecisionOverride::{Auto, Balanced, Quality};
-    let mut choices = row().gap(8.).center_y().child(label("Precisione Parakeet"));
-    for (mode, title) in [
-        (Auto, "Precisione automatica"),
-        (Quality, "Qualità FP32"),
-        (Balanced, "Bilanciata INT8"),
-    ] {
-        choices = choices.child(button(
-            title,
-            draft.transcription.parakeet_tdt.precision_override != mode,
-            move |state: &mut S, _| {
-                if let Some(draft) = &mut state.transcription_mut().draft {
-                    draft.transcription.parakeet_tdt.precision_override = mode;
-                }
-            },
-        ));
-    }
-    choices
+    let k = kit();
+    text_input(current, TextStyle::new(13., 450.))
+        .key(title)
+        .label(title)
+        .single_line()
+        .w(96.)
+        .px(10.)
+        .py(6.)
+        .radius(k.radius.md)
+        .fill(k.c.layer_02)
+        .border(1., k.c.border_base)
+        .color(ink())
+        .on_edit(move |state: &mut S| {
+            field(
+                state
+                    .transcription_mut()
+                    .draft
+                    .as_mut()
+                    .expect("settings editor must be open"),
+            )
+        })
 }

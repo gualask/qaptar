@@ -1,9 +1,9 @@
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::{
-    ModelDownloadProgress, ModelResolverPort, ResolveModelOptions, ResolvedModel,
-    TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
+    ModelStorePort, TranscriptionEnginePort, TranscriptionEngineRequest,
+    TranscriptionEngineResponse,
 };
-use crate::transcription::domain::ModelRef;
+use crate::transcription::domain::{ModelError, ModelVariant, ParakeetModelFiles};
 
 pub struct UnsupportedTranscriptionEngine;
 
@@ -18,28 +18,22 @@ impl TranscriptionEnginePort for UnsupportedTranscriptionEngine {
     }
 }
 
-pub struct UnsupportedModelResolver {
-    message: String,
-}
+/// Stands in for the store when there is no home folder for its cache.
+pub struct UnsupportedModelStore;
 
-impl UnsupportedModelResolver {
-    pub fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-        }
+impl ModelStorePort for UnsupportedModelStore {
+    fn find(&self, _variant: &ModelVariant) -> Option<ParakeetModelFiles> {
+        None
     }
-}
 
-impl ModelResolverPort for UnsupportedModelResolver {
-    fn resolve_model(
+    fn download(
         &self,
-        _model: &ModelRef,
-        _options: ResolveModelOptions,
-        _on_progress: Option<&(dyn Fn(ModelDownloadProgress) + Send + Sync)>,
-    ) -> AppResult<ResolvedModel> {
-        Err(AppError::infrastructure(
-            "transcription model resolver",
-            self.message.clone(),
-        ))
+        _variant: &ModelVariant,
+        _on_bytes: &mut dyn FnMut(u64),
+        _should_cancel: &dyn Fn() -> bool,
+    ) -> AppResult<ParakeetModelFiles> {
+        Err(AppError::from_rule(ModelError::Download(
+            "no home folder for the Hugging Face cache".into(),
+        )))
     }
 }

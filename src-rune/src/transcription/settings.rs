@@ -27,8 +27,8 @@ impl Draft {
             threads: field(transcription.cpu_threads),
             chunk: field(transcription.chunk_len_s),
             overlap: field(transcription.overlap_s),
-            rms: field(transcription.parakeet_tdt.skip_low_level_rms_threshold),
-            peak: field(transcription.parakeet_tdt.skip_low_level_peak_abs_threshold),
+            rms: field(transcription.filters.skip_low_level.rms_threshold),
+            peak: field(transcription.filters.skip_low_level.peak_abs_threshold),
             transcription,
         }
     }
@@ -43,9 +43,9 @@ impl Draft {
             .map_err(|_| invalid_message(InvalidDefaults::CpuThreads))?;
         defaults.chunk_len_s = number(&self.chunk, InvalidDefaults::ChunkLen)?;
         defaults.overlap_s = number(&self.overlap, InvalidDefaults::Overlap)?;
-        defaults.parakeet_tdt.skip_low_level_rms_threshold =
+        defaults.filters.skip_low_level.rms_threshold =
             number(&self.rms, InvalidDefaults::RmsThreshold)?;
-        defaults.parakeet_tdt.skip_low_level_peak_abs_threshold =
+        defaults.filters.skip_low_level.peak_abs_threshold =
             number(&self.peak, InvalidDefaults::PeakThreshold)?;
         defaults.validate().map_err(invalid_message)?;
         Ok(defaults)
@@ -59,8 +59,15 @@ pub fn open<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
     }
     if let Some(defaults) = screen.defaults() {
         screen.draft = Some(Draft::new(defaults));
-        state.show_settings();
+        screen.refresh_models();
+        *state.confirmation_mut() = None;
+        *state.message_mut() = None;
     }
+}
+
+/// Leaves the settings without applying the draft.
+pub fn close<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
+    state.transcription_mut().draft = None;
 }
 
 /// Applies the draft to this session's new runs, or saves it.

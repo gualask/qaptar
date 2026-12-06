@@ -3,9 +3,8 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use qaptar_core::{
     shared::kernel::error::AppResult,
     transcription::{
-        TranscriptionDefaults, TranscriptionPreferences, TranscriptionProgress,
-        TranscriptionService,
-        application::ports::ModelDownloadProgress,
+        ModelJob, ModelProgress, ModelStatus, TranscriptionDefaults, TranscriptionPreferences,
+        TranscriptionProgress, TranscriptionService,
         domain::{ChunkStatus, TranscriptionRunListItem, checkpoint_is_recoverable},
     },
 };
@@ -20,7 +19,9 @@ pub struct ChunkPreview {
 
 pub enum Progress {
     Preparing,
-    Download(ModelDownloadProgress),
+    Download(ModelProgress),
+    /// A folder being checked for the model's files.
+    Scan(ModelProgress),
     Chunks(TranscriptionProgress),
 }
 
@@ -44,6 +45,10 @@ pub struct TranscriptionScreen {
     pub chunks: BTreeMap<u32, ChunkPreview>,
     pub show_chunks: bool,
     pub progress: Option<Progress>,
+    /// The model's variants and whether each is on the computer.
+    pub models: Vec<ModelStatus>,
+    /// The download or folder search running instead of a transcription.
+    pub model_job: Option<ModelJob>,
 }
 
 impl TranscriptionScreen {
@@ -66,11 +71,23 @@ impl TranscriptionScreen {
             chunks: BTreeMap::new(),
             show_chunks: false,
             progress: None,
+            models: Vec::new(),
+            model_job: None,
         }
+    }
+
+    /// Checks again which variants are on the computer.
+    pub fn refresh_models(&mut self) {
+        self.models = self.asr.model_status();
     }
 
     /// A transcription job is running or finishing.
     pub fn transcribing(&self) -> bool {
+        self.asr.is_busy() && self.model_job.is_none()
+    }
+
+    /// A transcription, a model download or a folder search is running.
+    pub fn busy(&self) -> bool {
         self.asr.is_busy()
     }
 

@@ -3,18 +3,22 @@ use std::{
     sync::Arc,
 };
 
-use qaptar_core::shared::kernel::{error::AppResult, logging::AppLogStore};
+use qaptar_core::shared::kernel::{
+    error::{AppError, AppResult},
+    logging::AppLogStore,
+};
 use qaptar_core::transcription::{
-    OnModelDownloadProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionFinished,
-    OnTranscriptionProgress, RedoChunkTranscriptionRequest, RestartOutcome,
-    ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest, TranscriptionProgress,
-    TranscriptionState,
-    application::ports::ModelDownloadProgress,
+    ModelProgress, OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent,
+    OnTranscriptionFinished, OnTranscriptionProgress, RedoChunkTranscriptionRequest,
+    RestartOutcome, ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest,
+    TranscriptionProgress, TranscriptionState,
     domain::{KEEP_RECENT_RUNS, final_text_path},
 };
 use rune::{AppHandle, FileDialogOptions, Tx};
 
-use super::{ChunkPreview, Progress, TranscriptionHost, TranscriptionScreen, messages};
+use super::{
+    ChunkPreview, Progress, TranscriptionHost, TranscriptionScreen, messages, model_handlers,
+};
 use crate::ui::{Confirmation, errors::UserText};
 
 pub fn choose_wav<S: TranscriptionHost>(_: &mut S, tx: &mut Tx) {
@@ -25,7 +29,7 @@ pub fn choose_wav<S: TranscriptionHost>(_: &mut S, tx: &mut Tx) {
         }
         .filter("Audio WAV", &["wav"]),
         |state: &mut S, answer, _| {
-            if state.transcription().transcribing() {
+            if state.transcription().busy() {
                 return;
             }
             match answer {
@@ -53,13 +57,17 @@ pub fn use_last_recording<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
     }
 }
 
-pub fn toggle_chunks<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
-    let screen = state.transcription_mut();
-    screen.show_chunks = !screen.show_chunks;
+/// Shows the job's chunks instead of its text, or its text again.
+pub fn show_chunks<S: TranscriptionHost>(state: &mut S, chunks: bool) {
+    state.transcription_mut().show_chunks = chunks;
 }
 
 pub fn start<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
-    let Some(request) = start_request(state) else {
+    start_with(state, false);
+}
+
+fn start_with<S: TranscriptionHost>(state: &mut S, allow_model_download: bool) {
+    let Some(request) = start_request(state, allow_model_download) else {
         return;
     };
     let screen = state.transcription_mut();
@@ -70,14 +78,29 @@ pub fn start<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
             let selected = screen.select_run(run_state_path);
             state.report(selected.and(refreshed));
         }
-        Err(error) => state.fail(error),
+        Err(error) => refused(state, error, |state, _| start_with(state, true)),
+    }
+}
+
+/// Reports why a job did not start. A missing model asks first whether to
+/// download it: then `retry` starts the job again, allowed to.
+fn refused<S: TranscriptionHost>(
+    state: &mut S,
+    error: AppError,
+    retry: impl FnOnce(&mut S, &mut Tx) + 'static,
+) {
+    if !model_handlers::ask_for_missing(state, &error, retry) {
+        state.fail(error);
     }
 }
 
 /// A new run for the selected WAV, with the session's options or the saved ones.
-fn start_request<S: TranscriptionHost>(state: &S) -> Option<StartTranscriptionRequest> {
+fn start_request<S: TranscriptionHost>(
+    state: &S,
+    allow_model_download: bool,
+) -> Option<StartTranscriptionRequest> {
     let screen = state.transcription();
-    if screen.transcribing() {
+    if screen.busy() {
         return None;
     }
     let (Some(wav), Some(defaults), Some(window)) =
@@ -89,6 +112,7 @@ fn start_request<S: TranscriptionHost>(state: &S) -> Option<StartTranscriptionRe
     Some(StartTranscriptionRequest {
         wav_path: wav,
         defaults,
+        allow_model_download,
         on_started: None,
         on_progress: Some(progress),
         on_model_download: Some(download),
@@ -107,17 +131,20 @@ pub fn request_restart<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
             "Il checkpoint e gli eventuali risultati verranno conservati nella cartella \
              recovery. Qaptar avvierà una nuova trascrizione dallo stesso WAV.",
             "Archivia e trascrivi",
-            move |state: &mut S, tx| restart(state, tx, path),
+            move |state: &mut S, _| restart(state, path, false),
         ));
     }
 }
 
-fn restart<S: TranscriptionHost>(state: &mut S, _: &mut Tx, path: PathBuf) {
+fn restart<S: TranscriptionHost>(state: &mut S, path: PathBuf, allow_model_download: bool) {
     let screen = state.transcription();
     if !screen.run_needs_recovery || screen.run.as_ref() != Some(&path) {
         return;
     }
-    let (Some(wav), Some(request)) = (screen.wav.clone(), start_request(state)) else {
+    let (Some(wav), Some(request)) = (
+        screen.wav.clone(),
+        start_request(state, allow_model_download),
+    ) else {
         return;
     };
     let screen = state.transcription_mut();
@@ -132,13 +159,17 @@ fn restart<S: TranscriptionHost>(state: &mut S, _: &mut Tx, path: PathBuf) {
                 Err(error) => state.fail(error),
             }
         }
-        Err(error) => state.fail(error),
+        Err(error) => refused(state, error, move |state, _| restart(state, path, true)),
     }
 }
 
 pub fn resume<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
+    resume_with(state, false);
+}
+
+fn resume_with<S: TranscriptionHost>(state: &mut S, allow_model_download: bool) {
     let screen = state.transcription();
-    if screen.transcribing() {
+    if screen.busy() {
         return;
     }
     let (Some(path), Some(window)) = (screen.run.clone(), state.handle()) else {
@@ -152,6 +183,7 @@ pub fn resume<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
             run_state_path: path.clone(),
             overrides: Default::default(),
             start_from_chunk: None,
+            allow_model_download,
             on_started: None,
             on_progress: Some(progress),
             on_model_download: Some(download),
@@ -159,12 +191,16 @@ pub fn resume<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
             on_chunk: Some(chunk),
             on_finished: Some(finished),
         });
-    job_requested(state, result, path);
+    job_requested(state, result, path, |state, _| resume_with(state, true));
 }
 
 pub fn redo<S: TranscriptionHost>(state: &mut S, index: u32) {
+    redo_with(state, index, false);
+}
+
+fn redo_with<S: TranscriptionHost>(state: &mut S, index: u32, allow_model_download: bool) {
     let screen = state.transcription();
-    if screen.transcribing() {
+    if screen.busy() {
         return;
     }
     let (Some(path), Some(window)) = (screen.run.clone(), state.handle()) else {
@@ -178,6 +214,7 @@ pub fn redo<S: TranscriptionHost>(state: &mut S, index: u32) {
             run_state_path: path.clone(),
             chunk_index: index,
             overrides: Default::default(),
+            allow_model_download,
             on_started: None,
             on_progress: Some(progress),
             on_model_download: Some(download),
@@ -185,7 +222,9 @@ pub fn redo<S: TranscriptionHost>(state: &mut S, index: u32) {
             on_chunk: Some(chunk),
             on_finished: Some(finished),
         });
-    job_requested(state, result, path);
+    job_requested(state, result, path, move |state, _| {
+        redo_with(state, index, true)
+    });
 }
 
 pub fn export_txt<S: TranscriptionHost>(state: &mut S, tx: &mut Tx) {
@@ -246,7 +285,7 @@ pub fn open_runs<S: TranscriptionHost>(state: &mut S, tx: &mut Tx) {
 }
 
 pub fn release_model<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
-    if state.transcription().transcribing() {
+    if state.transcription().busy() {
         return;
     }
     match state.transcription().asr.release_resources() {
@@ -259,7 +298,7 @@ pub fn request_delete_run<S: TranscriptionHost>(state: &mut S, path: PathBuf) {
     state.ask(Confirmation::new(
         "Eliminare il checkpoint e il TXT di questo lavoro? Il WAV resta nella cartella di \
          registrazione.",
-        "Conferma operazione",
+        "Elimina lavoro",
         move |state: &mut S, _| {
             let result = state.transcription().asr.delete_run(&path);
             removed(state, result.map(|()| "Lavoro eliminato.".into()));
@@ -273,7 +312,7 @@ pub fn request_clean_runs<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
             "Eliminare checkpoint e TXT dei lavori più vecchi e conservare gli ultimi \
              {KEEP_RECENT_RUNS}? I WAV restano nelle cartelle di registrazione."
         ),
-        "Conferma operazione",
+        "Pulisci lavori",
         |state: &mut S, _| {
             let result = state.transcription().asr.clean_runs();
             removed(
@@ -293,11 +332,19 @@ fn removed<S: TranscriptionHost>(state: &mut S, outcome: AppResult<String>) {
     }
 }
 
-fn job_requested<S: TranscriptionHost>(state: &mut S, result: AppResult<()>, path: PathBuf) {
-    if result.is_ok() {
-        job_started(state.transcription_mut(), path);
+fn job_requested<S: TranscriptionHost>(
+    state: &mut S,
+    result: AppResult<()>,
+    path: PathBuf,
+    retry: impl FnOnce(&mut S, &mut Tx) + 'static,
+) {
+    match result {
+        Ok(()) => {
+            job_started(state.transcription_mut(), path);
+            *state.message_mut() = None;
+        }
+        Err(error) => refused(state, error, retry),
     }
-    state.report(result);
 }
 
 fn job_started(screen: &mut TranscriptionScreen, run_state_path: PathBuf) {
@@ -339,7 +386,7 @@ fn callbacks<S: TranscriptionHost>(
     window: &AppHandle<S>,
 ) -> (
     OnTranscriptionProgress,
-    OnModelDownloadProgress,
+    OnModelProgress,
     OnTranscriptionChunk,
     OnTranscriptionFinished,
 ) {
@@ -353,7 +400,7 @@ fn callbacks<S: TranscriptionHost>(
         });
     });
     let handle = window.clone();
-    let download = Arc::new(move |progress: ModelDownloadProgress| {
+    let download = Arc::new(move |progress: ModelProgress| {
         handle.update(move |state: &mut S, _| {
             let screen = state.transcription_mut();
             if screen.transcribing() {

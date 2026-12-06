@@ -69,9 +69,9 @@ mod tests {
 
     use crate::shared::kernel::error::{AppError, AppResult};
     use crate::transcription::application::ports::{
-        DecodedWav, HardwareProbePort, ModelDownloadProgressFn, ModelResolverPort,
-        ResolveModelOptions, ResolvedModel, RunStorePort, TranscriptionEnginePort,
-        TranscriptionEngineRequest, TranscriptionEngineResponse, TranscriptionPorts, WavSourcePort,
+        DecodedWav, HardwareProbePort, ModelFilesPort, ModelStorePort, RunStorePort,
+        TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
+        TranscriptionPorts, WavSourcePort,
     };
     use crate::transcription::application::preferences::TranscriptionDefaults;
     use crate::transcription::application::service::TranscriptionService;
@@ -79,8 +79,9 @@ mod tests {
         RestartOutcome, StartOutcome, StartTranscriptionRequest,
     };
     use crate::transcription::domain::{
-        HardwareCapabilities, ModelRef, RunError, TranscriptionRunListItem, TranscriptionRunState,
-        TranscriptionRunWavRef,
+        ArchKind, HardwareCapabilities, HashedFile, ModelError, ModelVariant, OsKind,
+        ParakeetModelFiles, ParakeetResolvedPrecision, RunError, TranscriptionRunListItem,
+        TranscriptionRunState, TranscriptionRunWavRef,
     };
 
     struct NoEngine;
@@ -94,20 +95,56 @@ mod tests {
         }
     }
 
-    impl ModelResolverPort for NoEngine {
-        fn resolve_model(
+    /// A store that holds the model, or not.
+    struct Store {
+        has_model: bool,
+    }
+
+    impl ModelStorePort for Store {
+        fn find(&self, _variant: &ModelVariant) -> Option<ParakeetModelFiles> {
+            self.has_model.then(|| ParakeetModelFiles {
+                encoder: "store/encoder".into(),
+                decoder: "store/decoder".into(),
+                vocab: "store/vocab".into(),
+            })
+        }
+
+        fn download(
             &self,
-            _model: &ModelRef,
-            _options: ResolveModelOptions,
-            _on_progress: Option<&ModelDownloadProgressFn>,
-        ) -> AppResult<ResolvedModel> {
-            unreachable!("these tests never transcribe")
+            _variant: &ModelVariant,
+            _on_bytes: &mut dyn FnMut(u64),
+            _should_cancel: &dyn Fn() -> bool,
+        ) -> AppResult<ParakeetModelFiles> {
+            unreachable!("these tests never download")
+        }
+    }
+
+    impl ModelFilesPort for NoEngine {
+        fn has_file(&self, _path: &Path, _size: u64) -> bool {
+            false
+        }
+
+        fn hash_files(
+            &self,
+            _dir: &Path,
+            _sizes: &[u64],
+            _on_bytes: &mut dyn FnMut(u64, u64),
+            _should_cancel: &dyn Fn() -> bool,
+        ) -> AppResult<Vec<HashedFile>> {
+            unreachable!("these tests never search")
         }
     }
 
     impl HardwareProbePort for NoEngine {
         fn capabilities(&self) -> HardwareCapabilities {
-            unreachable!("these tests never transcribe")
+            HardwareCapabilities {
+                os: OsKind::Windows,
+                arch: ArchKind::X86_64,
+                has_avx2: false,
+                has_avx_vnni: false,
+                has_avx512_vnni: false,
+                apple_silicon: false,
+            }
         }
     }
 
@@ -193,19 +230,35 @@ mod tests {
     }
 
     fn service(runs: &Arc<MemoryRuns>) -> TranscriptionService {
-        TranscriptionService::new(TranscriptionPorts {
-            engine: Arc::new(NoEngine),
-            model_resolver: Arc::new(NoEngine),
-            hardware: Arc::new(NoEngine),
-            wav_source: Arc::new(NoEngine),
-            run_store: Arc::clone(runs) as Arc<dyn RunStorePort>,
-        })
+        service_with(runs, true)
+    }
+
+    fn service_with(runs: &Arc<MemoryRuns>, has_model: bool) -> TranscriptionService {
+        TranscriptionService::new(
+            TranscriptionPorts {
+                engine: Arc::new(NoEngine),
+                model_store: Arc::new(Store { has_model }),
+                model_files: Arc::new(NoEngine),
+                hardware: Arc::new(NoEngine),
+                wav_source: Arc::new(NoEngine),
+                run_store: Arc::clone(runs) as Arc<dyn RunStorePort>,
+            },
+            None,
+        )
+    }
+
+    fn missing_model(error: &AppError) -> Option<ParakeetResolvedPrecision> {
+        match error.rule::<ModelError>()? {
+            ModelError::Missing(precision) => Some(*precision),
+            ModelError::Download(_) => None,
+        }
     }
 
     fn request(wav: &str) -> StartTranscriptionRequest {
         StartTranscriptionRequest {
             wav_path: PathBuf::from(wav),
             defaults: TranscriptionDefaults::default(),
+            allow_model_download: false,
             on_started: None,
             on_progress: None,
             on_model_download: None,
@@ -291,6 +344,44 @@ mod tests {
         assert!(matches!(outcome, RestartOutcome::Restarted { .. }));
         assert_eq!(*runs.archived.lock().unwrap(), vec![run]);
         assert!(service.is_busy());
+    }
+
+    #[test]
+    fn without_the_model_nothing_starts_until_the_download_is_allowed() {
+        let runs = Arc::new(MemoryRuns::default());
+        let service = service_with(&runs, false);
+
+        let refused = service.start(request("meeting.wav")).unwrap_err();
+
+        assert_eq!(
+            missing_model(&refused),
+            Some(ParakeetResolvedPrecision::Balanced)
+        );
+        assert!(!service.is_busy());
+
+        let allowed = StartTranscriptionRequest {
+            allow_model_download: true,
+            ..request("meeting.wav")
+        };
+        assert!(matches!(
+            service.start(allowed),
+            Ok(StartOutcome::Started { .. })
+        ));
+    }
+
+    #[test]
+    fn restart_without_the_model_keeps_the_checkpoint() {
+        let runs = Arc::new(MemoryRuns::default());
+        let run = PathBuf::from("runs/meeting.json");
+        runs.checkpoints
+            .lock()
+            .unwrap()
+            .insert(run.clone(), invalid_json);
+
+        let result = service_with(&runs, false).restart(&run, request("meeting.wav"));
+
+        assert!(missing_model(&result.unwrap_err()).is_some());
+        assert!(runs.archived.lock().unwrap().is_empty());
     }
 
     #[test]

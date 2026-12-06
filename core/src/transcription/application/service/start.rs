@@ -13,9 +13,9 @@ use crate::transcription::domain::{RunError, Transcript, checkpoint_is_recoverab
 
 use super::TranscriptionService;
 use super::job_runner::{
-    FinalizeJobCtx, RunWorkerMode, WorkerCallbacks, finalize_job, run_worker,
-    wav_path_for_run_state,
+    FinalizeJobCtx, RunWorkerMode, WorkerCallbacks, WorkerEnv, finalize_job, run_worker,
 };
+use super::models::JobModel;
 
 impl TranscriptionService {
     /// Starts a run for the WAV, or returns the run it already has: a WAV
@@ -24,6 +24,7 @@ impl TranscriptionService {
         let StartTranscriptionRequest {
             wav_path,
             defaults,
+            allow_model_download,
             on_started,
             on_progress,
             on_model_download,
@@ -39,6 +40,9 @@ impl TranscriptionService {
         if self.ports.run_store.exists(&run_state_path) {
             return Ok(StartOutcome::Existing { run_state_path });
         }
+        let base_options = defaults.to_options();
+        self.models
+            .ensure_available(&base_options, allow_model_download)?;
 
         let job_id = self.ensure_idle()?;
         let wav_path_display = wav_path.display().to_string();
@@ -49,7 +53,7 @@ impl TranscriptionService {
         let mode = RunWorkerMode::StartNew {
             wav_path,
             run_state_path: run_state_path.clone(),
-            base_options: defaults.to_options(),
+            base_options,
             chunk_len_s: defaults.chunk_len_s,
             overlap_s: defaults.overlap_s,
         };
@@ -61,19 +65,26 @@ impl TranscriptionService {
             on_chunk,
         };
         let ports = self.ports.clone();
+        let model = JobModel {
+            library: Arc::clone(&self.models),
+            allow_download: allow_model_download,
+        };
         let stop_for_worker = Arc::clone(&stop);
         let stop_honored_for_worker = Arc::clone(&stop_honored);
         let worker = thread::spawn(move || {
             run_worker(
                 mode,
-                callbacks,
-                ports,
+                WorkerEnv {
+                    callbacks,
+                    ports,
+                    model,
+                },
                 &stop_for_worker,
                 &stop_honored_for_worker,
             )
         });
 
-        let joiner = self.spawn_joiner_with_finalize(
+        self.spawn_joiner_with_finalize(
             worker,
             FinalizeJobCtx {
                 job_id,
@@ -84,7 +95,6 @@ impl TranscriptionService {
             },
             on_finished,
         );
-        self.attach_joiner(joiner);
         Ok(StartOutcome::Started { run_state_path })
     }
 
@@ -104,6 +114,8 @@ impl TranscriptionService {
             Err(error) if checkpoint_is_recoverable(&error) => {}
             Err(error) => return Err(error),
         }
+        self.models
+            .ensure_available(&req.defaults.to_options(), req.allow_model_download)?;
         let archive = self.ports.run_store.archive(run_state_path)?;
         self.start(req)?;
         Ok(RestartOutcome::Restarted { archive })
@@ -114,6 +126,7 @@ impl TranscriptionService {
             run_state_path,
             overrides,
             start_from_chunk,
+            allow_model_download,
             on_started,
             on_progress,
             on_model_download,
@@ -123,9 +136,9 @@ impl TranscriptionService {
         } = req;
 
         crate::transcription::domain::validate_override_patch(&overrides)?;
+        let wav_path = self.checked_run(&run_state_path, allow_model_download)?;
         let job_id = self.ensure_idle()?;
 
-        let wav_path = wav_path_for_run_state(self.ports.run_store.as_ref(), &run_state_path)?;
         let (stop, stop_requested_by_user) = self.init_running_job(job_id, wav_path.clone());
         let stop_honored = Arc::new(AtomicBool::new(false));
 
@@ -142,19 +155,26 @@ impl TranscriptionService {
             on_chunk,
         };
         let ports = self.ports.clone();
+        let model = JobModel {
+            library: Arc::clone(&self.models),
+            allow_download: allow_model_download,
+        };
         let stop_for_worker = Arc::clone(&stop);
         let stop_honored_for_worker = Arc::clone(&stop_honored);
         let worker = thread::spawn(move || {
             run_worker(
                 mode,
-                callbacks,
-                ports,
+                WorkerEnv {
+                    callbacks,
+                    ports,
+                    model,
+                },
                 &stop_for_worker,
                 &stop_honored_for_worker,
             )
         });
 
-        let joiner = self.spawn_joiner_with_finalize(
+        self.spawn_joiner_with_finalize(
             worker,
             FinalizeJobCtx {
                 job_id,
@@ -165,7 +185,6 @@ impl TranscriptionService {
             },
             on_finished,
         );
-        self.attach_joiner(joiner);
         Ok(())
     }
 
@@ -174,6 +193,7 @@ impl TranscriptionService {
             run_state_path,
             chunk_index,
             overrides,
+            allow_model_download,
             on_started,
             on_progress,
             on_model_download,
@@ -183,9 +203,9 @@ impl TranscriptionService {
         } = req;
 
         crate::transcription::domain::validate_override_patch(&overrides)?;
+        let wav_path = self.checked_run(&run_state_path, allow_model_download)?;
         let job_id = self.ensure_idle()?;
 
-        let wav_path = wav_path_for_run_state(self.ports.run_store.as_ref(), &run_state_path)?;
         let (stop, stop_requested_by_user) = self.init_running_job(job_id, wav_path.clone());
         let stop_honored = Arc::new(AtomicBool::new(false));
 
@@ -202,19 +222,26 @@ impl TranscriptionService {
             on_chunk,
         };
         let ports = self.ports.clone();
+        let model = JobModel {
+            library: Arc::clone(&self.models),
+            allow_download: allow_model_download,
+        };
         let stop_for_worker = Arc::clone(&stop);
         let stop_honored_for_worker = Arc::clone(&stop_honored);
         let worker = thread::spawn(move || {
             run_worker(
                 mode,
-                callbacks,
-                ports,
+                WorkerEnv {
+                    callbacks,
+                    ports,
+                    model,
+                },
                 &stop_for_worker,
                 &stop_honored_for_worker,
             )
         });
 
-        let joiner = self.spawn_joiner_with_finalize(
+        self.spawn_joiner_with_finalize(
             worker,
             FinalizeJobCtx {
                 job_id,
@@ -225,8 +252,16 @@ impl TranscriptionService {
             },
             on_finished,
         );
-        self.attach_joiner(joiner);
         Ok(())
+    }
+
+    /// The WAV of a run to go on with, once its model is known to be there
+    /// or allowed to download.
+    fn checked_run(&self, run_state_path: &Path, allow_model_download: bool) -> AppResult<String> {
+        let run = self.ports.run_store.load(run_state_path)?;
+        self.models
+            .ensure_available(&run.base_options, allow_model_download)?;
+        Ok(run.wav.path)
     }
 
     fn init_running_job(
@@ -247,7 +282,6 @@ impl TranscriptionService {
             id: job_id,
             stop: Arc::clone(&stop),
             stop_requested_by_user: Arc::clone(&stop_requested_by_user),
-            joiner: None,
         });
 
         (stop, stop_requested_by_user)
@@ -258,22 +292,12 @@ impl TranscriptionService {
         worker: thread::JoinHandle<AppResult<Transcript>>,
         ctx: FinalizeJobCtx,
         on_finished: Option<OnTranscriptionFinished>,
-    ) -> thread::JoinHandle<()> {
+    ) {
         let inner_for_joiner = Arc::clone(&self.inner);
         thread::spawn(move || {
             let result = Self::join_worker(worker);
             finalize_job(&inner_for_joiner, ctx, result, on_finished);
-        })
-    }
-
-    fn attach_joiner(&self, joiner: thread::JoinHandle<()>) {
-        self.inner
-            .lock()
-            .unwrap()
-            .job
-            .as_mut()
-            .expect("job set before attaching joiner")
-            .joiner = Some(joiner);
+        });
     }
 
     fn join_worker(worker: thread::JoinHandle<AppResult<Transcript>>) -> AppResult<Transcript> {
@@ -282,7 +306,7 @@ impl TranscriptionService {
             Err(panic) => {
                 let msg = crate::shared::kernel::panic::panic_payload_to_string(&*panic);
                 if crate::shared::kernel::diagnostic::debug_log::is_enabled() {
-                    crate::shared::kernel::diagnostic::debug_log::event(
+                    crate::transcription::application::DEBUG_LOG.event(
                         "error",
                         "panic",
                         "transcription thread",

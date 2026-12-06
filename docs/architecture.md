@@ -13,20 +13,20 @@ core/src/
 ├── shared/           usato da entrambi i moduli
 │   ├── kernel/       AppError, log in memoria, debug log, crash log
 │   ├── audio/        formato audio e DSP (mixer, resampler, quantizzazione)
-│   ├── wav/          writer, reader e riparazione dei WAV
+│   ├── wav/          writer e reader dei WAV; il reader legge anche un WAV rimasto non finalizzato
 │   └── preferences/  config.json diviso in sezioni (PreferenceSection)
 ├── recording/
 │   ├── domain/       regole pure: profili, modi del microfono, target di cattura, errori tipizzati
-│   ├── application/  servizi e port: RecordingService, SystemQueryService, DiagnosticsService, WavToolsService
+│   ├── application/  servizi e port: RecordingService, SystemQueryService, DiagnosticsService
 │   └── infrastructure/
 │       ├── windows/  WASAPI: mix di sistema, cattura per app, gating del microfono
 │       ├── macos/    CoreAudio process tap, solo mix di sistema
 │       ├── pipeline/ conversione verso il profilo e scrittura del WAV
 │       └── unsupported.rs
 ├── transcription/
-│   ├── domain/       piano dei chunk, stato dei run, scelta della precisione, errori ed eventi tipizzati
-│   ├── application/  TranscriptionService, run, preferenze, decodifica del WAV
-│   └── infrastructure/  ORT Parakeet TDT, cache Hugging Face, run store su disco, rilevamento hardware
+│   ├── domain/       piano dei chunk, stato dei run, filtri dei blocchi, catalogo del modello, scelta della variante, errori ed eventi tipizzati
+│   ├── application/  TranscriptionService, run, varianti del modello, preferenze, decodifica del WAV
+│   └── infrastructure/  ORT (una cartella per modello: parakeet_tdt/), cache Hugging Face, ricerca dei file del modello, run store su disco, rilevamento hardware
 └── wiring.rs         compone i servizi e sceglie la piattaforma
 
 src-rune/src/
@@ -51,7 +51,7 @@ Le regole sono verificate da [`core/tests/module_boundaries.rs`](../core/tests/m
 
 ## Profilo e persistenza
 
-La shell risolve la directory di configurazione di `com.andrea.qaptar`, o `QAPTAR_PROFILE_DIR` se impostata. Ogni modulo legge e scrive la propria sezione di `config.json` tramite `PreferencesStore`. I run di trascrizione stanno nella directory `transcriptions/` e si ritrovano da un hash del percorso canonico del WAV (`compute_run_state_path`).
+La shell risolve la directory di configurazione di `com.andrea.qaptar`, o `QAPTAR_PROFILE_DIR` se impostata. Ogni modulo legge e scrive la propria sezione di `config.json` tramite `PreferencesStore`. I run di trascrizione stanno nella directory `transcriptions/` e si ritrovano da un hash del percorso canonico del WAV (`compute_run_state_path`). Le opzioni dei run nei checkpoint e le impostazioni di trascrizione in `config.json` passano da un tipo che ne fissa il formato salvato ([stored_options.rs](../core/src/transcription/domain/stored_options.rs), `StoredDefaults` in [preferences.rs](../core/src/transcription/application/preferences.rs)): lì i filtri dei blocchi restano sotto `parakeet_tdt`, come prima che valessero per ogni modello.
 
 ## Flussi principali
 
@@ -67,18 +67,27 @@ Per i profili PCM16 la quantizzazione applica un soft limiter conservativo e il 
 ### Trascrizione
 
 1. L’utente sceglie un WAV; se ha già un run, `TranscriptionService` lo riapre invece di avviarne uno nuovo.
-2. Il servizio decodifica il WAV in mono 16 kHz tramite `WavSourcePort`.
-3. Pianifica i chunk (lunghezza e overlap) e salva lo stato del run tramite `RunStorePort`.
-4. Sceglie la precisione Parakeet con `resolve_parakeet_choice` e le capacità di `HardwareProbePort`.
-5. Risolve il modello tramite `ModelResolverPort`, con il progresso del download.
-6. Trascrive un chunk alla volta con `TranscriptionEnginePort`, aggiornando lo stato del run.
+2. Prima di avviare, riprendere o rifare un blocco, il servizio controlla che la variante del modello del run sia sul computer (vedi [Modelli](#modelli)). Se manca e la richiesta non consente il download, non avvia nulla e risponde `ModelError::Missing`; la shell chiede se scaricarla o cercarla in una cartella.
+3. Il servizio decodifica il WAV in mono 16 kHz tramite `WavSourcePort`.
+4. Pianifica i chunk (lunghezza e overlap) e salva lo stato del run tramite `RunStorePort`.
+5. Trova i file del modello, o li scarica se consentito, con il progresso del download.
+6. Trascrive un chunk alla volta con `TranscriptionEnginePort`, aggiornando lo stato del run. I filtri del run valgono per ogni modello e li applica il servizio: un chunk sotto le soglie di livello non arriva al modello, e un testo di sola punteggiatura su almeno 3 s viene scartato.
 7. A run completo scrive il `.txt` finale.
 
-Gli eventi del job arrivano alla shell come `TranscriptionEvent`. C’è una sola trascrizione attiva alla volta, e un run interrotto si riprende dal suo stato.
+Gli eventi del job arrivano alla shell come `TranscriptionEvent`. C’è un solo job alla volta (trascrizione, download del modello o ricerca in una cartella), e un run interrotto si riprende dal suo stato.
 
 ## Modelli
 
-I modelli non stanno nel repository: `HfHubModelResolver` li scarica nella cache Hugging Face, configurabile con le variabili d’ambiente di `hf-hub`. L’execution provider è DirectML su Windows, con fallback CPU se non si inizializza; CPU altrove.
+I modelli non stanno nel repository. Il catalogo ([model_catalog.rs](../core/src/transcription/domain/model_catalog.rs)) è l'unico elenco dei modelli supportati: un run è accettato se nomina il suo repository. Elenca le due varianti di Parakeet v3 a un commit fissato: Bilanciato (encoder INT8, circa 725 MB) e Qualità (encoder FP32, circa 2,5 GB). Per ogni file dà nome, dimensione e hash blake3.
+
+- **Presenza.** Una variante è sul computer quando i suoi file stanno nei percorsi ricordati (chiave `transcription_models` di `config.json`, fuori dalle opzioni dei run e dai checkpoint) o nella cache Hugging Face (`HfHubModelStore`, `snapshots/<commit>/`, lo stesso formato di hf-hub e della libreria Python). Il controllo legge solo le dimensioni: niente hash e niente rete.
+- **Scegli cartella.** Percorre la cartella con le sottocartelle, calcola il blake3 solo dei file con una dimensione del catalogo e ricorda le varianti complete, anche con file rinominati. Il file dei pesi FP32 deve chiamarsi `encoder-model.onnx.data` e stare accanto al suo encoder, che lo cita per nome.
+- **Download.** Parte solo con il consenso dell'utente. Scarica nella cache i file mancanti, senza mai inviare token, riprende un download interrotto da `blobs/<etag>.incomplete` e confronta ogni file con il catalogo prima di metterlo nello snapshot. La cache si sposta con `HF_HUB_CACHE` o `HF_HOME`.
+- **Variante dei run.** I nuovi run usano la variante scelta nella lista delle impostazioni, Bilanciato per default. Il vecchio valore `auto` delle impostazioni si legge come Bilanciato; un run salvato con `auto` riprende con la variante scelta allora dall'hardware.
+
+Il preprocessore è l'eccezione: `nemo128.onnx` (140 KB), lo spettrogramma mel di NeMo esportato nello stesso repository allo stesso commit (licenza CC-BY-4.0), sta nel repository accanto a [audio.rs](../core/src/transcription/infrastructure/ort/parakeet_tdt/audio.rs) ed entra nell'eseguibile. Serve a entrambe le varianti e gira sempre su CPU.
+
+L’execution provider dell'encoder è DirectML su Windows, con fallback CPU se non si inizializza; CPU altrove.
 
 ## Riferimenti
 

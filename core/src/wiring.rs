@@ -2,24 +2,26 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::recording::RecordingPreferences;
-use crate::recording::application::ports::{PlatformRecordingPorts, WavToolsPort};
+use crate::recording::application::ports::PlatformRecordingPorts;
 use crate::recording::infrastructure::output_dir::FsRecordingOutput;
 use crate::recording::infrastructure::preferences::StoredRecordingPreferences;
-use crate::recording::infrastructure::wav_tools::FormatsWavToolsPort;
 use crate::recording::{
     DiagnosticsPorts, DiagnosticsService, RecordingPorts, RecordingService, SystemQueryPorts,
-    SystemQueryService, WavToolsPorts, WavToolsService,
+    SystemQueryService,
 };
 use crate::shared::kernel::error::AppResult;
 use crate::shared::preferences::PreferencesStore;
 use crate::transcription::TranscriptionPreferences;
-use crate::transcription::application::ports::ModelResolverPort;
+use crate::transcription::application::ports::{ModelLocationsPort, ModelStorePort};
 use crate::transcription::infrastructure::hardware_detect::HostHardwareProbe;
-use crate::transcription::infrastructure::hf_hub_model_resolver::HfHubModelResolver;
+use crate::transcription::infrastructure::hf_hub_model_store::HfHubModelStore;
+use crate::transcription::infrastructure::model_files::FsModelFiles;
 use crate::transcription::infrastructure::ort::ort_transcription_engine::OrtTranscriptionEngine;
-use crate::transcription::infrastructure::preferences::StoredTranscriptionPreferences;
+use crate::transcription::infrastructure::preferences::{
+    StoredModelLocations, StoredTranscriptionPreferences,
+};
 use crate::transcription::infrastructure::run_store::FsRunStore;
-use crate::transcription::infrastructure::unsupported::UnsupportedModelResolver;
+use crate::transcription::infrastructure::unsupported::UnsupportedModelStore;
 use crate::transcription::infrastructure::wav_source::FormatsWavSourcePort;
 use crate::transcription::{TranscriptionPorts, TranscriptionService};
 
@@ -40,7 +42,6 @@ pub fn build_app_services(
     RecordingService,
     SystemQueryService,
     DiagnosticsService,
-    WavToolsService,
     TranscriptionService,
 ) {
     let PlatformRecordingPorts {
@@ -51,7 +52,6 @@ pub fn build_app_services(
         render_devices,
         startup_probe,
     } = recording_ports();
-    let wav_tools: Arc<dyn WavToolsPort> = Arc::new(FormatsWavToolsPort);
 
     let recording_service = RecordingService::new(
         RecordingPorts {
@@ -71,24 +71,26 @@ pub fn build_app_services(
     });
 
     let diagnostics_service = DiagnosticsService::new(DiagnosticsPorts { startup_probe });
-    let wav_tools_service = WavToolsService::new(WavToolsPorts { wav_tools });
-    let model_resolver: Arc<dyn ModelResolverPort> = match HfHubModelResolver::from_env() {
-        Ok(resolver) => Arc::new(resolver),
-        Err(e) => Arc::new(UnsupportedModelResolver::new(e.to_string())),
+    let model_store: Arc<dyn ModelStorePort> = match HfHubModelStore::from_env() {
+        Some(store) => Arc::new(store),
+        None => Arc::new(UnsupportedModelStore),
     };
-    let transcription_service = TranscriptionService::new(TranscriptionPorts {
-        engine: Arc::new(OrtTranscriptionEngine::new()),
-        model_resolver,
-        hardware: Arc::new(HostHardwareProbe),
-        wav_source: Arc::new(FormatsWavSourcePort),
-        run_store: Arc::new(FsRunStore::new(config_dir.map(Path::to_path_buf))),
-    });
+    let transcription_service = TranscriptionService::new(
+        TranscriptionPorts {
+            engine: Arc::new(OrtTranscriptionEngine::new()),
+            model_store,
+            model_files: Arc::new(FsModelFiles),
+            hardware: Arc::new(HostHardwareProbe),
+            wav_source: Arc::new(FormatsWavSourcePort),
+            run_store: Arc::new(FsRunStore::new(config_dir.map(Path::to_path_buf))),
+        },
+        preferences.map(|p| Arc::clone(&p.model_locations)),
+    );
 
     (
         recording_service,
         system_query_service,
         diagnostics_service,
-        wav_tools_service,
         transcription_service,
     )
 }
@@ -97,6 +99,8 @@ pub fn build_app_services(
 pub struct AppPreferences {
     pub recording: Arc<RecordingPreferences>,
     pub transcription: Arc<TranscriptionPreferences>,
+    /// Where the transcription model was found outside its store.
+    pub model_locations: Arc<dyn ModelLocationsPort>,
 }
 
 pub fn build_preferences(config_dir: &Path) -> AppResult<AppPreferences> {
@@ -104,11 +108,16 @@ pub fn build_preferences(config_dir: &Path) -> AppResult<AppPreferences> {
     let recording = RecordingPreferences::load(Arc::new(StoredRecordingPreferences::new(
         Arc::clone(&store),
     )))?;
-    let transcription =
-        TranscriptionPreferences::load(Arc::new(StoredTranscriptionPreferences::new(store)))?;
+    let transcription = TranscriptionPreferences::load(Arc::new(
+        StoredTranscriptionPreferences::new(Arc::clone(&store)),
+    ))?;
+    // Written back like the other sections, so that the file shows its key.
+    let model_locations = StoredModelLocations::new(store);
+    model_locations.save(&model_locations.load())?;
     Ok(AppPreferences {
         recording: Arc::new(recording),
         transcription: Arc::new(transcription),
+        model_locations: Arc::new(model_locations),
     })
 }
 
@@ -120,6 +129,7 @@ mod tests {
 
     use super::*;
     use crate::recording::domain::{AudioProfile, CaptureMode, MicMode};
+    use crate::transcription::domain::ParakeetPrecisionOverride;
 
     fn temp_profile(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -152,9 +162,13 @@ mod tests {
                 "skip_low_level_peak_abs_threshold": 0.02,
                 "drop_punct_only": true,
                 "encoder_backend": "auto",
-                "precision_override": "auto"
+                "precision_override": "balanced"
             }
         })
+    }
+
+    fn no_model_locations() -> Value {
+        json!({"balanced": null, "quality": null})
     }
 
     #[test]
@@ -165,6 +179,10 @@ mod tests {
         transcription["return_timestamps"] = json!(true);
         transcription["chunk_len_s"] = json!(45.0);
         transcription["parakeet_tdt"]["encoder_backend"] = json!("cpu_only");
+        transcription["parakeet_tdt"]["precision_override"] = json!("auto");
+        transcription["parakeet_tdt"]["skip_low_level_enabled"] = json!(true);
+        transcription["parakeet_tdt"]["skip_low_level_rms_threshold"] = json!(0.01);
+        transcription["parakeet_tdt"]["drop_punct_only"] = json!(false);
         let written = json!({
             "version": 7,
             "output_dir": "D:\\Registrazioni",
@@ -181,6 +199,7 @@ mod tests {
         let AppPreferences {
             recording,
             transcription,
+            ..
         } = build_preferences(&dir).unwrap();
 
         let settings = recording.get();
@@ -204,11 +223,23 @@ mod tests {
         let defaults = transcription.get();
         assert_eq!(defaults.language.as_deref(), Some("it"));
         assert_eq!(defaults.chunk_len_s, 45.0);
+        assert!(defaults.filters.skip_low_level.enabled);
+        assert_eq!(defaults.filters.skip_low_level.rms_threshold, 0.01);
+        assert!(!defaults.filters.drop_punct_only);
+
+        assert_eq!(
+            defaults.parakeet_tdt.precision_override,
+            ParakeetPrecisionOverride::Balanced
+        );
 
         // Loading writes the file back: same keys and values, except the
-        // selected app, which is never saved.
+        // selected app, which is never saved, and the retired `auto`
+        // precision, which reads as `balanced`; the model locations join.
         let mut expected = written;
         expected["capture_mode"]["selected_app"] = Value::Null;
+        expected["transcription_defaults"]["parakeet_tdt"]["precision_override"] =
+            json!("balanced");
+        expected["transcription_models"] = no_model_locations();
         assert_eq!(saved(&dir), expected);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -230,7 +261,8 @@ mod tests {
                 "render_gain_db": 0.0,
                 "mic_gain_db": 0.0,
                 "render_device_id": null,
-                "transcription_defaults": default_transcription_json()
+                "transcription_defaults": default_transcription_json(),
+                "transcription_models": no_model_locations()
             })
         );
         std::fs::remove_dir_all(&dir).unwrap();
@@ -242,6 +274,7 @@ mod tests {
         let AppPreferences {
             recording,
             transcription,
+            ..
         } = build_preferences(&dir).unwrap();
         recording.set_profile(AudioProfile::Studio).unwrap();
         recording.set_gains_db(-3.0, 2.0).unwrap();
@@ -255,6 +288,7 @@ mod tests {
         let AppPreferences {
             recording,
             transcription,
+            ..
         } = build_preferences(&dir).unwrap();
         assert_eq!(recording.get().profile, AudioProfile::Speech);
         assert_eq!(recording.gains_db(), (0.0, 0.0));
