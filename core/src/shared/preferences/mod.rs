@@ -58,7 +58,7 @@ impl PreferencesStore {
         document.insert("version".into(), Value::from(CONFIG_VERSION));
         let json = serde_json::to_string_pretty(&*document)
             .map_err(|e| AppError::infrastructure("serialize settings", e.to_string()))?;
-        std::fs::write(&self.path, json)
+        crate::shared::fs::write_atomic(&self.path, json.as_bytes())
             .map_err(|e| AppError::io_path("write settings", &self.path, e))
     }
 }
