@@ -3,6 +3,12 @@ name = "qaptar-core"
 version.workspace = true
 edition.workspace = true
 
+[features]
+# GPU through Vulkan, with the native backends loaded at run time: only the
+# Windows build in CI turns it on, since it needs the MSVC toolchain and the
+# Vulkan SDK.
+vulkan = ["transcribe-cpp/dynamic-backends", "transcribe-cpp/vulkan"]
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

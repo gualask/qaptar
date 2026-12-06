@@ -1,0 +1,79 @@
+# Builds the Windows exe with the GPU through Vulkan and zips it with what it
+# needs to start, as the `windows` artifact. Called by the release and alpha
+# workflows.
+#
+# As in Handy (cjpais/Handy), transcribe.cpp is built with runtime-loaded
+# backends: one CPU module per instruction set, picked at startup, and a
+# Vulkan module that loads only where a Vulkan driver is installed, so the exe
+# also starts on a computer without one. Compiling this needs MSVC on Windows:
+# from macOS, clang-cl fails on ggml's AVX-VNNI variant.
+name: Build Windows
+
+on:
+  workflow_call:
+    inputs:
+      archive:
+        description: The zip's name, without the extension.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: vulkan
+      # ggml's Vulkan backend compiles its shaders with the SDK's glslc and
+      # links its loader library. The exe does not ship the loader
+      # (vulkan-1.dll): it comes with the graphics driver.
+      - uses: humbletim/install-vulkan-sdk@30ba978f977e81b72d091fc8888feb1fb26f9aff # v1.2
+        with:
+          version: 1.4.309.0
+          cache: true
+      # ggml-vulkan looks for SPIRV-Headers as a CMake package, which the SDK
+      # above does not provide. Header-only, so the vcpkg triplet is immaterial.
+      - name: Install SPIRV-Headers
+        shell: pwsh
+        run: |
+          vcpkg install spirv-headers:x64-windows
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg install spirv-headers failed" }
+          $prefix = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows" -replace '\\','/'
+          Add-Content $env:GITHUB_ENV "CMAKE_PREFIX_PATH=$prefix"
+      - run: cargo build --locked --release -p qaptar --features vulkan
+      # transcribe.cpp's build copies its DLLs and backend modules next to
+      # the exe. The Visual C++ runtime goes there too, from the same Visual
+      # Studio that compiled them, so Qaptar starts on a computer without the
+      # redistributable or with an older one.
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = "dist/${{ inputs.archive }}"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item target/release/qaptar.exe, target/release/*.dll $out
+          foreach ($name in 'transcribe.dll', 'ggml-vulkan.dll', 'ggml-cpu-x64.dll') {
+            if (-not (Test-Path "$out/$name")) { throw "$name is missing from the build" }
+          }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -property installationPath
+          $version = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCRedistVersion.default.txt").Trim()
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\$version\x64" -Directory -Filter 'Microsoft.VC*.CRT' |
+            Sort-Object Name | Select-Object -Last 1
+          if (-not $crt) { throw "no Visual C++ runtime under $vs" }
+          Copy-Item "$($crt.FullName)\*.dll" $out
+          Get-ChildItem $out | Format-Table Name, Length
+          Compress-Archive -Path "$out/*" -DestinationPath "dist/${{ inputs.archive }}.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/${{ inputs.archive }}.zip
+          if-no-files-found: error

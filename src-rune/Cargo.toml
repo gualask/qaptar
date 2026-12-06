@@ -6,6 +6,7 @@ publish = false
 
 [features]
 tooling = ["rune/tooling"]
+vulkan = ["qaptar-core/vulkan"]
 
 [dependencies]
 dirs = "7"

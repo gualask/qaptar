@@ -1,0 +1,50 @@
+# Builds the Windows exe from the chosen branch, when started by hand, and
+# puts it in the `alpha` pre-release in place of the previous one: a single
+# test build, overwritten each time. The `alpha` tag moves to the built
+# commit. A newer start cancels one still running.
+name: Alpha
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alpha
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: checks
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      archive: qaptar-alpha-windows-x64
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
+      - name: Replace the alpha build
+        run: |
+          sha256sum -- *.zip > SHA256SUMS.txt
+          notes="Build di prova di $GITHUB_REF_NAME al commit $GITHUB_SHA. Ogni avvio manuale la sostituisce."
+          if gh release view alpha > /dev/null 2>&1; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/alpha" -f sha="$GITHUB_SHA" -F force=true
+            gh release edit alpha --prerelease --notes "$notes"
+            gh release upload alpha *.zip SHA256SUMS.txt --clobber
+          else
+            gh release create alpha *.zip SHA256SUMS.txt \
+              --target "$GITHUB_SHA" --prerelease --title "Alpha" --notes "$notes"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
