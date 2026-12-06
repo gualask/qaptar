@@ -56,7 +56,7 @@ impl WavWriter {
             .and_then(|n| u32::try_from(n).ok())
             .ok_or(WavError::InvalidSpec("data too large"))?;
 
-        self.file.write_all(bytemuck_i16_as_u8(samples))?;
+        self.file.write_all(bytemuck::cast_slice(samples))?;
         self.data_bytes_written = self
             .data_bytes_written
             .checked_add(bytes_to_write)
@@ -80,7 +80,7 @@ impl WavWriter {
             .and_then(|n| u32::try_from(n).ok())
             .ok_or(WavError::InvalidSpec("data too large"))?;
 
-        self.file.write_all(bytemuck_f32_as_u8(samples))?;
+        self.file.write_all(bytemuck::cast_slice(samples))?;
         self.data_bytes_written = self
             .data_bytes_written
             .checked_add(bytes_to_write)
@@ -149,12 +149,4 @@ impl Drop for WavWriter {
         }
         let _ = self.finalize_in_place();
     }
-}
-
-fn bytemuck_i16_as_u8(values: &[i16]) -> &[u8] {
-    unsafe { std::slice::from_raw_parts(values.as_ptr() as *const u8, values.len() * 2) }
-}
-
-fn bytemuck_f32_as_u8(values: &[f32]) -> &[u8] {
-    unsafe { std::slice::from_raw_parts(values.as_ptr() as *const u8, values.len() * 4) }
 }
