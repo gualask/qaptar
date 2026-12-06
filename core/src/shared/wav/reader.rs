@@ -59,6 +59,14 @@ impl WavReader {
                 let fmt_chunk = read_fmt_chunk(&mut file, chunk_size)?;
                 fmt = Some(fmt_chunk);
             } else if &id == b"data" {
+                let on_disk = file_len - payload_pos;
+                if left_unfinalized(&mut file, chunk_size, payload_pos, file_len)? {
+                    // A capture that stopped without finalizing: its audio
+                    // runs to the end of the file, whatever the header says.
+                    data_offset = Some(payload_pos);
+                    data_bytes = Some(u32::try_from(on_disk).map_err(|_| WavError::FileTooLarge)?);
+                    break;
+                }
                 if chunk_size > u32::MAX as u64 {
                     return Err(WavError::FileTooLarge);
                 }
@@ -85,6 +93,8 @@ impl WavReader {
             channels: fmt.channels,
             sample_format: fmt.sample_format,
         };
+        // Whole frames only: an interrupted write can end mid-frame.
+        let data_bytes = data_bytes - data_bytes % u32::from(spec.bytes_per_frame().max(1));
 
         Ok(Self {
             file,
@@ -240,4 +250,31 @@ fn read_u32_le(file: &mut File) -> Result<u32> {
     let mut buf = [0u8; 4];
     file.read_exact(&mut buf)?;
     Ok(u32::from_le_bytes(buf))
+}
+
+/// Whether the data chunk's size is the one a capture leaves when it stops
+/// before finalizing the file: still 0, past the end of the file, or short of
+/// audio that runs to the end of the file with no chunk after it. The writer
+/// patches the size only now and then, and the data chunk is always its last.
+fn left_unfinalized(
+    file: &mut File,
+    declared: u64,
+    payload_pos: u64,
+    file_len: u64,
+) -> Result<bool> {
+    let on_disk = file_len - payload_pos;
+    if declared == 0 || declared > on_disk {
+        return Ok(on_disk > 0);
+    }
+    let end = payload_pos + declared + (declared & 1);
+    if end + 8 > file_len {
+        return Ok(false);
+    }
+    file.seek(SeekFrom::Start(end))?;
+    let mut id = [0u8; 4];
+    file.read_exact(&mut id)?;
+    let size = read_u32_le(file)? as u64;
+    let a_chunk_follows =
+        id.iter().all(|b| b.is_ascii_alphanumeric() || *b == b' ') && end + 8 + size <= file_len;
+    Ok(!a_chunk_follows)
 }

@@ -1,26 +1,43 @@
-use rune::{El, Tx};
+use rune::{El, Tx, col};
 
 use super::state::State;
 use crate::{
-    recording, transcription,
-    ui::{Confirmation, UiHost, button},
+    transcription,
+    ui::{
+        Confirmation, UiHost,
+        widgets::{button, field, page_header, section},
+    },
 };
 
-/// The maintenance panel: each module's section, then the app's own entries.
+/// The maintenance screen: each module's section, then the app's own entries.
 pub fn render(state: &State) -> El {
     let idle = !state.busy();
-    transcription::runs_view::section(state, idle)
-        .child(recording::view::repair_button::<State>(idle))
-        .child(button(
-            "Ripristina impostazioni…",
-            idle && state.has_preferences(),
-            |state: &mut State, _| {
-                state.ask(Confirmation::new(
-                    "Ripristinare le preferenze predefinite di registrazione e trascrizione?",
-                    "Conferma operazione",
-                    reset_settings,
-                ))
-            },
+    col()
+        .w_full()
+        .gap(20.)
+        .child(page_header("Manutenzione", None, col()))
+        .child(section(
+            "Trascrizioni",
+            transcription::runs_view::fields(state, idle),
+        ))
+        .child(section(
+            "Impostazioni",
+            [field(
+                "Ripristina impostazioni",
+                Some("Riporta registrazione e trascrizione alle preferenze predefinite."),
+                button(
+                    "Ripristina…",
+                    idle && state.has_preferences(),
+                    |state: &mut State, _| {
+                        state.ask(Confirmation::new(
+                            "Ripristinare le preferenze predefinite di registrazione e \
+                             trascrizione?",
+                            "Ripristina",
+                            reset_settings,
+                        ))
+                    },
+                ),
+            )],
         ))
 }
 
