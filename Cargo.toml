@@ -8,7 +8,22 @@ version = "0.1.0"
 edition = "2024"
 
 [profile.dev]
-debug = 1
+# File and line in backtraces, without full debug info.
+debug = "line-tables-only"
+# Incremental caches grow with every change and are never pruned.
+incremental = false
+
+[profile.dev.package."*"]
+# Dependencies carry no debug info, and are lightly optimized: smaller artifacts and a faster
+# dev app, built once.
+debug = false
+opt-level = 1
+
+[profile.release]
+# Whole-program optimization: a smaller, faster binary for a longer release build.
+lto = true
+codegen-units = 1
+strip = "debuginfo"
 
 # Cargo applies patches at the workspace root.
 [patch.crates-io]
