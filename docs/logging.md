@@ -97,20 +97,12 @@ Registrazione:
 Trascrizione:
 
 - `component=transcription`, una riga per ogni `TranscriptionEvent`, nel testo inglese del suo `Display`
+- `component=transcribe.cpp`, i messaggi della libreria nativa e di ggml (caricamento del modello, dispositivi, errori), inoltrati dal [log bridge](../core/src/transcription/infrastructure/transcribe_cpp_engine/log_bridge.rs); senza il file di log non vanno da nessuna parte
 - in chiusura: `finished` con `outcome` `completed`, `cancelled` o `error`
 
 ## Console e file
 
 Ogni momento che la console mostra in italiano, il core lo scrive nel file in inglese (sezione precedente). La regola è **one-way**: il file può contenere più dettaglio della console, ma non il contrario. Un evento scritto con `DEBUG_LOG.event(...)` va solo nel file.
-
-### Caso trascrizione: warning KV cache
-
-Durante la trascrizione, i warning tecnici della KV cache seguono questa policy:
-
-- in UI: un warning sintetico una sola volta per job (`TranscriptionEvent` di KV cache);
-- in debug log (se ON): dettagli tecnici completi (fallback, motivo, eventuali input opzionali ignorati).
-
-Obiettivo: UI leggibile per l’utente, dettaglio completo disponibile nel `.log` per diagnosi.
 
 ## Crash log (panic hook)
 
@@ -160,3 +152,15 @@ L'app bundled non ha questo problema: `src-rune/macos/Info.plist` contiene la ch
 | WAV di solo silenzio (dimensione corretta) | permesso TCC mancante per il processo responsabile |
 | `Err(... produced no audio frames ...)` | il tap non consegna callback (device/aggregate); nessun file residuo su disco |
 | sonda che non termina (WAV resta a 40 byte) | thread appeso all'avvio degli stream (deadlock HAL); campionare con `sample <pid>` |
+
+## Sonda di trascrizione: `transcribe_probe`
+
+[transcribe_probe.rs](../core/examples/transcribe_probe.rs) trascrive un WAV con il vero `TranscriptionService` (catalogo, cache Hugging Face, chunk, unione, motore transcribe.cpp) senza avviare l'app, in un profilo temporaneo che poi cancella. Scarica il modello se manca.
+
+```sh
+cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt     # Cohere in italiano
+MODEL=parakeet cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt
+CPU=1 LANGUAGE=en cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt
+```
+
+Stampa il dispositivo su cui calcola il modello, il tempo, le parole e gli avvisi del motore, e scrive il testo finale nel secondo argomento.

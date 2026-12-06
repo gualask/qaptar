@@ -1,6 +1,6 @@
 # Qaptar
 
-Qaptar è un’app desktop nativa in Rust e Rune per Windows e macOS. Registra l’audio di sistema con microfono opzionale e salva WAV in tre profili. Trascrive i WAV in locale con Parakeet TDT, conserva i checkpoint tra gli avvii e permette di riprendere una trascrizione, rifare un blocco ed esportare il TXT.
+Qaptar è un’app desktop nativa in Rust e Rune per Windows e macOS. Registra l’audio di sistema con microfono opzionale e salva WAV in tre profili. Trascrive i WAV in locale con Cohere Transcribe o Parakeet v3 tramite [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), conserva i checkpoint tra gli avvii e permette di riprendere una trascrizione, rifare un blocco ed esportare il TXT.
 
 Windows è la piattaforma principale: lì si registra il mix di sistema o una singola app, si sceglie il dispositivo di uscita e il microfono può seguire l’app (modo Auto). Su macOS si registra il mix di sistema.
 
@@ -8,16 +8,24 @@ Windows è la piattaforma principale: lì si registra il mix di sistema o una si
 
 - Sviluppo: `cargo run --locked -p qaptar`
 - Test del workspace: `cargo test --locked`
+- Sonda di trascrizione: `cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt` ([dettagli](docs/logging.md#sonda-di-trascrizione-transcribe_probe))
 
 Il profilo `com.andrea.qaptar` contiene preferenze e checkpoint. Per una prova isolata, imposta `QAPTAR_PROFILE_DIR` alla directory di una copia del profilo quando avvii l’eseguibile.
 
 ### Windows
 
-Serve Rust con la toolchain MSVC (`x86_64-pc-windows-msvc`). La trascrizione usa DirectML quando è disponibile, altrimenti la CPU. Non c’è ancora uno script di pacchetto per Windows.
+Serve Rust con la toolchain MSVC (`x86_64-pc-windows-msvc`). Una build locale trascrive solo con la CPU.
+
+Lo zip con l’eseguibile lo produce GitHub Actions ([build-windows.yml](.github/workflows/build-windows.yml)). Contiene `qaptar.exe`, le DLL di transcribe.cpp e il runtime Visual C++: si estrae e si avvia, senza installare nulla. Trascrive con la GPU tramite Vulkan quando il driver video lo offre, altrimenti con la CPU.
+
+- **Release**: il push di un tag `v*` esegue i controlli e pubblica una release con lo zip e il suo SHA-256 ([release.yml](.github/workflows/release.yml)). Un tag con suffisso, come `v1.2.0-rc.1`, diventa una pre-release.
+- **Alpha**: da Actions → Alpha → Run workflow, sul branch scelto. Lo zip sostituisce quello della pre-release `alpha`, il cui tag si sposta sul commit costruito ([alpha.yml](.github/workflows/alpha.yml)).
+
+Nessun workflow parte al push di un branch.
 
 ### macOS
 
-Servono macOS 14.2 o successivo, Rust e i Command Line Tools di Xcode.
+Servono macOS 14.2 o successivo, Rust e i Command Line Tools di Xcode. Su Apple Silicon la trascrizione usa la GPU tramite Metal.
 
 - Bundle locale: `sh src-rune/bundle-macos.sh` produce `target/bundle/Qaptar.app`.
 - Sonda di registrazione nativa: `cargo run --locked -p qaptar-core --example record_probe` con audio di sistema in riproduzione.

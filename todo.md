@@ -8,11 +8,11 @@ Overlap con qaptar limitato alla trascrizione post-registrazione (la loro captur
 
 ### 1. Ripetizioni tra chunk di trascrizione (priorità alta)
 
-Il merge dei blocchi con timestamp usa il [taglio al centro della sovrapposizione](core/src/transcription/domain/merge_timestamped_chunks.rs).
+Il merge dei blocchi usa il [taglio al centro della sovrapposizione](core/src/transcription/domain/merge_chunks.rs).
 
 - [x] Verificare il merge con timestamp su WAV parlati e applicare il taglio al punto medio dell’overlap.
 - [ ] Verificare sul parlato le giunzioni senza timestamp, includendo frase continua, pausa e ripetizione intenzionale.
-- [ ] Usare gli indici temporali dei token per costruire e conservare i tempi delle parole anche quando l’utente richiede solo testo. Usarli per il merge e riservare `return_timestamps` alla presentazione. Preservare il testo delle trascrizioni già salvate senza tempi. [Postprocessing di Parakeet](core/src/transcription/infrastructure/ort/parakeet_tdt/postprocess.rs)
+- [x] Usare gli indici temporali dei token per costruire e conservare i tempi delle parole anche quando l’utente richiede solo testo. Usarli per il merge e riservare `return_timestamps` alla presentazione. Preservare il testo delle trascrizioni già salvate senza tempi. [Unione dei chunk](core/src/transcription/domain/merge_chunks.rs)
 - Riferimento difensivo in VoiceStudio: `backend/services/segmentation.py` → `deduplicate_chunk_segments` (rimuove parole solo se coincidono testo + tempo entro 0,35 s, con almeno 3 match consecutivi).
 
 ### 2. Diarizzazione (se/quando la si aggiunge)
@@ -48,11 +48,14 @@ Anche per rifare un singolo chunk, Qaptar carica l’intero WAV, lo converte in 
 
 Quanto si guadagna su una riunione di un’ora? Misurare tempo e picco di memoria per rifare 30 s. Confrontare prima lo scorrimento tramite indice, poi la lettura a blocchi limitata all’intervallo richiesto con margine per il ricampionatore. Confrontare i campioni ai bordi con quelli ottenuti dalla conversione integrale.
 
-## Provider effettivo su Windows
+## Build Windows con transcribe.cpp (2026-12-06)
 
-Quale provider esegue l’encoder in modalità Auto nella build distribuita? Il builder abilita l’esecuzione parallela prima di registrare DirectML. ONNX Runtime richiede esecuzione sequenziale e ottimizzazioni dei memory pattern disattivate per DirectML. Verificare le opzioni effettive e il provider dei nodi dell’encoder durante una trascrizione su Windows, registrando eventuali fallback CPU o errori di caricamento. [Configurazione ORT in Qaptar](core/src/transcription/infrastructure/ort/ort_session.rs) · [Requisiti DirectML](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html#configuration-options)
+La build Windows non è ancora stata avviata su Windows. [Build Windows](.github/workflows/build-windows.yml) · [Motore](core/src/transcription/infrastructure/transcribe_cpp_engine/mod.rs)
+
+- I workflow partono da GitHub Actions? Serve un primo avvio manuale di Alpha: controlli su macOS e Windows, compilazione con Vulkan, pubblicazione della pre-release `alpha`.
+- Su Windows, lo zip si avvia e trascrive? Serve una prova con GPU Vulkan e una su un computer o una VM senza driver Vulkan, leggendo nel log `Modello pronto su …` e confrontando i tempi con la CPU.
+- Lo zip deve includere le licenze delle dipendenze (ggml, transcribe.cpp, crate Rust)? Serve decidere se generarle in CI, per esempio con `cargo-about`.
 
 ## Valutazioni correlate (2026-10-10)
 
-- **audio.cpp** — https://github.com/0xShug0/audio.cpp (Apache-2.0). Interessante per Metal su macOS (oggi ORT solo CPU su Mac) con lo stesso Parakeet v3. Prossimo passo: spike con `audiocpp_cli` della release macos-arm64-metal sugli stessi WAV, confronto tempi e testo vs ORT CPU; in parallelo provare l'execution provider CoreML di `ort`. Integrazione più economica: CLI come subprocess, non binding C ABI.
 - **Whistle** — https://huggingface.co/Cactus-Compute/whistle. Scartato: FLEURS ~21 WER vs ~11–13 di Parakeet. Da riconsiderare solo per un'eventuale anteprima live durante la registrazione.

@@ -1,6 +1,6 @@
 # Architettura
 
-Qaptar è un’app desktop Rune che usa il crate Rust `qaptar-core` per registrare audio e trascrivere WAV con Parakeet ONNX. Windows è la piattaforma principale: lì si registra il mix di sistema o una singola app; su macOS solo il mix di sistema.
+Qaptar è un’app desktop Rune che usa il crate Rust `qaptar-core` per registrare audio e trascrivere WAV con transcribe.cpp. Windows è la piattaforma principale: lì si registra il mix di sistema o una singola app; su macOS solo il mix di sistema.
 
 Questo documento descrive i moduli, la direzione delle dipendenze e i flussi principali. Gli errori sono in [error_handling.md](./error_handling.md), log e diagnostica in [logging.md](./logging.md).
 
@@ -24,9 +24,9 @@ core/src/
 │       ├── pipeline/ conversione verso il profilo e scrittura del WAV
 │       └── unsupported.rs
 ├── transcription/
-│   ├── domain/       piano dei chunk, stato dei run, filtri dei blocchi, catalogo del modello, scelta della variante, errori ed eventi tipizzati
-│   ├── application/  TranscriptionService, run, varianti del modello, preferenze, decodifica del WAV
-│   └── infrastructure/  ORT (una cartella per modello: parakeet_tdt/), cache Hugging Face, ricerca dei file del modello, run store su disco, rilevamento hardware
+│   ├── domain/       piano e unione dei chunk, stato dei run, filtri dei blocchi, catalogo dei modelli, errori ed eventi tipizzati
+│   ├── application/  TranscriptionService, run, libreria dei modelli, preferenze, decodifica del WAV
+│   └── infrastructure/  motore transcribe.cpp, cache Hugging Face, ricerca dei file dei modelli, run store su disco
 └── wiring.rs         compone i servizi e sceglie la piattaforma
 
 src-rune/src/
@@ -51,7 +51,7 @@ Le regole sono verificate da [`core/tests/module_boundaries.rs`](../core/tests/m
 
 ## Profilo e persistenza
 
-La shell risolve la directory di configurazione di `com.andrea.qaptar`, o `QAPTAR_PROFILE_DIR` se impostata. Ogni modulo legge e scrive la propria sezione di `config.json` tramite `PreferencesStore`. I run di trascrizione stanno nella directory `transcriptions/` e si ritrovano da un hash del percorso canonico del WAV (`compute_run_state_path`). Le opzioni dei run nei checkpoint e le impostazioni di trascrizione in `config.json` passano da un tipo che ne fissa il formato salvato ([stored_options.rs](../core/src/transcription/domain/stored_options.rs), `StoredDefaults` in [preferences.rs](../core/src/transcription/application/preferences.rs)): lì i filtri dei blocchi restano sotto `parakeet_tdt`, come prima che valessero per ogni modello.
+La shell risolve la directory di configurazione di `com.andrea.qaptar`, o `QAPTAR_PROFILE_DIR` se impostata. Ogni modulo legge e scrive la propria sezione di `config.json` tramite `PreferencesStore`. I run di trascrizione stanno nella directory `transcriptions/` e si ritrovano da un hash del percorso canonico del WAV (`compute_run_state_path`). Le opzioni dei run e le impostazioni di trascrizione si salvano così come sono i loro tipi ([`TranscriptionOptions`](../core/src/transcription/domain/mod.rs), `TranscriptionDefaults` in [preferences.rs](../core/src/transcription/application/preferences.rs)). Una sezione di `config.json` che non si legge vale come i suoi default; un checkpoint con un'altra `RUN_STATE_SCHEMA_VERSION` è rifiutato.
 
 ## Flussi principali
 
@@ -67,27 +67,41 @@ Per i profili PCM16 la quantizzazione applica un soft limiter conservativo e il 
 ### Trascrizione
 
 1. L’utente sceglie un WAV; se ha già un run, `TranscriptionService` lo riapre invece di avviarne uno nuovo.
-2. Prima di avviare, riprendere o rifare un blocco, il servizio controlla che la variante del modello del run sia sul computer (vedi [Modelli](#modelli)). Se manca e la richiesta non consente il download, non avvia nulla e risponde `ModelError::Missing`; la shell chiede se scaricarla o cercarla in una cartella.
+2. Prima di avviare, riprendere o rifare un blocco, il servizio controlla che il modello del run sia sul computer (vedi [Modelli](#modelli)). Se manca e la richiesta non consente il download, non avvia nulla e risponde `ModelError::Missing`; la shell chiede se scaricarlo o cercarlo in una cartella.
 3. Il servizio decodifica il WAV in mono 16 kHz tramite `WavSourcePort`.
 4. Pianifica i chunk (lunghezza e overlap) e salva lo stato del run tramite `RunStorePort`.
-5. Trova i file del modello, o li scarica se consentito, con il progresso del download.
-6. Trascrive un chunk alla volta con `TranscriptionEnginePort`, aggiornando lo stato del run. I filtri del run valgono per ogni modello e li applica il servizio: un chunk sotto le soglie di livello non arriva al modello, e un testo di sola punteggiatura su almeno 3 s viene scartato.
-7. A run completo scrive il `.txt` finale.
+5. Trova il file del modello, o lo scarica se consentito, con il progresso del download, e lo fa caricare al motore, che dice su quale dispositivo calcola.
+6. Trascrive un chunk alla volta con `TranscriptionEnginePort`, aggiornando lo stato del run. I filtri del run valgono per ogni modello e li applica il servizio: un chunk sotto le soglie di livello non arriva al modello, e un testo di sola punteggiatura su almeno 3 s viene scartato. Un testo vuoto o di sola punteggiatura che resta produce l’avviso `SuspiciousTranscript`.
+7. Unisce i chunk (vedi [Unione dei chunk](#unione-dei-chunk)) e, a run completo, scrive il `.txt` finale.
 
 Gli eventi del job arrivano alla shell come `TranscriptionEvent`. C’è un solo job alla volta (trascrizione, download del modello o ricerca in una cartella), e un run interrotto si riprende dal suo stato.
 
 ## Modelli
 
-I modelli non stanno nel repository. Il catalogo ([model_catalog.rs](../core/src/transcription/domain/model_catalog.rs)) è l'unico elenco dei modelli supportati: un run è accettato se nomina il suo repository. Elenca le due varianti di Parakeet v3 a un commit fissato: Bilanciato (encoder INT8, circa 725 MB) e Qualità (encoder FP32, circa 2,5 GB). Per ogni file dà nome, dimensione e hash blake3.
+I modelli non stanno nel repository. Il catalogo ([model_catalog.rs](../core/src/transcription/domain/model_catalog.rs)) è l'unico elenco dei modelli supportati: per ognuno un file GGUF di un repository di [`handy-computer`](https://huggingface.co/handy-computer) a un commit fissato, con nome, dimensione e hash blake3.
 
-- **Presenza.** Una variante è sul computer quando i suoi file stanno nei percorsi ricordati (chiave `transcription_models` di `config.json`, fuori dalle opzioni dei run e dai checkpoint) o nella cache Hugging Face (`HfHubModelStore`, `snapshots/<commit>/`, lo stesso formato di hf-hub e della libreria Python). Il controllo legge solo le dimensioni: niente hash e niente rete.
-- **Scegli cartella.** Percorre la cartella con le sottocartelle, calcola il blake3 solo dei file con una dimensione del catalogo e ricorda le varianti complete, anche con file rinominati. Il file dei pesi FP32 deve chiamarsi `encoder-model.onnx.data` e stare accanto al suo encoder, che lo cita per nome.
-- **Download.** Parte solo con il consenso dell'utente. Scarica nella cache i file mancanti, senza mai inviare token, riprende un download interrotto da `blobs/<etag>.incomplete` e confronta ogni file con il catalogo prima di metterlo nello snapshot. La cache si sposta con `HF_HUB_CACHE` o `HF_HOME`.
-- **Variante dei run.** I nuovi run usano la variante scelta nella lista delle impostazioni, Bilanciato per default. Il vecchio valore `auto` delle impostazioni si legge come Bilanciato; un run salvato con `auto` riprende con la variante scelta allora dall'hardware.
+| Nella shell | Modello | File | Lingua |
+| --- | --- | --- | --- |
+| Accurato, il default | Cohere Transcribe 03-2026, Q4_K_M | 1,56 GB | quella scelta nelle impostazioni, italiano per default, tra le 14 di `LANGUAGES` ([mod.rs](../core/src/transcription/domain/mod.rs)) |
+| Veloce | Parakeet TDT 0.6B v3, Q8_0 | 740 MB | la riconosce da solo |
 
-Il preprocessore è l'eccezione: `nemo128.onnx` (140 KB), lo spettrogramma mel di NeMo esportato nello stesso repository allo stesso commit (licenza CC-BY-4.0), sta nel repository accanto a [audio.rs](../core/src/transcription/infrastructure/ort/parakeet_tdt/audio.rs) ed entra nell'eseguibile. Serve a entrambe le varianti e gira sempre su CPU.
+Parakeet dà anche i tempi delle parole, Cohere no: decide come si uniscono i chunk.
 
-L’execution provider dell'encoder è DirectML su Windows, con fallback CPU se non si inizializza; CPU altrove.
+- **Presenza.** Un modello è sul computer quando il suo file sta nel percorso ricordato (chiave `transcription_models` di `config.json`, fuori dalle opzioni dei run e dai checkpoint) o nella cache Hugging Face (`HfHubModelStore`, `models--<repo>/snapshots/<commit>/<file>`, lo stesso formato di hf-hub e della libreria Python). Il controllo legge solo la dimensione: niente hash e niente rete.
+- **Scegli cartella.** Percorre la cartella con le sottocartelle, calcola il blake3 solo dei file con una dimensione del catalogo e ricorda i modelli trovati, anche con file rinominati.
+- **Download.** Parte solo con il consenso dell'utente. Scarica nella cache il file mancante, senza mai inviare token, riprende un download interrotto da `blobs/<etag>.incomplete` e confronta il file con il catalogo prima di metterlo nello snapshot. La cache si sposta con `HF_HUB_CACHE` o `HF_HOME`.
+- **Modello dei run.** I nuovi run usano il modello scelto nella lista delle impostazioni.
+
+Il motore ([transcribe_cpp_engine](../core/src/transcription/infrastructure/transcribe_cpp_engine/mod.rs)) tiene caricato il modello tra un chunk e l'altro e tra un job e l'altro, finché non cambiano file, calcolo o thread. Calcola sulla GPU tramite Metal su Apple Silicon; nello zip per Windows tramite Vulkan se il driver video lo offre, altrimenti sulla CPU, con il modulo adatto alle istruzioni del processore ([Windows](../README.md#windows)). L'impostazione **Solo CPU** esclude la GPU. Un job fermato interrompe anche il chunk in corso.
+
+## Unione dei chunk
+
+Due chunk vicini condividono la sovrapposizione del piano, che viene trascritta due volte. [merge_chunks.rs](../core/src/transcription/domain/merge_chunks.rs) tiene la prima metà dal chunk precedente e la seconda dal successivo, ciascuna lontana dal taglio del proprio chunk, e unisce tutto in un paragrafo.
+
+- **Per tempi**, con un modello che dà i tempi delle parole: ogni parola resta nel chunk in cui cade il suo centro rispetto al punto medio della sovrapposizione.
+- **Per testo**, con gli altri: allinea parola per parola le ultime parole del chunk precedente e le prime del successivo, senza maiuscole né punteggiatura, e taglia a metà della sovrapposizione trovata, come la pipeline di riconoscimento vocale di `transformers` fa con i token. Una sovrapposizione conta se almeno 2 parole e 3 su 5 coincidono; altrimenti i chunk si accostano.
+
+La stessa unione dà il testo che il job restituisce, anche fermato a metà, e quello del `.txt` finale.
 
 ## Riferimenti
 
