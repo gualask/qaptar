@@ -4,7 +4,6 @@ use std::ptr::{self, NonNull};
 use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::sync::mpsc::SyncSender;
 
 use coreaudio::audio_unit::audio_format::LinearPcmFlags;
 use coreaudio::audio_unit::macos_helpers::{
@@ -24,12 +23,19 @@ use objc2_core_audio::{
     kAudioObjectPropertyScopeGlobal, kAudioSubTapDriftCompensationKey, kAudioSubTapUIDKey,
     kAudioTapPropertyFormat,
 };
-use objc2_core_audio_types::{AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp};
+use objc2_core_audio_types::{
+    AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp,
+};
 use objc2_core_foundation::{
     CFArray, CFDictionary, CFMutableDictionary, CFRetained, CFString, kCFAllocatorDefault,
     kCFTypeArrayCallBacks, kCFTypeDictionaryKeyCallBacks, kCFTypeDictionaryValueCallBacks,
 };
 use objc2_foundation::{NSArray, NSNumber, NSString};
+
+use super::capture_ring::{CaptureReader, CaptureWriter, capture_ring};
+
+/// How much system audio the ring holds while the recording thread catches up.
+const RING_SECONDS: usize = 2;
 
 static AGGREGATE_INSTANCE_COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -52,18 +58,20 @@ pub struct CoreAudioLoopbackStats {
 }
 
 impl CoreAudioLoopbackStream {
-    pub fn new(
-        _config: &cpal::StreamConfig,
-        audio_tx: SyncSender<Vec<f32>>,
-    ) -> Result<Self, String> {
+    /// The stream and the end of the ring its samples arrive at.
+    pub fn new() -> Result<(Self, CaptureReader), String> {
         let aggregate = CoreAudioTapAggregate::from_default_output()?;
         let stream_config = aggregate.stream_config()?;
         configure_device_format(aggregate.aggregate_device_id, &stream_config)?;
+        let (writer, reader) = capture_ring(
+            usize::from(stream_config.channels),
+            RING_SECONDS.saturating_mul(stream_config.sample_rate as usize),
+        );
 
         let callback_count = Arc::new(AtomicUsize::new(0));
         let callback_sample_count = Arc::new(AtomicUsize::new(0));
         let mut io_proc_context = Box::new(IoProcContext {
-            audio_tx,
+            writer,
             callback_count: Arc::clone(&callback_count),
             callback_sample_count: Arc::clone(&callback_sample_count),
         });
@@ -81,7 +89,7 @@ impl CoreAudioLoopbackStream {
             return Err("AudioDeviceCreateIOProcID returned a null IOProcID".to_string());
         };
 
-        Ok(Self {
+        let stream = Self {
             aggregate: Some(aggregate),
             io_proc_id: Some(io_proc_id),
             io_proc_context: Some(io_proc_context),
@@ -89,7 +97,8 @@ impl CoreAudioLoopbackStream {
             callback_sample_count,
             stream_config,
             started: false,
-        })
+        };
+        Ok((stream, reader))
     }
 
     pub fn play(&mut self) -> Result<(), String> {
@@ -150,8 +159,9 @@ fn spawn_core_audio_cleanup(
     });
 }
 
+/// Only the IOProc touches it while the stream runs.
 struct IoProcContext {
-    audio_tx: SyncSender<Vec<f32>>,
+    writer: CaptureWriter,
     callback_count: Arc<AtomicUsize>,
     callback_sample_count: Arc<AtomicUsize>,
 }
@@ -169,67 +179,54 @@ unsafe extern "C-unwind" fn audio_device_io_proc(
         return 0;
     }
 
-    let context = unsafe { &*(client_data as *const IoProcContext) };
+    let context = unsafe { &mut *(client_data as *mut IoProcContext) };
     context.callback_count.fetch_add(1, Ordering::Relaxed);
-
-    let Some(block) = copy_audio_buffer_list_as_f32(unsafe { input_data.as_ref() }) else {
-        return 0;
-    };
+    let samples = push_audio_buffer_list(unsafe { input_data.as_ref() }, &mut context.writer);
     context
         .callback_sample_count
-        .fetch_add(block.len(), Ordering::Relaxed);
-
-    if !block.is_empty() {
-        let _ = context.audio_tx.try_send(block);
-    }
-
+        .fetch_add(samples, Ordering::Relaxed);
     0
 }
 
-fn copy_audio_buffer_list_as_f32(buffer_list: &AudioBufferList) -> Option<Vec<f32>> {
+/// Writes the callback's samples to the ring, interleaving them when CoreAudio
+/// delivers one buffer per channel, without allocating.
+fn push_audio_buffer_list(buffer_list: &AudioBufferList, writer: &mut CaptureWriter) -> usize {
     let buffer_count = buffer_list.mNumberBuffers as usize;
     if buffer_count == 0 {
-        return None;
+        return 0;
     }
-
     let buffers = unsafe { slice::from_raw_parts(buffer_list.mBuffers.as_ptr(), buffer_count) };
-    if buffer_count == 1 {
-        let buffer = buffers[0];
-        if buffer.mData.is_null() || buffer.mDataByteSize < mem::size_of::<f32>() as u32 {
-            return None;
+    let samples_of = |buffer: &AudioBuffer| -> &[f32] {
+        if buffer.mData.is_null() {
+            return &[];
         }
+        let len = buffer.mDataByteSize as usize / mem::size_of::<f32>();
+        unsafe { slice::from_raw_parts(buffer.mData as *const f32, len) }
+    };
 
-        let sample_count = buffer.mDataByteSize as usize / mem::size_of::<f32>();
-        let samples = unsafe { slice::from_raw_parts(buffer.mData as *const f32, sample_count) };
-        return Some(samples.to_vec());
+    if let [buffer] = buffers {
+        let samples = samples_of(buffer);
+        writer.push(samples.len(), samples.iter().copied());
+        return samples.len();
     }
 
-    let mut channel_samples = Vec::with_capacity(buffer_count);
-    let mut frame_count = usize::MAX;
-    for buffer in buffers {
-        if buffer.mData.is_null() || buffer.mDataByteSize < mem::size_of::<f32>() as u32 {
-            continue;
-        }
-
-        let samples_in_buffer = buffer.mDataByteSize as usize / mem::size_of::<f32>();
-        let samples =
-            unsafe { slice::from_raw_parts(buffer.mData as *const f32, samples_in_buffer) };
-        frame_count = frame_count.min(samples.len());
-        channel_samples.push(samples);
+    let frames = buffers
+        .iter()
+        .map(|buffer| samples_of(buffer).len())
+        .min()
+        .unwrap_or(0);
+    let len = frames * buffer_count;
+    if buffers.iter().any(|buffer| samples_of(buffer).is_empty()) {
+        // A channel without data: the frames cannot be put together.
+        let delivered = buffers.iter().map(|buffer| samples_of(buffer).len()).sum();
+        writer.drop_samples(delivered);
+        return 0;
     }
-
-    if channel_samples.is_empty() || frame_count == 0 {
-        return None;
-    }
-
-    let mut interleaved = Vec::with_capacity(frame_count * channel_samples.len());
-    for frame in 0..frame_count {
-        for samples in &channel_samples {
-            interleaved.push(samples[frame]);
-        }
-    }
-
-    Some(interleaved)
+    writer.push(
+        len,
+        (0..frames).flat_map(|frame| buffers.iter().map(move |buffer| samples_of(buffer)[frame])),
+    );
+    len
 }
 
 fn configure_device_format(

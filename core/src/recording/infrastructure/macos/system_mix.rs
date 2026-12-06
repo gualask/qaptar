@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, SyncSender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::Sample;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -11,13 +11,19 @@ use crate::recording::infrastructure::pipeline::AudioPipeline;
 use crate::shared::audio::dsp::{SampleQueue, mixer};
 use crate::shared::audio::{AudioSpec, SampleFormat};
 
+use super::capture_ring::{CaptureReader, CaptureWriter, capture_ring};
+
 const COMPONENT: &str = "macos_core_audio";
-const CAPTURE_CHANNEL_CAPACITY: usize = 16;
-const RECV_TIMEOUT: Duration = Duration::from_millis(100);
+/// After this long without system audio, the microphone is written on its own.
+const RENDER_SILENCE: Duration = Duration::from_millis(100);
+/// How long the loop sleeps when no audio is waiting.
+const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const MIC_QUEUE_SECONDS: usize = 5;
+const MIC_RING_SECONDS: usize = 2;
 
 struct MicCapture {
     stream: cpal::Stream,
+    reader: CaptureReader,
     channels: usize,
 }
 
@@ -45,13 +51,9 @@ pub fn record_system_mix_to_wav(
         .default_output_config()
         .map_err(|e| format!("default_output_config failed: {e}"))?;
     let sample_format = supported_config.sample_format();
-    let requested_stream_config = supported_config.config();
 
-    let (system_tx, system_rx) = mpsc::sync_channel(CAPTURE_CHANNEL_CAPACITY);
-    let (mic_tx, mic_rx) = mpsc::sync_channel(CAPTURE_CHANNEL_CAPACITY);
     let (error_tx, error_rx) = mpsc::sync_channel(2);
-    let mut stream =
-        super::core_audio_tap::CoreAudioLoopbackStream::new(&requested_stream_config, system_tx)?;
+    let (mut stream, mut system_reader) = super::core_audio_tap::CoreAudioLoopbackStream::new()?;
     let stream_config = stream.stream_config();
     let input_spec = AudioSpec {
         sample_rate_hz: stream_config.sample_rate,
@@ -73,7 +75,7 @@ pub fn record_system_mix_to_wav(
         ],
     );
 
-    let mic_capture = build_mic_stream(&host, input_spec, mic_mode, mic_tx, error_tx.clone())?;
+    let mut mic_capture = build_mic_stream(&host, input_spec, mic_mode, error_tx.clone())?;
     let mut pipeline = AudioPipeline::create(path, input_spec, out_spec)?;
     let mut output_meter = crate::shared::audio::dsp::Meter::new(Duration::from_millis(100));
     let mut mic_meter = crate::shared::audio::dsp::Meter::new(Duration::from_millis(100));
@@ -82,7 +84,9 @@ pub fn record_system_mix_to_wav(
         .saturating_mul(input_spec.sample_rate_hz as usize)
         .saturating_mul(out_channels);
     let mut mic_queue = SampleQueue::new(max_mic_samples);
+    let mut mic_block = Vec::new();
     let mut mic_mapped = Vec::new();
+    let mut render_block = Vec::new();
     let mut mixed = Vec::new();
     let mut mic_tmp = Vec::new();
     let mut last_mic_frame = vec![0.0; out_channels];
@@ -106,63 +110,48 @@ pub fn record_system_mix_to_wav(
 
         // Discard mic audio captured before the loopback delivered anything, so the
         // mic head start doesn't become a constant mix misalignment.
-        while mic_rx.try_recv().is_ok() {}
+        if let Some(mic_capture) = mic_capture.as_mut() {
+            mic_capture.reader.clear();
+        }
+        let mut last_render = Instant::now();
 
         while !controls.stop.load(Ordering::Relaxed) {
             if let Ok(err) = error_rx.try_recv() {
                 return Err(err);
             }
 
-            if let Some(mic_capture) = mic_capture.as_ref() {
-                drain_mic_blocks(
-                    &mic_rx,
-                    mic_capture.channels,
-                    out_channels,
-                    controls,
-                    &mut mic_queue,
-                    &mut mic_mapped,
-                    &mut mic_meter,
-                )?;
+            if system_reader.read_into(&mut render_block) == 0 {
+                // The tap goes quiet when no process is rendering audio, so a
+                // mic-only session would otherwise never write anything. Feed the
+                // mixer a silent render block sized to the queued mic audio; the
+                // mic capture rate paces the writes.
+                if let Some(mic_capture) = mic_capture.as_mut() {
+                    drain_mic(
+                        mic_capture,
+                        out_channels,
+                        controls,
+                        &mut mic_queue,
+                        &mut mic_block,
+                        &mut mic_mapped,
+                        &mut mic_meter,
+                    )?;
+                }
+                let mic_samples = mic_queue.available() / out_channels * out_channels;
+                if !mic_enabled || mic_samples == 0 || last_render.elapsed() < RENDER_SILENCE {
+                    std::thread::sleep(POLL_INTERVAL);
+                    continue;
+                }
+                render_block.resize(mic_samples, 0.0);
             }
+            last_render = Instant::now();
 
-            let render_block = match system_rx.recv_timeout(RECV_TIMEOUT) {
-                Ok(block) => {
-                    if !block.len().is_multiple_of(out_channels) {
-                        return Err(
-                            "macOS loopback block is not aligned to whole frames".to_string()
-                        );
-                    }
-                    block
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    // The tap goes quiet when no process is rendering audio, so a
-                    // mic-only session would otherwise never write anything. Feed the
-                    // mixer a silent render block sized to the queued mic audio; the
-                    // mic capture rate paces the writes.
-                    if !mic_enabled {
-                        continue;
-                    }
-                    let mic_samples = mic_queue.available() / out_channels * out_channels;
-                    if mic_samples == 0 {
-                        continue;
-                    }
-                    vec![0.0; mic_samples]
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    if controls.stop.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    return Err("macOS loopback stream disconnected".to_string());
-                }
-            };
-
-            if let Some(mic_capture) = mic_capture.as_ref() {
-                drain_mic_blocks(
-                    &mic_rx,
-                    mic_capture.channels,
+            if let Some(mic_capture) = mic_capture.as_mut() {
+                drain_mic(
+                    mic_capture,
                     out_channels,
                     controls,
                     &mut mic_queue,
+                    &mut mic_block,
                     &mut mic_mapped,
                     &mut mic_meter,
                 )?;
@@ -200,7 +189,10 @@ pub fn record_system_mix_to_wav(
 
     let loopback_stats = stream.stats();
     drop(stream);
-    drop(mic_capture);
+    log_dropped_samples("system", system_reader.dropped_samples());
+    if let Some(mic_capture) = mic_capture {
+        log_dropped_samples("microphone", mic_capture.reader.dropped_samples());
+    }
 
     let capture_result = capture_result.and_then(|()| {
         if written_samples == 0 {
@@ -230,7 +222,6 @@ fn build_mic_stream(
     host: &cpal::Host,
     master_spec: AudioSpec,
     mic_mode: MicMode,
-    mic_tx: SyncSender<Vec<f32>>,
     error_tx: SyncSender<String>,
 ) -> Result<Option<MicCapture>, String> {
     if mic_mode == MicMode::Off {
@@ -265,17 +256,23 @@ fn build_mic_stream(
         ],
     );
 
+    let channels = usize::from(mic_spec.channels);
+    let (writer, reader) = capture_ring(
+        channels,
+        MIC_RING_SECONDS.saturating_mul(mic_spec.sample_rate_hz as usize),
+    );
     let stream = build_input_stream_for_format(
         &device,
         &stream_config,
         sample_format,
-        mic_tx,
+        writer,
         error_tx,
         "microphone",
     )?;
     Ok(Some(MicCapture {
         stream,
-        channels: mic_spec.channels as usize,
+        reader,
+        channels,
     }))
 }
 
@@ -322,46 +319,46 @@ fn build_input_stream_for_format(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
     sample_format: cpal::SampleFormat,
-    audio_tx: SyncSender<Vec<f32>>,
+    writer: CaptureWriter,
     error_tx: SyncSender<String>,
     label: &'static str,
 ) -> Result<cpal::Stream, String> {
     match sample_format {
         cpal::SampleFormat::F32 => {
-            build_input_stream_typed::<f32>(device, config, audio_tx, error_tx, label, "f32")
+            build_input_stream_typed::<f32>(device, config, writer, error_tx, label, "f32")
         }
         cpal::SampleFormat::F64 => {
-            build_input_stream_typed::<f64>(device, config, audio_tx, error_tx, label, "f64")
+            build_input_stream_typed::<f64>(device, config, writer, error_tx, label, "f64")
         }
         cpal::SampleFormat::I8 => {
-            build_input_stream_typed::<i8>(device, config, audio_tx, error_tx, label, "i8")
+            build_input_stream_typed::<i8>(device, config, writer, error_tx, label, "i8")
         }
         cpal::SampleFormat::I16 => {
-            build_input_stream_typed::<i16>(device, config, audio_tx, error_tx, label, "i16")
+            build_input_stream_typed::<i16>(device, config, writer, error_tx, label, "i16")
         }
         cpal::SampleFormat::I24 => {
-            build_input_stream_typed::<cpal::I24>(device, config, audio_tx, error_tx, label, "i24")
+            build_input_stream_typed::<cpal::I24>(device, config, writer, error_tx, label, "i24")
         }
         cpal::SampleFormat::I32 => {
-            build_input_stream_typed::<i32>(device, config, audio_tx, error_tx, label, "i32")
+            build_input_stream_typed::<i32>(device, config, writer, error_tx, label, "i32")
         }
         cpal::SampleFormat::I64 => {
-            build_input_stream_typed::<i64>(device, config, audio_tx, error_tx, label, "i64")
+            build_input_stream_typed::<i64>(device, config, writer, error_tx, label, "i64")
         }
         cpal::SampleFormat::U8 => {
-            build_input_stream_typed::<u8>(device, config, audio_tx, error_tx, label, "u8")
+            build_input_stream_typed::<u8>(device, config, writer, error_tx, label, "u8")
         }
         cpal::SampleFormat::U16 => {
-            build_input_stream_typed::<u16>(device, config, audio_tx, error_tx, label, "u16")
+            build_input_stream_typed::<u16>(device, config, writer, error_tx, label, "u16")
         }
         cpal::SampleFormat::U24 => {
-            build_input_stream_typed::<cpal::U24>(device, config, audio_tx, error_tx, label, "u24")
+            build_input_stream_typed::<cpal::U24>(device, config, writer, error_tx, label, "u24")
         }
         cpal::SampleFormat::U32 => {
-            build_input_stream_typed::<u32>(device, config, audio_tx, error_tx, label, "u32")
+            build_input_stream_typed::<u32>(device, config, writer, error_tx, label, "u32")
         }
         cpal::SampleFormat::U64 => {
-            build_input_stream_typed::<u64>(device, config, audio_tx, error_tx, label, "u64")
+            build_input_stream_typed::<u64>(device, config, writer, error_tx, label, "u64")
         }
         other => Err(format!(
             "unsupported macOS {label} sample format for recording: {other:?}"
@@ -372,7 +369,7 @@ fn build_input_stream_for_format(
 fn build_input_stream_typed<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
-    audio_tx: SyncSender<Vec<f32>>,
+    mut writer: CaptureWriter,
     error_tx: SyncSender<String>,
     label: &'static str,
     format_label: &'static str,
@@ -389,7 +386,7 @@ where
         .build_input_stream(
             *config,
             move |data: &[T], _| {
-                send_capture_block(&audio_tx, data.iter().map(|&v| f32::from_sample(v)));
+                writer.push(data.len(), data.iter().map(|&v| f32::from_sample(v)));
             },
             error_callback,
             None,
@@ -397,33 +394,37 @@ where
         .map_err(|e| format!("build_input_stream({label}, {format_label}) failed: {e}"))
 }
 
-fn send_capture_block<I>(tx: &SyncSender<Vec<f32>>, samples: I)
-where
-    I: IntoIterator<Item = f32>,
-{
-    let block: Vec<f32> = samples.into_iter().collect();
-    if block.is_empty() {
-        return;
-    }
-    let _ = tx.try_send(block);
-}
-
-fn drain_mic_blocks(
-    mic_rx: &mpsc::Receiver<Vec<f32>>,
-    mic_channels: usize,
+fn drain_mic(
+    mic: &mut MicCapture,
     out_channels: usize,
     controls: &RecordingControls,
     mic_queue: &mut SampleQueue,
+    mic_block: &mut Vec<f32>,
     mic_mapped: &mut Vec<f32>,
     mic_meter: &mut crate::shared::audio::dsp::Meter,
 ) -> Result<(), String> {
-    while let Ok(block) = mic_rx.try_recv() {
-        append_channel_mapped_interleaved(mic_mapped, &block, mic_channels, out_channels)?;
-        let mic_gain = f32::from_bits(controls.mic_gain_amp_bits.load(Ordering::Relaxed));
-        emit_mic_meter(controls, mic_meter, mic_gain, mic_mapped);
-        mic_queue.push_slice(mic_mapped);
+    if mic.reader.read_into(mic_block) == 0 {
+        return Ok(());
     }
+    append_channel_mapped_interleaved(mic_mapped, mic_block, mic.channels, out_channels)?;
+    let mic_gain = f32::from_bits(controls.mic_gain_amp_bits.load(Ordering::Relaxed));
+    emit_mic_meter(controls, mic_meter, mic_gain, mic_mapped);
+    mic_queue.push_slice(mic_mapped);
     Ok(())
+}
+
+/// Audio lost because the recording thread fell behind the capture.
+fn log_dropped_samples(source: &str, dropped: usize) {
+    if dropped == 0 {
+        return;
+    }
+    let dropped = dropped.to_string();
+    crate::recording::application::DEBUG_LOG.event(
+        "warn",
+        COMPONENT,
+        "capture_samples_dropped",
+        &[("source", source), ("samples", dropped.as_str())],
+    );
 }
 
 fn append_channel_mapped_interleaved(
