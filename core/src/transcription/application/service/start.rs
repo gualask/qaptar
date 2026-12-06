@@ -42,7 +42,7 @@ impl TranscriptionService {
         }
         let base_options = defaults.to_options();
         self.models
-            .ensure_available(&base_options, allow_model_download)?;
+            .ensure_available(base_options.model, allow_model_download)?;
 
         let job_id = self.ensure_idle()?;
         let wav_path_display = wav_path.display().to_string();
@@ -115,7 +115,7 @@ impl TranscriptionService {
             Err(error) => return Err(error),
         }
         self.models
-            .ensure_available(&req.defaults.to_options(), req.allow_model_download)?;
+            .ensure_available(req.defaults.model, req.allow_model_download)?;
         let archive = self.ports.run_store.archive(run_state_path)?;
         self.start(req)?;
         Ok(RestartOutcome::Restarted { archive })
@@ -124,7 +124,6 @@ impl TranscriptionService {
     pub fn resume(&self, req: ResumeTranscriptionRequest) -> AppResult<()> {
         let ResumeTranscriptionRequest {
             run_state_path,
-            overrides,
             start_from_chunk,
             allow_model_download,
             on_started,
@@ -135,7 +134,6 @@ impl TranscriptionService {
             on_finished,
         } = req;
 
-        crate::transcription::domain::validate_override_patch(&overrides)?;
         let wav_path = self.checked_run(&run_state_path, allow_model_download)?;
         let job_id = self.ensure_idle()?;
 
@@ -144,7 +142,6 @@ impl TranscriptionService {
 
         let mode = RunWorkerMode::Resume {
             run_state_path: run_state_path.clone(),
-            overrides,
             start_from_chunk,
         };
         let callbacks = WorkerCallbacks {
@@ -192,7 +189,6 @@ impl TranscriptionService {
         let RedoChunkTranscriptionRequest {
             run_state_path,
             chunk_index,
-            overrides,
             allow_model_download,
             on_started,
             on_progress,
@@ -202,7 +198,6 @@ impl TranscriptionService {
             on_finished,
         } = req;
 
-        crate::transcription::domain::validate_override_patch(&overrides)?;
         let wav_path = self.checked_run(&run_state_path, allow_model_download)?;
         let job_id = self.ensure_idle()?;
 
@@ -212,7 +207,6 @@ impl TranscriptionService {
         let mode = RunWorkerMode::RedoOne {
             run_state_path: run_state_path.clone(),
             chunk_index,
-            overrides,
         };
         let callbacks = WorkerCallbacks {
             on_started,
@@ -260,7 +254,7 @@ impl TranscriptionService {
     fn checked_run(&self, run_state_path: &Path, allow_model_download: bool) -> AppResult<String> {
         let run = self.ports.run_store.load(run_state_path)?;
         self.models
-            .ensure_available(&run.base_options, allow_model_download)?;
+            .ensure_available(run.base_options.model, allow_model_download)?;
         Ok(run.wav.path)
     }
 

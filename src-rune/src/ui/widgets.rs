@@ -297,6 +297,17 @@ impl<S: 'static> SelectChip<S> {
         pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
         layer: &mut Vec<El>,
     ) -> El {
+        let title = self.title;
+        chip(title, self.menu(open, pick, layer))
+    }
+
+    /// The menu alone, for a row that names the setting itself.
+    pub fn menu(
+        self,
+        open: Option<&'static str>,
+        pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
+        layer: &mut Vec<El>,
+    ) -> El {
         let Self {
             key,
             title,
@@ -331,7 +342,7 @@ impl<S: 'static> SelectChip<S> {
         if details.iter().any(Option::is_some) {
             select = select.details(&details);
         }
-        chip(title, select.build(kit(), layer))
+        select.build(kit(), layer)
     }
 }
 

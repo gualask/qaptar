@@ -2,29 +2,21 @@ use serde::{Deserialize, Serialize};
 
 mod errors;
 mod events;
-mod hardware;
-mod merge_timestamped_chunks;
+mod merge_chunks;
 mod model_catalog;
-mod parakeet_choice;
 mod run_plan;
 mod run_state;
 mod runs;
-mod stored_options;
 mod transcript_filters;
 
 pub use errors::{ModelError, RunError};
-pub use events::TranscriptionEvent;
-pub use hardware::{ArchKind, HardwareCapabilities, OsKind};
-pub use merge_timestamped_chunks::merge_timestamped_chunks;
+pub use events::{EngineWarning, TranscriptionEvent};
+pub use merge_chunks::merge_chunks;
 pub use model_catalog::{
-    CatalogFile, HashedFile, MODEL_COMMIT, MODEL_REPO_ID, MODEL_VARIANTS, ModelFileRole,
-    ModelVariant, ParakeetModelFiles, catalog_sizes, is_catalog_model, match_variants,
-    model_variant,
+    CATALOG, CatalogModel, HashedFile, catalog_model, catalog_sizes, match_models,
 };
-pub use parakeet_choice::{ParakeetChoiceReason, ResolvedParakeetChoice, resolve_parakeet_choice};
 pub use run_plan::{
-    DEFAULT_MAX_NEW_TOKENS, RUN_STATE_SCHEMA_VERSION, apply_options_patch, compute_chunk_plan,
-    final_text_if_complete, new_run_state, validate_override_patch,
+    RUN_STATE_SCHEMA_VERSION, compute_chunk_plan, final_text_if_complete, new_run_state,
 };
 pub use run_state::{
     ChunkRunState, ChunkStatus, TranscriptionChunkResult, TranscriptionRunChunking,
@@ -34,97 +26,77 @@ pub use runs::{
     KEEP_RECENT_RUNS, RUN_LIST_LIMIT, TranscriptionRunListItem, checkpoint_is_recoverable,
     final_text_path,
 };
-pub use transcript_filters::{
-    SkipLowLevelAudio, SkipLowLevelAudioPatch, TranscriptFilters, TranscriptFiltersPatch,
-};
+pub use transcript_filters::{SkipLowLevelAudio, TranscriptFilters};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct ModelRef {
-    pub repo_id: String,
-    pub revision: Option<String>,
+/// The models Qaptar runs. Cohere is the default: more accurate, and about
+/// three times slower than Parakeet.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum TranscriptionModel {
+    #[default]
+    Cohere,
+    Parakeet,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct ModelRefPatch {
-    pub repo_id: Option<String>,
-    pub revision: Option<Option<String>>,
+impl TranscriptionModel {
+    pub const ALL: [Self; 2] = [Self::Cohere, Self::Parakeet];
+
+    /// Whether the model tells the language itself, and so takes no hint.
+    pub fn detects_language(self) -> bool {
+        matches!(self, Self::Parakeet)
+    }
+
+    /// Whether the model gives each word's time.
+    pub fn has_word_timestamps(self) -> bool {
+        matches!(self, Self::Parakeet)
+    }
 }
 
-/// Checkpoints keep these in the layout of
-/// [`StoredOptions`](stored_options::StoredOptions).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(
-    from = "stored_options::StoredOptions",
-    into = "stored_options::StoredOptions"
-)]
-pub struct TranscriptionOptions {
-    pub model: ModelRef,
-    pub language: Option<String>,
-    pub return_timestamps: bool,
-    pub max_new_tokens: usize,
-    /// Best-effort CPU limit for ORT sessions. 0 means "ORT default".
-    pub cpu_threads: u16,
-    pub filters: TranscriptFilters,
-    pub parakeet_tdt: ParakeetTdtTuning,
-}
+/// The languages a run can name: every one Cohere transcribes, by ISO code.
+pub const LANGUAGES: [&str; 14] = [
+    "it", "en", "fr", "de", "es", "pt", "nl", "pl", "el", "ar", "ja", "zh", "vi", "ko",
+];
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(
-    from = "stored_options::StoredOptionsPatch",
-    into = "stored_options::StoredOptionsPatch"
-)]
-pub struct TranscriptionOptionsPatch {
-    pub model: Option<ModelRefPatch>,
-    pub language: Option<Option<String>>,
-    pub return_timestamps: Option<bool>,
-    pub max_new_tokens: Option<usize>,
-    pub filters: Option<TranscriptFiltersPatch>,
-    pub parakeet_tdt: Option<ParakeetTdtTuningPatch>,
-}
+pub const DEFAULT_LANGUAGE: &str = "it";
 
-/// What only Parakeet has.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct ParakeetTdtTuning {
-    pub encoder_backend: ParakeetEncoderBackend,
-    pub precision_override: ParakeetPrecisionOverride,
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct ParakeetTdtTuningPatch {
-    pub encoder_backend: Option<ParakeetEncoderBackend>,
-    pub precision_override: Option<ParakeetPrecisionOverride>,
-}
-
+/// Where the model computes.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum ParakeetEncoderBackend {
+pub enum ComputeBackend {
+    /// The GPU when there is one, else the CPU.
     #[default]
     Auto,
     CpuOnly,
 }
 
-/// The encoder precision a run uses. `Auto`, which let the hardware decide,
-/// is no longer offered but stays readable: checkpoints keep it, and a run
-/// resumed with it picks the variant it picked before.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ParakeetPrecisionOverride {
-    #[default]
-    Auto,
-    Quality,
-    Balanced,
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TranscriptionOptions {
+    pub model: TranscriptionModel,
+    /// One of [`LANGUAGES`].
+    pub language: String,
+    /// CPU threads; 0 lets the engine choose.
+    pub cpu_threads: u16,
+    pub backend: ComputeBackend,
+    pub filters: TranscriptFilters,
 }
 
-/// Concrete precision after the policy resolves user intent + hardware.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ParakeetResolvedPrecision {
-    /// Encoder FP32, decoder_joint FP32.
-    Quality,
-    /// Encoder INT8, decoder_joint FP32.
-    Balanced,
+impl Default for TranscriptionOptions {
+    fn default() -> Self {
+        Self {
+            model: TranscriptionModel::default(),
+            language: DEFAULT_LANGUAGE.to_string(),
+            cpu_threads: 0,
+            backend: ComputeBackend::default(),
+            filters: TranscriptFilters::default(),
+        }
+    }
+}
+
+impl TranscriptionOptions {
+    /// The language to tell the model, when it does not detect it itself.
+    pub fn language_hint(&self) -> Option<&str> {
+        (!self.model.detects_language()).then_some(self.language.as_str())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -138,4 +110,38 @@ pub struct Segment {
 pub struct Transcript {
     pub text: String,
     pub segments: Option<Vec<Segment>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(model: TranscriptionModel) -> TranscriptionOptions {
+        TranscriptionOptions {
+            model,
+            language: "en".into(),
+            ..TranscriptionOptions::default()
+        }
+    }
+
+    #[test]
+    fn only_a_model_that_cannot_tell_the_language_gets_it() {
+        assert_eq!(
+            options(TranscriptionModel::Cohere).language_hint(),
+            Some("en")
+        );
+        assert_eq!(options(TranscriptionModel::Parakeet).language_hint(), None);
+    }
+
+    #[test]
+    fn options_are_saved_by_name() {
+        let saved = serde_json::to_value(options(TranscriptionModel::Parakeet)).unwrap();
+
+        assert_eq!(saved["model"], "parakeet");
+        assert_eq!(saved["backend"], "auto");
+        assert_eq!(
+            serde_json::from_value::<TranscriptionOptions>(saved).unwrap(),
+            options(TranscriptionModel::Parakeet)
+        );
+    }
 }

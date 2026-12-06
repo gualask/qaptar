@@ -69,9 +69,8 @@ mod tests {
 
     use crate::shared::kernel::error::{AppError, AppResult};
     use crate::transcription::application::ports::{
-        DecodedWav, HardwareProbePort, ModelFilesPort, ModelStorePort, RunStorePort,
-        TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
-        TranscriptionPorts, WavSourcePort,
+        DecodedWav, ModelFilesPort, ModelStorePort, ResolvedModel, RunStorePort,
+        TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionPorts, WavSourcePort,
     };
     use crate::transcription::application::preferences::TranscriptionDefaults;
     use crate::transcription::application::service::TranscriptionService;
@@ -79,18 +78,23 @@ mod tests {
         RestartOutcome, StartOutcome, StartTranscriptionRequest,
     };
     use crate::transcription::domain::{
-        ArchKind, HardwareCapabilities, HashedFile, ModelError, ModelVariant, OsKind,
-        ParakeetModelFiles, ParakeetResolvedPrecision, RunError, TranscriptionRunListItem,
-        TranscriptionRunState, TranscriptionRunWavRef,
+        CatalogModel, HashedFile, ModelError, RunError, Transcript, TranscriptionModel,
+        TranscriptionOptions, TranscriptionRunListItem, TranscriptionRunState,
+        TranscriptionRunWavRef,
     };
 
     struct NoEngine;
 
     impl TranscriptionEnginePort for NoEngine {
-        fn transcribe(
+        fn load(
             &self,
-            _req: TranscriptionEngineRequest<'_>,
-        ) -> AppResult<TranscriptionEngineResponse> {
+            _model: &ResolvedModel,
+            _options: &TranscriptionOptions,
+        ) -> AppResult<String> {
+            unreachable!("these tests never load a model")
+        }
+
+        fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<Transcript> {
             unreachable!("these tests never transcribe")
         }
     }
@@ -101,20 +105,16 @@ mod tests {
     }
 
     impl ModelStorePort for Store {
-        fn find(&self, _variant: &ModelVariant) -> Option<ParakeetModelFiles> {
-            self.has_model.then(|| ParakeetModelFiles {
-                encoder: "store/encoder".into(),
-                decoder: "store/decoder".into(),
-                vocab: "store/vocab".into(),
-            })
+        fn find(&self, _model: &CatalogModel) -> Option<PathBuf> {
+            self.has_model.then(|| "store/model.gguf".into())
         }
 
         fn download(
             &self,
-            _variant: &ModelVariant,
+            _model: &CatalogModel,
             _on_bytes: &mut dyn FnMut(u64),
             _should_cancel: &dyn Fn() -> bool,
-        ) -> AppResult<ParakeetModelFiles> {
+        ) -> AppResult<PathBuf> {
             unreachable!("these tests never download")
         }
     }
@@ -132,19 +132,6 @@ mod tests {
             _should_cancel: &dyn Fn() -> bool,
         ) -> AppResult<Vec<HashedFile>> {
             unreachable!("these tests never search")
-        }
-    }
-
-    impl HardwareProbePort for NoEngine {
-        fn capabilities(&self) -> HardwareCapabilities {
-            HardwareCapabilities {
-                os: OsKind::Windows,
-                arch: ArchKind::X86_64,
-                has_avx2: false,
-                has_avx_vnni: false,
-                has_avx512_vnni: false,
-                apple_silicon: false,
-            }
         }
     }
 
@@ -194,7 +181,7 @@ mod tests {
         fn load(&self, run_state_path: &Path) -> AppResult<TranscriptionRunState> {
             match self.checkpoints.lock().unwrap().get(run_state_path) {
                 Some(error) => Err(error()),
-                None => Err(AppError::NotFound { what: "run".into() }),
+                None => Err(AppError::not_found("run")),
             }
         }
         fn save(&self, _: &Path, _: &TranscriptionRunState) -> AppResult<()> {
@@ -239,7 +226,6 @@ mod tests {
                 engine: Arc::new(NoEngine),
                 model_store: Arc::new(Store { has_model }),
                 model_files: Arc::new(NoEngine),
-                hardware: Arc::new(NoEngine),
                 wav_source: Arc::new(NoEngine),
                 run_store: Arc::clone(runs) as Arc<dyn RunStorePort>,
             },
@@ -247,9 +233,9 @@ mod tests {
         )
     }
 
-    fn missing_model(error: &AppError) -> Option<ParakeetResolvedPrecision> {
+    fn missing_model(error: &AppError) -> Option<TranscriptionModel> {
         match error.rule::<ModelError>()? {
-            ModelError::Missing(precision) => Some(*precision),
+            ModelError::Missing(model) => Some(*model),
             ModelError::Download(_) => None,
         }
     }
@@ -353,10 +339,7 @@ mod tests {
 
         let refused = service.start(request("meeting.wav")).unwrap_err();
 
-        assert_eq!(
-            missing_model(&refused),
-            Some(ParakeetResolvedPrecision::Balanced)
-        );
+        assert_eq!(missing_model(&refused), Some(TranscriptionModel::Cohere));
         assert!(!service.is_busy());
 
         let allowed = StartTranscriptionRequest {

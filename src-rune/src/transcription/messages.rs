@@ -3,7 +3,7 @@
 use qaptar_core::shared::kernel::error::AppError;
 use qaptar_core::transcription::{
     ModelJobOutcome, ModelProgress,
-    domain::{ModelError, ParakeetResolvedPrecision, RunError, TranscriptionEvent},
+    domain::{EngineWarning, ModelError, RunError, TranscriptionEvent, TranscriptionModel},
 };
 
 use crate::ui::errors::UserText;
@@ -12,11 +12,8 @@ use crate::ui::errors::UserText;
 pub fn rule_text(error: &AppError) -> Option<String> {
     if let Some(error) = error.rule::<ModelError>() {
         return Some(match error {
-            ModelError::Missing(precision) => {
-                format!(
-                    "Il modello {} non è sul computer.",
-                    variant_name(*precision)
-                )
+            ModelError::Missing(model) => {
+                format!("Il modello {} non è sul computer.", model_name(*model))
             }
             ModelError::Download(reason) => {
                 format!("Download del modello non riuscito: {reason}.")
@@ -43,19 +40,45 @@ pub fn rule_text(error: &AppError) -> Option<String> {
     })
 }
 
-/// The variant's name in the model list.
-pub fn variant_name(precision: ParakeetResolvedPrecision) -> &'static str {
-    match precision {
-        ParakeetResolvedPrecision::Balanced => "Bilanciato",
-        ParakeetResolvedPrecision::Quality => "Qualità",
+/// The model's name in the model list and in messages.
+pub fn model_name(model: TranscriptionModel) -> &'static str {
+    match model {
+        TranscriptionModel::Cohere => "Accurato",
+        TranscriptionModel::Parakeet => "Veloce",
     }
 }
 
-/// What the variant trades, under its name.
-pub fn variant_detail(precision: ParakeetResolvedPrecision) -> &'static str {
-    match precision {
-        ParakeetResolvedPrecision::Balanced => "INT8: veloce e leggero, per ogni computer.",
-        ParakeetResolvedPrecision::Quality => "FP32: un po' più preciso, più lento e pesante.",
+/// What the model is and what it trades, under its name.
+pub fn model_detail(model: TranscriptionModel) -> &'static str {
+    match model {
+        TranscriptionModel::Cohere => {
+            "Cohere Transcribe: il più preciso, sulla lingua scelta qui sotto."
+        }
+        TranscriptionModel::Parakeet => {
+            "Parakeet v3: circa tre volte più veloce e più leggero, riconosce da solo la \
+             lingua; perde qualche parola in più."
+        }
+    }
+}
+
+/// A language's name, from its code in `LANGUAGES`.
+pub fn language_name(code: &str) -> &str {
+    match code {
+        "it" => "Italiano",
+        "en" => "Inglese",
+        "fr" => "Francese",
+        "de" => "Tedesco",
+        "es" => "Spagnolo",
+        "pt" => "Portoghese",
+        "nl" => "Olandese",
+        "pl" => "Polacco",
+        "el" => "Greco",
+        "ar" => "Arabo",
+        "ja" => "Giapponese",
+        "zh" => "Cinese",
+        "vi" => "Vietnamita",
+        "ko" => "Coreano",
+        other => other,
     }
 }
 
@@ -70,12 +93,12 @@ pub fn size_text(bytes: u64) -> String {
     }
 }
 
-/// The question before downloading a variant a job needs.
-pub fn missing_model_question(precision: ParakeetResolvedPrecision, bytes: u64) -> String {
+/// The question before downloading a model a job needs.
+pub fn missing_model_question(model: TranscriptionModel, bytes: u64) -> String {
     format!(
         "Il modello {} non è sul computer. Scaricarlo ({})? Se lo hai già, scegli la \
          cartella che lo contiene.",
-        variant_name(precision),
+        model_name(model),
         size_text(bytes)
     )
 }
@@ -96,14 +119,14 @@ pub fn scan_progress_text(progress: &ModelProgress) -> String {
 /// What the user is told once a download or a folder search ends.
 pub fn model_job_text(outcome: &ModelJobOutcome) -> String {
     match outcome {
-        ModelJobOutcome::Downloaded(precision) => {
-            format!("Modello {} scaricato.", variant_name(*precision))
+        ModelJobOutcome::Downloaded(model) => {
+            format!("Modello {} scaricato.", model_name(*model))
         }
         ModelJobOutcome::Found(found) if found.is_empty() => {
             "Nessun modello compatibile in questa cartella.".into()
         }
         ModelJobOutcome::Found(found) => {
-            let names: Vec<_> = found.iter().map(|p| variant_name(*p)).collect();
+            let names: Vec<_> = found.iter().map(|model| model_name(*model)).collect();
             format!("Trovato: {}.", names.join(", "))
         }
         ModelJobOutcome::Cancelled => "Operazione sul modello annullata.".into(),
@@ -126,23 +149,37 @@ pub fn event_text(event: &TranscriptionEvent) -> String {
             "Statistiche audio (mono 16 kHz): picco {peak_abs:.4}, RMS {rms:.4}, media {mean:.5}"
         ),
         TranscriptionEvent::ResolvingModel => "Preparazione del modello…".into(),
-        TranscriptionEvent::ModelReady { repo_id, revision } => {
-            format!("Modello pronto: {repo_id}@{revision}")
+        TranscriptionEvent::ModelReady { device, .. } => {
+            format!("Modello pronto su {}", device_name(device))
         }
         TranscriptionEvent::TranscribingChunk { number, total } => {
             format!("Trascrizione del blocco {number}/{total}")
         }
-        TranscriptionEvent::ChunkFailed {
-            number,
-            total,
-            error,
-        } => format!("Blocco {number}/{total} non riuscito: {error}"),
+        // The job ends with the chunk's error, which the user reads then.
+        TranscriptionEvent::ChunkFailed { number, total, .. } => {
+            format!("Blocco {number}/{total} non riuscito")
+        }
         TranscriptionEvent::Cancelling => "Annullamento…".into(),
         TranscriptionEvent::FinalizingTranscript => "Composizione del testo finale…".into(),
-        TranscriptionEvent::KvCacheFallback => "Problema con la cache KV: uso la decodifica di \
-             riserva. Attiva il log diagnostico per i dettagli."
-            .into(),
-        TranscriptionEvent::EngineWarning(warning) => format!("Avviso del motore: {warning}"),
+        TranscriptionEvent::EngineWarning(EngineWarning::SuspiciousTranscript { .. }) => {
+            "Trascrizione sospetta per questo blocco: vuota o quasi solo punteggiatura. Attiva \
+             il log diagnostico per i dettagli."
+                .into()
+        }
+    }
+}
+
+/// Where the model computes, from the device the engine names: `MTL0`,
+/// `Vulkan0`, `CPU`.
+fn device_name(device: &str) -> String {
+    if device.starts_with("MTL") {
+        "GPU (Metal)".into()
+    } else if device.starts_with("Vulkan") {
+        "GPU (Vulkan)".into()
+    } else if device == "CPU" {
+        "CPU".into()
+    } else {
+        device.into()
     }
 }
 
@@ -177,25 +214,54 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_model_names_its_variant() {
-        let error = AppError::from_rule(ModelError::Missing(ParakeetResolvedPrecision::Quality));
+    fn a_missing_model_is_named_as_in_the_list() {
+        let error = AppError::from_rule(ModelError::Missing(TranscriptionModel::Parakeet));
         assert_eq!(
             rule_text(&error).as_deref(),
-            Some("Il modello Qualità non è sul computer.")
+            Some("Il modello Veloce non è sul computer.")
         );
     }
 
     #[test]
-    fn a_failed_chunk_is_logged_as_an_error_with_its_position() {
+    fn every_language_has_an_italian_name() {
+        use qaptar_core::transcription::domain::LANGUAGES;
+        for code in LANGUAGES {
+            assert_ne!(language_name(code), code);
+        }
+    }
+
+    #[test]
+    fn the_device_reads_as_gpu_or_cpu() {
+        let ready = |device: &str| {
+            event_text(&TranscriptionEvent::ModelReady {
+                repo_id: "repo".into(),
+                revision: "rev".into(),
+                device: device.into(),
+            })
+        };
+        assert_eq!(ready("MTL0"), "Modello pronto su GPU (Metal)");
+        assert_eq!(ready("Vulkan0"), "Modello pronto su GPU (Vulkan)");
+        assert_eq!(ready("CPU"), "Modello pronto su CPU");
+    }
+
+    #[test]
+    fn a_failed_chunk_is_logged_with_its_position_and_without_the_core_error() {
         let event = TranscriptionEvent::ChunkFailed {
             number: 2,
             total: 5,
             error: "decoder failed".into(),
         };
         assert!(matches!(event.level(), LogLevel::Error));
-        assert_eq!(
-            event_text(&event),
-            "Blocco 2/5 non riuscito: decoder failed"
-        );
+        assert_eq!(event_text(&event), "Blocco 2/5 non riuscito");
+    }
+
+    #[test]
+    fn engine_warnings_leave_the_decoder_state_to_the_log() {
+        let event = TranscriptionEvent::EngineWarning(EngineWarning::SuspiciousTranscript {
+            details: "kind=empty".into(),
+        });
+        assert!(matches!(event.level(), LogLevel::Warn));
+        assert!(event.to_string().contains("kind=empty"));
+        assert!(!event_text(&event).contains("kind=empty"));
     }
 }

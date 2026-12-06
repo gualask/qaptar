@@ -6,8 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::shared::kernel::error::AppResult;
 use crate::transcription::application::ports::TranscriptionPreferencesPort;
 use crate::transcription::domain::{
-    DEFAULT_MAX_NEW_TOKENS, MODEL_REPO_ID, ModelRef, ParakeetEncoderBackend,
-    ParakeetPrecisionOverride, ParakeetTdtTuning, SkipLowLevelAudio, TranscriptFilters,
+    ComputeBackend, DEFAULT_LANGUAGE, LANGUAGES, TranscriptFilters, TranscriptionModel,
     TranscriptionOptions,
 };
 
@@ -24,6 +23,7 @@ pub const PEAK_THRESHOLD_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 /// The first value of edited defaults outside what transcription accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InvalidDefaults {
+    Language,
     CpuThreads,
     ChunkLen,
     Overlap,
@@ -32,44 +32,34 @@ pub enum InvalidDefaults {
     PeakThreshold,
 }
 
-/// `config.json` keeps these in the layout of [`StoredDefaults`].
+/// The options and chunking a new run starts with, as `config.json` keeps them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(from = "StoredDefaults", into = "StoredDefaults")]
+#[serde(default)]
 pub struct TranscriptionDefaults {
-    pub model_repo_id: String,
-    pub model_revision: Option<String>,
-    pub language: Option<String>,
-    pub return_timestamps: bool,
+    pub model: TranscriptionModel,
+    /// One of [`LANGUAGES`].
+    pub language: String,
     pub cpu_threads: u16,
+    pub backend: ComputeBackend,
     pub chunk_len_s: f32,
     pub overlap_s: f32,
     pub filters: TranscriptFilters,
-    pub parakeet_tdt: ParakeetTdtTuning,
 }
 
-fn default_chunk_len_s() -> f32 {
-    30.0
-}
-
-fn default_overlap_s() -> f32 {
-    3.0
-}
+const DEFAULT_CHUNK_LEN_S: f32 = 30.0;
+const DEFAULT_OVERLAP_S: f32 = 3.0;
 
 impl Default for TranscriptionDefaults {
     fn default() -> Self {
+        let options = TranscriptionOptions::default();
         Self {
-            model_repo_id: MODEL_REPO_ID.to_string(),
-            model_revision: None,
-            language: None,
-            return_timestamps: false,
-            cpu_threads: 0,
-            chunk_len_s: default_chunk_len_s(),
-            overlap_s: default_overlap_s(),
-            filters: TranscriptFilters::default(),
-            parakeet_tdt: ParakeetTdtTuning {
-                encoder_backend: ParakeetEncoderBackend::Auto,
-                precision_override: ParakeetPrecisionOverride::Balanced,
-            },
+            model: options.model,
+            language: options.language,
+            cpu_threads: options.cpu_threads,
+            backend: options.backend,
+            chunk_len_s: DEFAULT_CHUNK_LEN_S,
+            overlap_s: DEFAULT_OVERLAP_S,
+            filters: options.filters,
         }
     }
 }
@@ -77,6 +67,9 @@ impl Default for TranscriptionDefaults {
 impl TranscriptionDefaults {
     pub fn validate(&self) -> Result<(), InvalidDefaults> {
         let skip = &self.filters.skip_low_level;
+        if !LANGUAGES.contains(&self.language.as_str()) {
+            return Err(InvalidDefaults::Language);
+        }
         if self.cpu_threads > MAX_CPU_THREADS {
             return Err(InvalidDefaults::CpuThreads);
         }
@@ -101,16 +94,11 @@ impl TranscriptionDefaults {
     /// The options a new run starts with.
     pub fn to_options(&self) -> TranscriptionOptions {
         TranscriptionOptions {
-            model: ModelRef {
-                repo_id: self.model_repo_id.clone(),
-                revision: self.model_revision.clone(),
-            },
+            model: self.model,
             language: self.language.clone(),
-            return_timestamps: self.return_timestamps,
-            max_new_tokens: DEFAULT_MAX_NEW_TOKENS,
             cpu_threads: self.cpu_threads,
+            backend: self.backend,
             filters: self.filters.clone(),
-            parakeet_tdt: self.parakeet_tdt.clone(),
         }
     }
 
@@ -120,19 +108,16 @@ impl TranscriptionDefaults {
         if overlap_s >= chunk_len_s {
             overlap_s = (chunk_len_s - 0.1).max(0.0);
         }
-        let mut parakeet_tdt = self.parakeet_tdt;
-        // `Auto` is no longer offered: new runs use the variant chosen in the
-        // list, and the default is Balanced.
-        if parakeet_tdt.precision_override == ParakeetPrecisionOverride::Auto {
-            parakeet_tdt.precision_override = ParakeetPrecisionOverride::Balanced;
-        }
+        let language = self.language.trim().to_lowercase();
+        let language = if LANGUAGES.contains(&language.as_str()) {
+            language
+        } else {
+            DEFAULT_LANGUAGE.to_string()
+        };
         Self {
-            model_repo_id: self.model_repo_id.trim().to_string(),
-            model_revision: non_blank(self.model_revision),
-            language: non_blank(self.language),
+            language,
             chunk_len_s,
             overlap_s,
-            parakeet_tdt,
             ..self
         }
     }
@@ -173,128 +158,18 @@ impl TranscriptionPreferences {
     }
 }
 
-fn non_blank(value: Option<String>) -> Option<String> {
-    value
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-}
-
 fn normalize_chunk_len_s(v: f32) -> f32 {
     if !v.is_finite() {
-        return default_chunk_len_s();
+        return DEFAULT_CHUNK_LEN_S;
     }
     v.clamp(*CHUNK_LEN_RANGE_S.start(), *CHUNK_LEN_RANGE_S.end())
 }
 
 fn normalize_overlap_s(v: f32) -> f32 {
     if !v.is_finite() {
-        return default_overlap_s();
+        return DEFAULT_OVERLAP_S;
     }
     v.clamp(*OVERLAP_RANGE_S.start(), *OVERLAP_RANGE_S.end())
-}
-
-/// The layout `config.json` keeps the defaults in. It predates the split of
-/// the filters, which apply to every model, from Parakeet's own tuning, and
-/// keeps its keys.
-#[derive(Serialize, Deserialize)]
-struct StoredDefaults {
-    model_repo_id: String,
-    model_revision: Option<String>,
-    language: Option<String>,
-    #[serde(default)]
-    return_timestamps: bool,
-    #[serde(default)]
-    cpu_threads: u16,
-    #[serde(default = "default_chunk_len_s")]
-    chunk_len_s: f32,
-    #[serde(default = "default_overlap_s")]
-    overlap_s: f32,
-    #[serde(default)]
-    parakeet_tdt: StoredParakeetDefaults,
-}
-
-#[derive(Serialize, Deserialize)]
-struct StoredParakeetDefaults {
-    #[serde(default)]
-    skip_low_level_enabled: bool,
-    #[serde(default = "default_rms_threshold")]
-    skip_low_level_rms_threshold: f32,
-    #[serde(default = "default_peak_abs_threshold")]
-    skip_low_level_peak_abs_threshold: f32,
-    #[serde(default = "default_drop_punct_only")]
-    drop_punct_only: bool,
-    #[serde(default)]
-    encoder_backend: ParakeetEncoderBackend,
-    #[serde(default)]
-    precision_override: ParakeetPrecisionOverride,
-}
-
-fn default_rms_threshold() -> f32 {
-    SkipLowLevelAudio::default().rms_threshold
-}
-
-fn default_peak_abs_threshold() -> f32 {
-    SkipLowLevelAudio::default().peak_abs_threshold
-}
-
-fn default_drop_punct_only() -> bool {
-    TranscriptFilters::default().drop_punct_only
-}
-
-impl Default for StoredParakeetDefaults {
-    fn default() -> Self {
-        StoredDefaults::from(TranscriptionDefaults::default()).parakeet_tdt
-    }
-}
-
-impl From<StoredDefaults> for TranscriptionDefaults {
-    fn from(stored: StoredDefaults) -> Self {
-        let parakeet = stored.parakeet_tdt;
-        Self {
-            model_repo_id: stored.model_repo_id,
-            model_revision: stored.model_revision,
-            language: stored.language,
-            return_timestamps: stored.return_timestamps,
-            cpu_threads: stored.cpu_threads,
-            chunk_len_s: stored.chunk_len_s,
-            overlap_s: stored.overlap_s,
-            filters: TranscriptFilters {
-                skip_low_level: SkipLowLevelAudio {
-                    enabled: parakeet.skip_low_level_enabled,
-                    rms_threshold: parakeet.skip_low_level_rms_threshold,
-                    peak_abs_threshold: parakeet.skip_low_level_peak_abs_threshold,
-                },
-                drop_punct_only: parakeet.drop_punct_only,
-            },
-            parakeet_tdt: ParakeetTdtTuning {
-                encoder_backend: parakeet.encoder_backend,
-                precision_override: parakeet.precision_override,
-            },
-        }
-    }
-}
-
-impl From<TranscriptionDefaults> for StoredDefaults {
-    fn from(defaults: TranscriptionDefaults) -> Self {
-        let skip = defaults.filters.skip_low_level;
-        Self {
-            model_repo_id: defaults.model_repo_id,
-            model_revision: defaults.model_revision,
-            language: defaults.language,
-            return_timestamps: defaults.return_timestamps,
-            cpu_threads: defaults.cpu_threads,
-            chunk_len_s: defaults.chunk_len_s,
-            overlap_s: defaults.overlap_s,
-            parakeet_tdt: StoredParakeetDefaults {
-                skip_low_level_enabled: skip.enabled,
-                skip_low_level_rms_threshold: skip.rms_threshold,
-                skip_low_level_peak_abs_threshold: skip.peak_abs_threshold,
-                drop_punct_only: defaults.filters.drop_punct_only,
-                encoder_backend: defaults.parakeet_tdt.encoder_backend,
-                precision_override: defaults.parakeet_tdt.precision_override,
-            },
-        }
-    }
 }
 
 #[cfg(test)]
@@ -337,54 +212,70 @@ mod tests {
     }
 
     #[test]
-    fn options_carry_the_defaults_and_the_token_budget() {
+    fn a_language_cohere_does_not_know_is_refused() {
         let defaults = TranscriptionDefaults {
-            language: Some("it".into()),
+            language: "bg".into(),
+            ..TranscriptionDefaults::default()
+        };
+        assert_eq!(defaults.validate(), Err(InvalidDefaults::Language));
+    }
+
+    #[test]
+    fn options_carry_the_defaults() {
+        let defaults = TranscriptionDefaults {
+            model: TranscriptionModel::Parakeet,
+            language: "en".into(),
             cpu_threads: 4,
+            backend: ComputeBackend::CpuOnly,
             ..TranscriptionDefaults::default()
         };
         let options = defaults.to_options();
-        assert_eq!(options.model.repo_id, defaults.model_repo_id);
-        assert_eq!(options.language.as_deref(), Some("it"));
+        assert_eq!(options.model, TranscriptionModel::Parakeet);
+        assert_eq!(options.language, "en");
         assert_eq!(options.cpu_threads, 4);
-        assert_eq!(options.max_new_tokens, DEFAULT_MAX_NEW_TOKENS);
+        assert_eq!(options.backend, ComputeBackend::CpuOnly);
         assert!(options.filters.drop_punct_only);
+    }
+
+    #[test]
+    fn the_default_is_cohere_in_italian() {
+        let options = TranscriptionDefaults::default().to_options();
+        assert_eq!(options.model, TranscriptionModel::Cohere);
+        assert_eq!(options.language, "it");
     }
 
     #[test]
     fn chunking_is_clamped_and_overlap_stays_below_the_chunk() {
         let defaults = TranscriptionDefaults {
-            model_repo_id: "  repo  ".into(),
-            model_revision: Some(" ".into()),
-            language: Some(" it ".into()),
             chunk_len_s: 2.0,
             overlap_s: 10.0,
             ..TranscriptionDefaults::default()
         }
         .normalized();
-        assert_eq!(defaults.model_repo_id, "repo");
-        assert_eq!(defaults.model_revision, None);
-        assert_eq!(defaults.language.as_deref(), Some("it"));
         assert_eq!(defaults.chunk_len_s, 5.0);
         assert_eq!(defaults.overlap_s, 4.9);
     }
 
     #[test]
-    fn the_retired_auto_precision_reads_as_balanced() {
-        let mut defaults = TranscriptionDefaults::default();
-        defaults.parakeet_tdt.precision_override = ParakeetPrecisionOverride::Auto;
-        assert_eq!(
-            defaults.normalized().parakeet_tdt.precision_override,
-            ParakeetPrecisionOverride::Balanced
-        );
+    fn an_unknown_language_falls_back_to_italian() {
+        let normalized = |language: &str| {
+            TranscriptionDefaults {
+                language: language.into(),
+                ..TranscriptionDefaults::default()
+            }
+            .normalized()
+            .language
+        };
+        assert_eq!(normalized(" EN "), "en");
+        assert_eq!(normalized("xx"), "it");
+    }
 
-        for kept in [
-            ParakeetPrecisionOverride::Quality,
-            ParakeetPrecisionOverride::Balanced,
-        ] {
-            let mut defaults = TranscriptionDefaults::default();
-            defaults.parakeet_tdt.precision_override = kept;
-            assert_eq!(defaults.normalized().parakeet_tdt.precision_override, kept);
-        }
+    #[test]
+    fn missing_keys_read_as_the_defaults() {
+        let defaults: TranscriptionDefaults =
+            serde_json::from_value(serde_json::json!({"model": "parakeet"})).unwrap();
+        assert_eq!(defaults.model, TranscriptionModel::Parakeet);
+        assert_eq!(defaults.language, "it");
+        assert_eq!(defaults.chunk_len_s, 30.0);
     }
 }

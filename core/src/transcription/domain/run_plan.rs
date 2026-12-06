@@ -1,112 +1,12 @@
 use crate::shared::kernel::error::{AppError, AppResult};
 
 use super::{
-    ChunkRunState, ChunkStatus, TranscriptionOptions, TranscriptionOptionsPatch,
-    TranscriptionRunChunking, TranscriptionRunState, TranscriptionRunWavRef,
-    merge_timestamped_chunks,
+    ChunkRunState, ChunkStatus, TranscriptionOptions, TranscriptionRunChunking,
+    TranscriptionRunState, TranscriptionRunWavRef, merge_chunks,
 };
 
-/// The token budget of one chunk when the user sets none.
-pub const DEFAULT_MAX_NEW_TOKENS: usize = 256;
-
 /// Checkpoints with another schema version are refused, not migrated.
-pub const RUN_STATE_SCHEMA_VERSION: u32 = 1;
-
-pub fn validate_override_patch(patch: &TranscriptionOptionsPatch) -> AppResult<()> {
-    if let Some(model) = patch.model.as_ref()
-        && let Some(repo_id) = model.repo_id.as_ref()
-        && repo_id.trim().is_empty()
-    {
-        return Err(AppError::invalid_input(
-            "override patch model.repo_id must not be empty",
-        ));
-    }
-    if patch.max_new_tokens == Some(0) {
-        return Err(AppError::invalid_input(
-            "override patch max_new_tokens must be > 0",
-        ));
-    }
-    if let Some(filters) = patch.filters.as_ref()
-        && let Some(skip) = filters.skip_low_level.as_ref()
-    {
-        if let Some(v) = skip.rms_threshold
-            && (!v.is_finite() || v < 0.0)
-        {
-            return Err(AppError::invalid_input(
-                "override patch filters.skip_low_level.rms_threshold must be >= 0",
-            ));
-        }
-        if let Some(v) = skip.peak_abs_threshold
-            && (!v.is_finite() || v < 0.0)
-        {
-            return Err(AppError::invalid_input(
-                "override patch filters.skip_low_level.peak_abs_threshold must be >= 0",
-            ));
-        }
-    }
-    Ok(())
-}
-
-pub fn apply_options_patch(
-    base: &TranscriptionOptions,
-    patch: &TranscriptionOptionsPatch,
-) -> AppResult<TranscriptionOptions> {
-    validate_override_patch(patch)?;
-
-    let mut out = base.clone();
-
-    if let Some(model_patch) = patch.model.as_ref() {
-        if let Some(repo_id) = model_patch.repo_id.as_ref() {
-            out.model.repo_id = repo_id.clone();
-        }
-        if let Some(revision_patch) = model_patch.revision.as_ref() {
-            out.model.revision = revision_patch.clone();
-        }
-    }
-
-    if let Some(language_patch) = patch.language.as_ref() {
-        out.language = language_patch.clone();
-    }
-
-    if let Some(return_timestamps) = patch.return_timestamps {
-        out.return_timestamps = return_timestamps;
-    }
-
-    if let Some(max_new_tokens) = patch.max_new_tokens {
-        out.max_new_tokens = max_new_tokens;
-    }
-
-    if let Some(filters_patch) = patch.filters.as_ref() {
-        if let Some(skip_patch) = filters_patch.skip_low_level.as_ref() {
-            if let Some(enabled) = skip_patch.enabled {
-                out.filters.skip_low_level.enabled = enabled;
-            }
-            if let Some(v) = skip_patch.rms_threshold {
-                out.filters.skip_low_level.rms_threshold = v.max(0.0);
-            }
-            if let Some(v) = skip_patch.peak_abs_threshold {
-                out.filters.skip_low_level.peak_abs_threshold = v.max(0.0);
-            }
-        }
-        if let Some(v) = filters_patch.drop_punct_only {
-            out.filters.drop_punct_only = v;
-        }
-    }
-
-    if let Some(parakeet_patch) = patch.parakeet_tdt.as_ref()
-        && let Some(v) = parakeet_patch.encoder_backend
-    {
-        out.parakeet_tdt.encoder_backend = v;
-    }
-
-    if out.max_new_tokens == 0 {
-        return Err(AppError::invalid_input(
-            "effective options max_new_tokens must be > 0",
-        ));
-    }
-
-    Ok(out)
-}
+pub const RUN_STATE_SCHEMA_VERSION: u32 = 2;
 
 pub fn compute_chunk_plan(
     total_samples: usize,
@@ -166,7 +66,6 @@ pub fn new_run_state(
             start_sample: start,
             len_samples: len,
             status: ChunkStatus::Pending,
-            options_override: TranscriptionOptionsPatch::default(),
             options_used: base_options.clone(),
             result: None,
             error: None,
@@ -184,75 +83,11 @@ pub fn new_run_state(
 }
 
 /// The final transcript, once every chunk is done; `None` while any is pending or failed.
-pub fn final_text_if_complete(state: &TranscriptionRunState) -> AppResult<Option<String>> {
+pub fn final_text_if_complete(state: &TranscriptionRunState) -> Option<String> {
     if state.chunks.is_empty() || state.chunks.iter().any(|c| c.status != ChunkStatus::Done) {
-        return Ok(None);
+        return None;
     }
-    build_final_text(state).map(Some)
-}
-
-fn build_final_text(state: &TranscriptionRunState) -> AppResult<String> {
-    if state.base_options.return_timestamps {
-        Ok(merge_timestamped_chunks(state).text)
-    } else {
-        let mut out = String::new();
-        for chunk in &state.chunks {
-            let Some(result) = chunk.result.as_ref() else {
-                continue;
-            };
-            let next = result.text.trim();
-            if next.is_empty() {
-                continue;
-            }
-            if out.is_empty() {
-                out.push_str(next);
-                continue;
-            }
-            let deduped = dedupe_suffix_prefix(&out, next, 240);
-            out.push('\n');
-            out.push_str(deduped.trim());
-        }
-        Ok(out)
-    }
-}
-
-fn dedupe_suffix_prefix(prev: &str, next: &str, max_window: usize) -> String {
-    fn clamp_start_to_char_boundary(s: &str, mut idx: usize) -> usize {
-        while idx < s.len() && !s.is_char_boundary(idx) {
-            idx += 1;
-        }
-        idx
-    }
-
-    fn clamp_end_to_char_boundary(s: &str, mut idx: usize) -> usize {
-        while idx > 0 && !s.is_char_boundary(idx) {
-            idx -= 1;
-        }
-        idx
-    }
-
-    let prev_start = if prev.len() > max_window {
-        clamp_start_to_char_boundary(prev, prev.len().saturating_sub(max_window))
-    } else {
-        0
-    };
-    let prev_tail = &prev[prev_start..];
-
-    let next_end = clamp_end_to_char_boundary(next, next.len().min(max_window));
-    let next_head = &next[..next_end];
-
-    let mut best = 0usize;
-    // Only consider UTF-8 char boundaries for overlap candidates.
-    let mut candidates: Vec<usize> = next_head.char_indices().skip(1).map(|(i, _)| i).collect();
-    candidates.push(next_head.len());
-
-    for k in candidates {
-        if prev_tail.ends_with(&next_head[..k]) {
-            best = k;
-        }
-    }
-
-    next[best..].to_string()
+    Some(merge_chunks(state).text)
 }
 
 fn now_unix_ms() -> u64 {
@@ -266,83 +101,10 @@ fn now_unix_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcription::domain::{ModelRef, ModelRefPatch, TranscriptionChunkResult};
+    use crate::transcription::domain::TranscriptionChunkResult;
 
     fn base_options() -> TranscriptionOptions {
-        TranscriptionOptions {
-            model: ModelRef {
-                repo_id: "istupakov/parakeet-tdt-0.6b-v3-onnx".to_string(),
-                revision: Some("main".to_string()),
-            },
-            language: Some("it".to_string()),
-            return_timestamps: false,
-            max_new_tokens: 256,
-            cpu_threads: 0,
-            filters: Default::default(),
-            parakeet_tdt: Default::default(),
-        }
-    }
-
-    #[test]
-    fn dedupe_suffix_prefix_does_not_panic_on_utf8() {
-        // Ensure we never slice strings on invalid UTF-8 boundaries.
-        let prev = "ciao a tutti, sovranità àèìòù";
-        let next = "àèìòù e grazie";
-        let out = dedupe_suffix_prefix(prev, next, 10);
-        assert!(!out.is_empty());
-    }
-
-    #[test]
-    fn validate_override_patch_accepts_empty_patch() {
-        assert!(validate_override_patch(&TranscriptionOptionsPatch::default()).is_ok());
-    }
-
-    #[test]
-    fn validate_override_patch_rejects_invalid_values() {
-        assert!(
-            validate_override_patch(&TranscriptionOptionsPatch {
-                max_new_tokens: Some(0),
-                ..TranscriptionOptionsPatch::default()
-            })
-            .is_err()
-        );
-
-        assert!(
-            validate_override_patch(&TranscriptionOptionsPatch {
-                model: Some(ModelRefPatch {
-                    repo_id: Some("   ".to_string()),
-                    revision: None,
-                }),
-                ..TranscriptionOptionsPatch::default()
-            })
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn apply_options_patch_sets_and_clears_fields() {
-        let base = base_options();
-        let patched = apply_options_patch(
-            &base,
-            &TranscriptionOptionsPatch {
-                model: Some(ModelRefPatch {
-                    repo_id: None,
-                    revision: Some(None),
-                }),
-                language: Some(None),
-                return_timestamps: Some(true),
-                max_new_tokens: Some(128),
-                filters: None,
-                parakeet_tdt: None,
-            },
-        )
-        .unwrap();
-
-        assert_eq!(patched.model.repo_id, base.model.repo_id);
-        assert_eq!(patched.model.revision, None);
-        assert_eq!(patched.language, None);
-        assert!(patched.return_timestamps);
-        assert_eq!(patched.max_new_tokens, 128);
+        TranscriptionOptions::default()
     }
 
     #[test]
@@ -372,9 +134,13 @@ mod tests {
             overlap_s: 3.0,
         };
         let mut state = new_run_state(wav, chunking, base_options(), vec![(0, 10), (5, 10)]);
-        assert_eq!(final_text_if_complete(&state).unwrap(), None);
+        assert_eq!(final_text_if_complete(&state), None);
 
-        for (chunk, text) in state.chunks.iter_mut().zip(["ciao a tutti", "a tutti voi"]) {
+        for (chunk, text) in state
+            .chunks
+            .iter_mut()
+            .zip(["Ciao a tutti.", "A tutti voi"])
+        {
             chunk.status = ChunkStatus::Done;
             chunk.result = Some(TranscriptionChunkResult {
                 text: text.to_string(),
@@ -382,8 +148,8 @@ mod tests {
             });
         }
         assert_eq!(
-            final_text_if_complete(&state).unwrap().as_deref(),
-            Some("ciao a tutti\nvoi")
+            final_text_if_complete(&state).as_deref(),
+            Some("Ciao a tutti voi")
         );
     }
 }

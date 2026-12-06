@@ -36,10 +36,6 @@ pub fn checkpoint_is_recoverable(error: &AppError) -> bool {
 pub struct TranscriptionRunListItem {
     pub run_state_path: String,
     pub wav_path: String,
-    pub model_repo_id: Option<String>,
-    pub model_revision: Option<String>,
-    pub language: Option<String>,
-    pub return_timestamps: bool,
     pub total_chunks: u32,
     pub done_chunks: u32,
     pub pending_chunks: u32,
@@ -52,10 +48,6 @@ impl TranscriptionRunListItem {
         Self {
             run_state_path: run_state_path.display().to_string(),
             wav_path: state.wav.path,
-            model_repo_id: Some(state.base_options.model.repo_id),
-            model_revision: state.base_options.model.revision,
-            language: state.base_options.language,
-            return_timestamps: state.base_options.return_timestamps,
             total_chunks: total,
             done_chunks: done,
             pending_chunks: pending,
@@ -105,20 +97,14 @@ mod tests {
 
     fn build_state(
         wav_path: &str,
-        repo_id: &str,
         statuses: &[ChunkStatus],
     ) -> crate::transcription::domain::TranscriptionRunState {
         let base_options = crate::transcription::domain::TranscriptionOptions {
-            model: crate::transcription::domain::ModelRef {
-                repo_id: repo_id.to_string(),
-                revision: Some("main".to_string()),
-            },
-            language: Some("it".to_string()),
-            return_timestamps: true,
-            max_new_tokens: 256,
+            model: Default::default(),
+            language: "it".to_string(),
             cpu_threads: 0,
+            backend: Default::default(),
             filters: Default::default(),
-            parakeet_tdt: Default::default(),
         };
         let chunks = statuses
             .iter()
@@ -128,8 +114,6 @@ mod tests {
                 start_sample: 0,
                 len_samples: 1600,
                 status: *status,
-                options_override: crate::transcription::domain::TranscriptionOptionsPatch::default(
-                ),
                 options_used: base_options.clone(),
                 result: None,
                 error: None,
@@ -158,7 +142,6 @@ mod tests {
     fn summarize_chunk_counts_returns_expected_totals() {
         let state = build_state(
             "C:\\audio\\meeting.wav",
-            "istupakov/parakeet-tdt-0.6b-v3-onnx",
             &[
                 ChunkStatus::Pending,
                 ChunkStatus::Done,
@@ -177,17 +160,10 @@ mod tests {
     fn map_run_list_item_maps_typed_fields() {
         let state = build_state(
             "C:\\audio\\meeting.wav",
-            "istupakov/parakeet-tdt-0.6b-v3-onnx",
             &[ChunkStatus::Done, ChunkStatus::Pending],
         );
         let item = TranscriptionRunListItem::from_state(Path::new("C:\\runs\\state.json"), state);
         assert_eq!(item.run_state_path, "C:\\runs\\state.json");
-        assert_eq!(
-            item.model_repo_id.as_deref(),
-            Some("istupakov/parakeet-tdt-0.6b-v3-onnx")
-        );
-        assert_eq!(item.language.as_deref(), Some("it"));
-        assert!(item.return_timestamps);
         assert_eq!(item.total_chunks, 2);
         assert_eq!(item.done_chunks, 1);
         assert_eq!(item.pending_chunks, 1);

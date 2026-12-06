@@ -19,6 +19,8 @@ pub struct Draft {
     pub overlap: TextEdit,
     pub rms: TextEdit,
     pub peak: TextEdit,
+    /// The key of the open menu, while the settings are open.
+    pub open_menu: Option<&'static str>,
 }
 
 impl Draft {
@@ -29,6 +31,7 @@ impl Draft {
             overlap: field(transcription.overlap_s),
             rms: field(transcription.filters.skip_low_level.rms_threshold),
             peak: field(transcription.filters.skip_low_level.peak_abs_threshold),
+            open_menu: None,
             transcription,
         }
     }
@@ -125,5 +128,6 @@ fn invalid_message(invalid: InvalidDefaults) -> String {
         }
         InvalidDefaults::RmsThreshold => range("Soglia RMS", RMS_THRESHOLD_RANGE),
         InvalidDefaults::PeakThreshold => range("Soglia di picco", PEAK_THRESHOLD_RANGE),
+        InvalidDefaults::Language => "Lingua: scegline una dall'elenco.".into(),
     }
 }

@@ -1,30 +1,27 @@
-//! The model list's actions: choose a variant, download it, look for it in
-//! a folder, and the question a job asks when its variant is missing.
+//! The model list's actions: choose a model, download it, look for the
+//! models in a folder, and the question a job asks when its model is missing.
 
 use std::sync::Arc;
 
 use qaptar_core::shared::kernel::error::AppError;
 use qaptar_core::transcription::{
     ModelJob, ModelJobOutcome, ModelJobRequest, ModelProgress,
-    domain::{ModelError, ParakeetPrecisionOverride, ParakeetResolvedPrecision},
+    domain::{ModelError, TranscriptionModel},
 };
 use rune::{FileDialogOptions, Tx};
 
 use super::{Progress, TranscriptionHost, messages};
 use crate::ui::Confirmation;
 
-/// Makes the variant the one new runs use, once the settings are applied.
-pub fn use_variant<S: TranscriptionHost>(state: &mut S, precision: ParakeetResolvedPrecision) {
+/// Makes the model the one new runs use, once the settings are applied.
+pub fn use_model<S: TranscriptionHost>(state: &mut S, model: TranscriptionModel) {
     if let Some(draft) = &mut state.transcription_mut().draft {
-        draft.transcription.parakeet_tdt.precision_override = match precision {
-            ParakeetResolvedPrecision::Balanced => ParakeetPrecisionOverride::Balanced,
-            ParakeetResolvedPrecision::Quality => ParakeetPrecisionOverride::Quality,
-        };
+        draft.transcription.model = model;
     }
 }
 
-pub fn download<S: TranscriptionHost>(state: &mut S, precision: ParakeetResolvedPrecision) {
-    run(state, ModelJob::Download(precision));
+pub fn download<S: TranscriptionHost>(state: &mut S, model: TranscriptionModel) {
+    run(state, ModelJob::Download(model));
 }
 
 pub fn choose_folder<S: TranscriptionHost>(_: &mut S, tx: &mut Tx) {
@@ -41,15 +38,15 @@ pub fn choose_folder<S: TranscriptionHost>(_: &mut S, tx: &mut Tx) {
     );
 }
 
-/// When `error` says the job's variant is missing, asks whether to
-/// download it, with `retry` as the job that may download, or to look for
-/// it in a folder; `false` for any other error.
+/// When `error` says the job's model is missing, asks whether to download
+/// it, with `retry` as the job that may download, or to look for it in a
+/// folder; `false` for any other error.
 pub fn ask_for_missing<S: TranscriptionHost>(
     state: &mut S,
     error: &AppError,
     retry: impl FnOnce(&mut S, &mut Tx) + 'static,
 ) -> bool {
-    let Some(ModelError::Missing(precision)) = error.rule::<ModelError>() else {
+    let Some(ModelError::Missing(model)) = error.rule::<ModelError>() else {
         return false;
     };
     let size = state
@@ -57,11 +54,11 @@ pub fn ask_for_missing<S: TranscriptionHost>(
         .asr
         .model_status()
         .iter()
-        .find(|status| status.precision == *precision)
+        .find(|status| status.model == *model)
         .map_or(0, |status| status.total_bytes);
     state.ask(
         Confirmation::offer(
-            messages::missing_model_question(*precision, size),
+            messages::missing_model_question(*model, size),
             "Scarica",
             retry,
         )

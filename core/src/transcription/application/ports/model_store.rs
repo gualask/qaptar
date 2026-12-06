@@ -1,49 +1,27 @@
 use std::path::PathBuf;
 
 use crate::shared::kernel::error::AppResult;
-use crate::transcription::domain::{ModelVariant, ParakeetModelFiles};
+use crate::transcription::domain::{CatalogModel, TranscriptionModel};
 
 /// Where downloaded models are kept: the Hugging Face cache.
 pub trait ModelStorePort: Send + Sync {
-    /// The variant's files, when the store holds them all; never uses the
-    /// network.
-    fn find(&self, variant: &ModelVariant) -> Option<ParakeetModelFiles>;
+    /// The model's file, when the store holds it; never uses the network.
+    fn find(&self, model: &CatalogModel) -> Option<PathBuf>;
 
-    /// Downloads the files the store lacks, going on from a download left
-    /// unfinished. `on_bytes` gets the bytes of the variant held so far.
-    /// Fails with `AppError::Cancelled` once `should_cancel` says so.
+    /// Downloads the model's file, going on from a download left
+    /// unfinished. `on_bytes` gets the bytes held so far. Fails with
+    /// `AppError::Cancelled` once `should_cancel` says so.
     fn download(
         &self,
-        variant: &ModelVariant,
+        model: &CatalogModel,
         on_bytes: &mut dyn FnMut(u64),
         should_cancel: &dyn Fn() -> bool,
-    ) -> AppResult<ParakeetModelFiles>;
+    ) -> AppResult<PathBuf>;
 }
 
+/// A model ready to load: which one, and its file.
 #[derive(Debug, Clone)]
-pub struct ResolvedParakeetTdtModel {
-    pub repo_id: String,
-    pub revision: String,
-    pub encoder_model_path: PathBuf,
-    pub decoder_joint_model_path: PathBuf,
-    pub vocab_txt_path: PathBuf,
-}
-
-#[derive(Debug, Clone)]
-pub enum ResolvedModel {
-    ParakeetTdt(ResolvedParakeetTdtModel),
-}
-
-impl ResolvedModel {
-    pub fn repo_id(&self) -> &str {
-        match self {
-            Self::ParakeetTdt(model) => &model.repo_id,
-        }
-    }
-
-    pub fn revision(&self) -> &str {
-        match self {
-            Self::ParakeetTdt(model) => &model.revision,
-        }
-    }
+pub struct ResolvedModel {
+    pub model: TranscriptionModel,
+    pub path: PathBuf,
 }

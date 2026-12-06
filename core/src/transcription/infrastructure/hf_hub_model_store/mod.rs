@@ -1,24 +1,21 @@
-//! Keeps the model in the Hugging Face cache: finds its files there without
-//! the network, and downloads there only the ones missing, resuming a
-//! download left unfinished.
+//! Keeps the models in the Hugging Face cache: finds their files there
+//! without the network, and downloads there only the ones missing, resuming
+//! a download left unfinished.
 
 mod cache;
 mod hub;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use self::cache::{HubCache, RepoCache, create_parent};
+use self::cache::{HubCache, create_parent};
 use self::hub::Hub;
 use super::model_files::{has_file, hash_file};
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::ModelStorePort;
-use crate::transcription::domain::{
-    CatalogFile, MODEL_COMMIT, MODEL_REPO_ID, ModelError, ModelFileRole, ModelVariant,
-    ParakeetModelFiles,
-};
+use crate::transcription::domain::{CatalogModel, ModelError};
 
 pub struct HfHubModelStore {
-    repo: RepoCache,
+    cache: HubCache,
     hub: Hub,
 }
 
@@ -26,42 +23,37 @@ impl HfHubModelStore {
     /// `None` without a home folder to hold the cache.
     pub fn from_env() -> Option<Self> {
         Some(Self {
-            repo: HubCache::from_env()?.repo(MODEL_REPO_ID),
+            cache: HubCache::from_env()?,
             hub: Hub::new(),
         })
     }
 
-    fn files(&self, variant: &ModelVariant) -> ParakeetModelFiles {
-        let path = |role| {
-            let file = variant.files.iter().find(|file| file.role == role);
-            self.repo
-                .file(MODEL_COMMIT, file.map_or("", |file| file.name))
-        };
-        ParakeetModelFiles {
-            encoder: path(ModelFileRole::Encoder),
-            decoder: path(ModelFileRole::Decoder),
-            vocab: path(ModelFileRole::Vocab),
-        }
+    fn path(&self, model: &CatalogModel) -> PathBuf {
+        self.cache
+            .repo(model.repo_id)
+            .file(model.commit, model.file_name)
     }
 
-    /// Downloads one file, checks it against the catalog, and only then
-    /// puts it in the snapshot.
+    /// Downloads the file, checks it against the catalog, and only then puts
+    /// it in the snapshot.
     fn download_file(
         &self,
-        file: &CatalogFile,
+        model: &CatalogModel,
         path: &Path,
         on_bytes: &mut dyn FnMut(u64),
         should_cancel: &dyn Fn() -> bool,
     ) -> Result<(), DownloadError> {
-        let info = self.hub.info(MODEL_REPO_ID, MODEL_COMMIT, file.name)?;
-        if info.size != file.size {
+        let info = self
+            .hub
+            .info(model.repo_id, model.commit, model.file_name)?;
+        if info.size != model.size {
             return Err(format!(
                 "{} is {} bytes on the Hub, {} in the catalog",
-                file.name, info.size, file.size
+                model.file_name, info.size, model.size
             )
             .into());
         }
-        let partial = self.repo.partial(&info.etag);
+        let partial = self.cache.repo(model.repo_id).partial(&info.etag);
         create_parent(&partial).map_err(|e| io(&partial, e))?;
         self.hub
             .download(&info, &partial, on_bytes, should_cancel)
@@ -72,10 +64,10 @@ impl HfHubModelStore {
         let hash = hash_file(&partial, &mut |_| {}, should_cancel).map_err(|e| io(&partial, e))?;
         match hash {
             None => return Err(DownloadError::Cancelled),
-            Some(hash) if hash != file.blake3 => {
+            Some(hash) if hash != model.blake3 => {
                 // Unusable: the next attempt starts over.
                 let _ = std::fs::remove_file(&partial);
-                return Err(format!("{} does not match the catalog", file.name).into());
+                return Err(format!("{} does not match the catalog", model.file_name).into());
             }
             Some(_) => {}
         }
@@ -86,43 +78,29 @@ impl HfHubModelStore {
 }
 
 impl ModelStorePort for HfHubModelStore {
-    fn find(&self, variant: &ModelVariant) -> Option<ParakeetModelFiles> {
-        let files = self.files(variant);
-        variant
-            .files
-            .iter()
-            .all(|file| has_file(&files.path(file), file.size))
-            .then_some(files)
+    fn find(&self, model: &CatalogModel) -> Option<PathBuf> {
+        let path = self.path(model);
+        has_file(&path, model.size).then_some(path)
     }
 
     fn download(
         &self,
-        variant: &ModelVariant,
+        model: &CatalogModel,
         on_bytes: &mut dyn FnMut(u64),
         should_cancel: &dyn Fn() -> bool,
-    ) -> AppResult<ParakeetModelFiles> {
-        let files = self.files(variant);
-        let mut held = 0;
-        for file in variant.files {
-            let path = files.path(file);
-            if !has_file(&path, file.size) {
-                self.download_file(
-                    file,
-                    &path,
-                    &mut |bytes| on_bytes(held + bytes),
-                    should_cancel,
-                )
+    ) -> AppResult<PathBuf> {
+        let path = self.path(model);
+        if !has_file(&path, model.size) {
+            self.download_file(model, &path, on_bytes, should_cancel)
                 .map_err(|e| match e {
                     DownloadError::Cancelled => AppError::cancelled("model download cancelled"),
                     DownloadError::Failed(message) => {
                         AppError::from_rule(ModelError::Download(message))
                     }
                 })?;
-            }
-            held += file.size;
-            on_bytes(held);
         }
-        Ok(files)
+        on_bytes(model.size);
+        Ok(path)
     }
 }
 

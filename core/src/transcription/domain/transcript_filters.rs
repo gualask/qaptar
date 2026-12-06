@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 /// little audio a single mark can be all that was said.
 const MIN_AUDIO_TO_DROP_S: f32 = 3.0;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TranscriptFilters {
     pub skip_low_level: SkipLowLevelAudio,
     pub drop_punct_only: bool,
@@ -23,7 +24,7 @@ impl Default for TranscriptFilters {
     }
 }
 
-pub(super) fn default_drop_punct_only() -> bool {
+fn default_drop_punct_only() -> bool {
     true
 }
 
@@ -57,12 +58,6 @@ impl TranscriptFilters {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct TranscriptFiltersPatch {
-    pub skip_low_level: Option<SkipLowLevelAudioPatch>,
-    pub drop_punct_only: Option<bool>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SkipLowLevelAudio {
@@ -74,11 +69,11 @@ pub struct SkipLowLevelAudio {
     pub peak_abs_threshold: f32,
 }
 
-pub(super) fn default_rms_threshold() -> f32 {
+fn default_rms_threshold() -> f32 {
     0.004
 }
 
-pub(super) fn default_peak_abs_threshold() -> f32 {
+fn default_peak_abs_threshold() -> f32 {
     0.02
 }
 
@@ -90,14 +85,6 @@ impl Default for SkipLowLevelAudio {
             peak_abs_threshold: default_peak_abs_threshold(),
         }
     }
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct SkipLowLevelAudioPatch {
-    pub enabled: Option<bool>,
-    pub rms_threshold: Option<f32>,
-    pub peak_abs_threshold: Option<f32>,
 }
 
 #[cfg(test)]

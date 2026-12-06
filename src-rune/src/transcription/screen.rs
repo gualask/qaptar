@@ -14,7 +14,6 @@ use super::settings::Draft;
 pub struct ChunkPreview {
     pub status: ChunkStatus,
     pub text: String,
-    pub error: Option<String>,
 }
 
 pub enum Progress {
@@ -134,7 +133,6 @@ impl TranscriptionScreen {
                         let preview = ChunkPreview {
                             status: chunk.status,
                             text: chunk.result.map(|result| result.text).unwrap_or_default(),
-                            error: chunk.error,
                         };
                         (chunk.index, preview)
                     })

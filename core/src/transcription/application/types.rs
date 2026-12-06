@@ -5,9 +5,7 @@ use serde::Serialize;
 
 use crate::shared::kernel::error::AppError;
 use crate::transcription::application::preferences::TranscriptionDefaults;
-use crate::transcription::domain::{
-    ParakeetResolvedPrecision, Transcript, TranscriptionEvent, TranscriptionOptionsPatch,
-};
+use crate::transcription::domain::{Transcript, TranscriptionEvent, TranscriptionModel};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TranscriptionProgress {
@@ -44,9 +42,9 @@ pub enum TranscriptionState {
         wav_path: Option<String>,
         error: Arc<AppError>,
     },
-    /// A model job: a variant being downloaded.
+    /// A model job: a model being downloaded.
     Downloading {
-        precision: ParakeetResolvedPrecision,
+        model: TranscriptionModel,
     },
     /// A model job: a folder being checked for the model's files.
     Scanning {
@@ -79,12 +77,10 @@ pub type OnModelProgress = Arc<dyn Fn(ModelProgress) + Send + Sync + 'static>;
 /// Called once the job is over, with the run's checkpoint path.
 pub type OnTranscriptionFinished = Arc<dyn Fn(TranscriptionState, PathBuf) + Send + Sync + 'static>;
 pub type OnTranscriptionEvent = Arc<dyn Fn(TranscriptionEvent) + Send + Sync + 'static>;
-pub type OnTranscriptionChunk = Arc<
-    dyn Fn(u32, crate::transcription::domain::ChunkStatus, String, Option<String>)
-        + Send
-        + Sync
-        + 'static,
->;
+/// Called as a chunk ends, with its index, status and text. A failed chunk's
+/// error ends the job, which reports it.
+pub type OnTranscriptionChunk =
+    Arc<dyn Fn(u32, crate::transcription::domain::ChunkStatus, String) + Send + Sync + 'static>;
 
 pub struct StartTranscriptionRequest {
     pub wav_path: PathBuf,
@@ -103,7 +99,6 @@ pub struct StartTranscriptionRequest {
 
 pub struct ResumeTranscriptionRequest {
     pub run_state_path: PathBuf,
-    pub overrides: TranscriptionOptionsPatch,
     pub start_from_chunk: Option<u32>,
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
@@ -119,7 +114,6 @@ pub struct ResumeTranscriptionRequest {
 pub struct RedoChunkTranscriptionRequest {
     pub run_state_path: PathBuf,
     pub chunk_index: u32,
-    pub overrides: TranscriptionOptionsPatch,
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
     /// Whether the job may download the model it needs and lacks; without
@@ -134,17 +128,17 @@ pub struct RedoChunkTranscriptionRequest {
 /// A job on the model's files instead of a recording's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelJob {
-    Download(ParakeetResolvedPrecision),
-    /// Looks for the model's files in a folder and its subfolders, and
-    /// remembers the variants found.
+    Download(TranscriptionModel),
+    /// Looks for the models' files in a folder and its subfolders, and
+    /// remembers the models found.
     Scan(PathBuf),
 }
 
 #[derive(Debug, Clone)]
 pub enum ModelJobOutcome {
-    Downloaded(ParakeetResolvedPrecision),
-    /// The variants the folder holds whole; none when it holds no model.
-    Found(Vec<ParakeetResolvedPrecision>),
+    Downloaded(TranscriptionModel),
+    /// The models the folder holds; none when it holds no model.
+    Found(Vec<TranscriptionModel>),
     Cancelled,
     Failed(Arc<AppError>),
 }
@@ -157,10 +151,10 @@ pub struct ModelJobRequest {
     pub on_finished: Option<OnModelJobFinished>,
 }
 
-/// A variant of the model and whether it is on the computer.
+/// A model and whether it is on the computer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModelStatus {
-    pub precision: ParakeetResolvedPrecision,
+    pub model: TranscriptionModel,
     pub total_bytes: u64,
     pub present: bool,
 }

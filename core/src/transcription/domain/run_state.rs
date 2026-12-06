@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Segment, Transcript, TranscriptionOptions, TranscriptionOptionsPatch};
+use super::{Segment, Transcript, TranscriptionOptions};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TranscriptionRunWavRef {
@@ -55,8 +55,6 @@ pub struct ChunkRunState {
     pub start_sample: u64,
     pub len_samples: u32,
     pub status: ChunkStatus,
-    #[serde(default)]
-    pub options_override: TranscriptionOptionsPatch,
     pub options_used: TranscriptionOptions,
     #[serde(default)]
     pub result: Option<TranscriptionChunkResult>,

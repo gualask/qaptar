@@ -13,14 +13,13 @@ use crate::shared::kernel::error::AppResult;
 use crate::shared::preferences::PreferencesStore;
 use crate::transcription::TranscriptionPreferences;
 use crate::transcription::application::ports::{ModelLocationsPort, ModelStorePort};
-use crate::transcription::infrastructure::hardware_detect::HostHardwareProbe;
 use crate::transcription::infrastructure::hf_hub_model_store::HfHubModelStore;
 use crate::transcription::infrastructure::model_files::FsModelFiles;
-use crate::transcription::infrastructure::ort::ort_transcription_engine::OrtTranscriptionEngine;
 use crate::transcription::infrastructure::preferences::{
     StoredModelLocations, StoredTranscriptionPreferences,
 };
 use crate::transcription::infrastructure::run_store::FsRunStore;
+use crate::transcription::infrastructure::transcribe_cpp_engine::TranscribeCppEngine;
 use crate::transcription::infrastructure::unsupported::UnsupportedModelStore;
 use crate::transcription::infrastructure::wav_source::FormatsWavSourcePort;
 use crate::transcription::{TranscriptionPorts, TranscriptionService};
@@ -77,10 +76,9 @@ pub fn build_app_services(
     };
     let transcription_service = TranscriptionService::new(
         TranscriptionPorts {
-            engine: Arc::new(OrtTranscriptionEngine::new()),
+            engine: Arc::new(TranscribeCppEngine::new()),
             model_store,
             model_files: Arc::new(FsModelFiles),
-            hardware: Arc::new(HostHardwareProbe),
             wav_source: Arc::new(FormatsWavSourcePort),
             run_store: Arc::new(FsRunStore::new(config_dir.map(Path::to_path_buf))),
         },
@@ -129,7 +127,7 @@ mod tests {
 
     use super::*;
     use crate::recording::domain::{AudioProfile, CaptureMode, MicMode};
-    use crate::transcription::domain::ParakeetPrecisionOverride;
+    use crate::transcription::domain::{ComputeBackend, TranscriptionModel};
 
     fn temp_profile(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -149,40 +147,38 @@ mod tests {
 
     fn default_transcription_json() -> Value {
         json!({
-            "model_repo_id": "istupakov/parakeet-tdt-0.6b-v3-onnx",
-            "model_revision": null,
-            "language": null,
-            "return_timestamps": false,
+            "model": "cohere",
+            "language": "it",
             "cpu_threads": 0,
+            "backend": "auto",
             "chunk_len_s": 30.0,
             "overlap_s": 3.0,
-            "parakeet_tdt": {
-                "skip_low_level_enabled": false,
-                "skip_low_level_rms_threshold": 0.004,
-                "skip_low_level_peak_abs_threshold": 0.02,
-                "drop_punct_only": true,
-                "encoder_backend": "auto",
-                "precision_override": "balanced"
+            "filters": {
+                "skip_low_level": {
+                    "enabled": false,
+                    "rms_threshold": 0.004,
+                    "peak_abs_threshold": 0.02
+                },
+                "drop_punct_only": true
             }
         })
     }
 
     fn no_model_locations() -> Value {
-        json!({"balanced": null, "quality": null})
+        json!({"cohere": null, "parakeet": null})
     }
 
     #[test]
-    fn version_7_config_reads_and_saves_unchanged() {
-        let dir = temp_profile("v7");
+    fn a_saved_config_reads_and_saves_unchanged() {
+        let dir = temp_profile("saved");
         let mut transcription = default_transcription_json();
-        transcription["language"] = json!("it");
-        transcription["return_timestamps"] = json!(true);
+        transcription["model"] = json!("parakeet");
+        transcription["language"] = json!("en");
+        transcription["backend"] = json!("cpu_only");
         transcription["chunk_len_s"] = json!(45.0);
-        transcription["parakeet_tdt"]["encoder_backend"] = json!("cpu_only");
-        transcription["parakeet_tdt"]["precision_override"] = json!("auto");
-        transcription["parakeet_tdt"]["skip_low_level_enabled"] = json!(true);
-        transcription["parakeet_tdt"]["skip_low_level_rms_threshold"] = json!(0.01);
-        transcription["parakeet_tdt"]["drop_punct_only"] = json!(false);
+        transcription["filters"]["skip_low_level"]["enabled"] = json!(true);
+        transcription["filters"]["skip_low_level"]["rms_threshold"] = json!(0.01);
+        transcription["filters"]["drop_punct_only"] = json!(false);
         let written = json!({
             "version": 7,
             "output_dir": "D:\\Registrazioni",
@@ -221,31 +217,25 @@ mod tests {
             Some("{0.0.0.00000000}.{device}")
         );
         let defaults = transcription.get();
-        assert_eq!(defaults.language.as_deref(), Some("it"));
+        assert_eq!(defaults.model, TranscriptionModel::Parakeet);
+        assert_eq!(defaults.language, "en");
+        assert_eq!(defaults.backend, ComputeBackend::CpuOnly);
         assert_eq!(defaults.chunk_len_s, 45.0);
         assert!(defaults.filters.skip_low_level.enabled);
         assert_eq!(defaults.filters.skip_low_level.rms_threshold, 0.01);
         assert!(!defaults.filters.drop_punct_only);
 
-        assert_eq!(
-            defaults.parakeet_tdt.precision_override,
-            ParakeetPrecisionOverride::Balanced
-        );
-
         // Loading writes the file back: same keys and values, except the
-        // selected app, which is never saved, and the retired `auto`
-        // precision, which reads as `balanced`; the model locations join.
+        // selected app, which is never saved; the model locations join.
         let mut expected = written;
         expected["capture_mode"]["selected_app"] = Value::Null;
-        expected["transcription_defaults"]["parakeet_tdt"]["precision_override"] =
-            json!("balanced");
         expected["transcription_models"] = no_model_locations();
         assert_eq!(saved(&dir), expected);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn first_launch_writes_the_version_7_defaults() {
+    fn first_launch_writes_the_defaults() {
         let dir = temp_profile("defaults");
 
         build_preferences(&dir).unwrap();

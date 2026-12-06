@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::domain::{TranscriptionRunListItem, final_text_path};
 
-use super::{bak_sibling_path, load_run_state, recover_orphan_bak_files_in_dir, tmp_sibling_path};
+use super::{load_run_state, tmp_sibling_path};
 
 /// The newest runs whose checkpoint loads; unreadable ones are skipped.
 pub(super) fn list_runs_in_dir(
@@ -14,7 +14,6 @@ pub(super) fn list_runs_in_dir(
         return Ok(Vec::new());
     }
 
-    recover_orphan_bak_files_in_dir(runs_dir);
     let entries = read_run_state_entries_sorted(runs_dir)?;
 
     let mut out: Vec<TranscriptionRunListItem> = Vec::new();
@@ -37,7 +36,6 @@ pub(super) fn clean_old_runs_in_dir(runs_dir: &std::path::Path, keep: u32) -> Ap
         return Ok(0);
     }
 
-    recover_orphan_bak_files_in_dir(runs_dir);
     let entries = read_run_state_entries_sorted(runs_dir)?;
 
     let keep = keep as usize;
@@ -82,13 +80,11 @@ fn read_run_state_entries_sorted(
     Ok(entries)
 }
 
-fn run_files(run_state_path: &Path) -> [PathBuf; 6] {
+fn run_files(run_state_path: &Path) -> [PathBuf; 4] {
     let final_txt = final_text_path(run_state_path);
-    // Keep the checkpoint available for retry until its result and recovery files are gone.
+    // Keep the checkpoint available for retry until its result and partial files are gone.
     [
-        bak_sibling_path(run_state_path),
         tmp_sibling_path(run_state_path),
-        bak_sibling_path(&final_txt),
         tmp_sibling_path(&final_txt),
         final_txt,
         run_state_path.to_path_buf(),
@@ -180,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn deleting_run_also_removes_its_recovery_files() {
+    fn deleting_run_also_removes_its_partial_files() {
         let dir = std::env::temp_dir().join(format!(
             "qaptar-delete-run-{}-{}",
             std::process::id(),
@@ -194,14 +190,12 @@ mod tests {
             &state,
             &text,
             &wav,
-            &bak_sibling_path(&state),
+            &tmp_sibling_path(&state),
             &tmp_sibling_path(&text),
         ] {
             std::fs::write(path, b"fixture").unwrap();
         }
 
-        delete_run_files(&state).unwrap();
-        recover_orphan_bak_files_in_dir(&dir);
         delete_run_files(&state).unwrap();
         let remaining: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()

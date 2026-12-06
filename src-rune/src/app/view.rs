@@ -37,9 +37,11 @@ pub fn render(state: &State, cx: &mut Cx<State>) -> El {
     let screen = match state.workspace {
         Workspace::Recording => recording::view::render(state, &mut overlays),
         Workspace::Transcription => match &state.transcription.draft {
-            Some(draft) => {
-                transcription::settings_view::render::<State>(&state.transcription, draft)
-            }
+            Some(draft) => transcription::settings_view::render::<State>(
+                &state.transcription,
+                draft,
+                &mut overlays,
+            ),
             None => transcription::view::render(state),
         },
         Workspace::Maintenance => maintenance::render(state),

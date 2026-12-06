@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::transcription::domain::ParakeetResolvedPrecision;
+use crate::transcription::domain::TranscriptionModel;
 
 /// The transcription failures the user is told about by name. The text here
 /// is English, for logs; the shell writes its own.
@@ -29,7 +29,7 @@ pub enum RunError {
 pub enum ModelError {
     /// Not on the computer, and the user has not agreed to download it.
     #[error("the {0:?} model is not on the computer")]
-    Missing(ParakeetResolvedPrecision),
+    Missing(TranscriptionModel),
     #[error("model download failed: {0}")]
     Download(String),
 }

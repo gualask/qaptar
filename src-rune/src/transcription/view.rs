@@ -324,9 +324,7 @@ fn chunk_list<S: TranscriptionHost>(screen: &TranscriptionScreen, ready: bool) -
             ChunkStatus::Pending => caption("In attesa"),
             ChunkStatus::Done if chunk.text.is_empty() => caption("Nessun parlato"),
             ChunkStatus::Done => label(&chunk.text),
-            ChunkStatus::Error => {
-                label(chunk.error.as_deref().unwrap_or("Errore")).color(kit().c.danger.fg)
-            }
+            ChunkStatus::Error => label("Non riuscito").color(kit().c.danger.fg),
         };
         let mut item = row()
             .key(format!("chunk-{index}"))

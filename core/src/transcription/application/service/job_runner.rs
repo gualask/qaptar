@@ -5,18 +5,20 @@ use std::sync::{Arc, Mutex};
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::DEBUG_LOG;
 use crate::transcription::application::ports::{
-    TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionEngineResponse,
-    TranscriptionPorts,
+    TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionPorts,
 };
 use crate::transcription::application::types::{
     OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionFinished,
     OnTranscriptionProgress, OnTranscriptionStarted, TranscriptionState,
 };
 use crate::transcription::domain::{
-    ChunkStatus, Transcript, TranscriptionOptions, TranscriptionOptionsPatch,
-    TranscriptionRunChunking, TranscriptionRunState, TranscriptionRunWavRef,
+    ChunkStatus, Transcript, TranscriptionOptions, TranscriptionRunChunking, TranscriptionRunState,
+    TranscriptionRunWavRef,
 };
-use crate::transcription::domain::{RunError, TranscriptionEvent, final_text_if_complete};
+use crate::transcription::domain::{
+    EngineWarning, RunError, TranscriptionEvent, catalog_model, final_text_if_complete,
+    merge_chunks,
+};
 
 use super::TranscriptionService;
 use super::models::JobModel;
@@ -62,13 +64,11 @@ pub(super) enum RunWorkerMode {
     },
     Resume {
         run_state_path: PathBuf,
-        overrides: TranscriptionOptionsPatch,
         start_from_chunk: Option<u32>,
     },
     RedoOne {
         run_state_path: PathBuf,
         chunk_index: u32,
-        overrides: TranscriptionOptionsPatch,
     },
 }
 
@@ -85,7 +85,6 @@ struct ProcessPendingChunksArgs<'a> {
     run_state: &'a mut TranscriptionRunState,
     run_state_path: &'a Path,
     base_options: &'a TranscriptionOptions,
-    resume_overrides: TranscriptionOptionsPatch,
     start_from_chunk: Option<u32>,
     ports: &'a TranscriptionPorts,
     model: &'a JobModel,
@@ -162,28 +161,12 @@ pub(super) fn run_worker(
         }),
         RunWorkerMode::Resume {
             run_state_path,
-            overrides,
             start_from_chunk,
-        } => run_resume(
-            run_state_path,
-            overrides,
-            start_from_chunk,
-            env,
-            stop,
-            stop_honored,
-        ),
+        } => run_resume(run_state_path, start_from_chunk, env, stop, stop_honored),
         RunWorkerMode::RedoOne {
             run_state_path,
             chunk_index,
-            overrides,
-        } => run_redo_one(
-            run_state_path,
-            chunk_index,
-            overrides,
-            env,
-            stop,
-            stop_honored,
-        ),
+        } => run_redo_one(run_state_path, chunk_index, env, stop, stop_honored),
     }
 }
 
@@ -333,7 +316,6 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         run_state: &mut run_state,
         run_state_path: run_state_path.as_path(),
         base_options: &base_options,
-        resume_overrides: TranscriptionOptionsPatch::default(),
         start_from_chunk: None,
         ports: &ports,
         model: &model,
@@ -385,7 +367,6 @@ fn compute_audio_stats(audio: &[f32]) -> AudioStats {
 
 fn run_resume(
     run_state_path: PathBuf,
-    overrides: TranscriptionOptionsPatch,
     start_from_chunk: Option<u32>,
     env: WorkerEnv,
     stop: &Arc<AtomicBool>,
@@ -420,7 +401,6 @@ fn run_resume(
         run_state: &mut run_state,
         run_state_path: run_state_path.as_path(),
         base_options: &base_options,
-        resume_overrides: overrides,
         start_from_chunk,
         ports: &ports,
         model: &model,
@@ -436,7 +416,6 @@ fn run_resume(
 fn run_redo_one(
     run_state_path: PathBuf,
     chunk_index: u32,
-    overrides: TranscriptionOptionsPatch,
     env: WorkerEnv,
     stop: &Arc<AtomicBool>,
     stop_honored: &Arc<AtomicBool>,
@@ -471,7 +450,6 @@ fn run_redo_one(
     chunk.status = ChunkStatus::Pending;
     chunk.error = None;
     chunk.result = None;
-    chunk.options_override = overrides;
     chunk.options_used = base_options.clone();
     ports.run_store.save(&run_state_path, &run_state)?;
 
@@ -480,7 +458,6 @@ fn run_redo_one(
         run_state: &mut run_state,
         run_state_path: run_state_path.as_path(),
         base_options: &base_options,
-        resume_overrides: TranscriptionOptionsPatch::default(),
         start_from_chunk: Some(chunk_index),
         ports: &ports,
         model: &model,
@@ -494,22 +471,15 @@ fn run_redo_one(
 }
 
 fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Transcript> {
-    crate::transcription::domain::validate_override_patch(&args.resume_overrides)?;
-
     if let Some(cb) = args.on_event {
         cb(TranscriptionEvent::ResolvingModel);
     }
 
-    let base_options = args.base_options.clone();
-    let resume_options = crate::transcription::domain::apply_options_patch(
-        args.base_options,
-        &args.resume_overrides,
-    )?;
-    ensure_model_not_overridden(&base_options, &resume_options)?;
+    let base_options = args.base_options;
 
     let should_cancel = || args.stop.load(Ordering::Relaxed);
     let resolved_model = match args.model.library.resolve(
-        &base_options,
+        base_options.model,
         args.model.allow_download,
         args.on_model_download,
         &should_cancel,
@@ -517,20 +487,22 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
         Err(AppError::Cancelled { .. }) => {
             // Stopped while downloading: the run stays as it was.
             args.stop_honored.store(true, Ordering::Relaxed);
-            return merge_run_state_to_transcript(args.run_state);
+            return Ok(merge_chunks(args.run_state));
         }
         resolved => resolved?,
     };
 
+    let device = args.ports.engine.load(&resolved_model, base_options)?;
     if let Some(cb) = args.on_event {
+        let entry = catalog_model(resolved_model.model);
         cb(TranscriptionEvent::ModelReady {
-            repo_id: resolved_model.repo_id().to_string(),
-            revision: resolved_model.revision().to_string(),
+            repo_id: entry.repo_id.to_string(),
+            revision: entry.commit.to_string(),
+            device,
         });
     }
 
     let total_chunks = u32::try_from(args.run_state.chunks.len()).unwrap_or(u32::MAX);
-    let mut kv_cache_warning_emitted = false;
 
     for i in 0..args.run_state.chunks.len() {
         if args.stop.load(Ordering::Relaxed) {
@@ -541,7 +513,7 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
             break;
         }
 
-        let (start_sample, len_samples, chunk_override) = {
+        let (start_sample, len_samples) = {
             let chunk = &args.run_state.chunks[i];
             if chunk.status != ChunkStatus::Pending {
                 continue;
@@ -551,16 +523,8 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
             {
                 continue;
             }
-            (
-                chunk.start_sample,
-                chunk.len_samples,
-                chunk.options_override.clone(),
-            )
+            (chunk.start_sample, chunk.len_samples)
         };
-
-        let effective_options =
-            crate::transcription::domain::apply_options_patch(&resume_options, &chunk_override)?;
-        ensure_model_not_overridden(&base_options, &effective_options)?;
 
         let start = usize::try_from(start_sample).unwrap_or(0);
         let end = start
@@ -576,30 +540,28 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
         }
 
         let should_cancel = || args.stop.load(Ordering::Relaxed);
-        let resp = transcribe_chunk(
+        let transcribed = transcribe_chunk(
             args.ports.engine.as_ref(),
             TranscriptionEngineRequest {
                 audio_16khz_mono_f32: chunk_audio,
                 model: &resolved_model,
-                options: &effective_options,
+                options: base_options,
                 should_cancel: Some(&should_cancel),
             },
         );
 
         let mut error_to_return: Option<AppError> = None;
-        let mut error_for_chunk_event: Option<(u32, ChunkStatus, String)> = None;
+        let mut failed_chunk: Option<(u32, ChunkStatus)> = None;
         {
             let chunk = &mut args.run_state.chunks[i];
-            chunk.options_used = effective_options.clone();
-            match resp {
-                Ok(resp) => {
-                    emit_engine_warnings(
-                        args.on_event,
-                        &resp.warnings,
-                        &mut kv_cache_warning_emitted,
-                    );
+            chunk.options_used = base_options.clone();
+            match transcribed {
+                Ok((transcript, warning)) => {
+                    if let (Some(cb), Some(warning)) = (args.on_event, warning) {
+                        cb(TranscriptionEvent::EngineWarning(warning));
+                    }
                     chunk.status = ChunkStatus::Done;
-                    chunk.result = Some(resp.transcript.clone().into());
+                    chunk.result = Some(transcript.into());
                     chunk.error = None;
                 }
                 Err(AppError::Cancelled { .. }) => {
@@ -616,9 +578,9 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
                             error: msg.clone(),
                         });
                     }
-                    chunk.error = Some(msg.clone());
+                    chunk.error = Some(msg);
                     chunk.result = None;
-                    error_for_chunk_event = Some((chunk.index, chunk.status, msg));
+                    failed_chunk = Some((chunk.index, chunk.status));
                     error_to_return = Some(e);
                 }
             }
@@ -628,8 +590,8 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
             args.ports
                 .run_store
                 .save(args.run_state_path, args.run_state)?;
-            if let (Some(cb), Some((idx, status, msg))) = (args.on_chunk, error_for_chunk_event) {
-                cb(idx, status, String::new(), Some(msg));
+            if let (Some(cb), Some((idx, status))) = (args.on_chunk, failed_chunk) {
+                cb(idx, status, String::new());
             }
             return Err(e);
         }
@@ -645,7 +607,7 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
                 .as_ref()
                 .map(|r| r.text.clone())
                 .unwrap_or_default();
-            cb(chunk.index, chunk.status, text, chunk.error.clone());
+            cb(chunk.index, chunk.status, text);
         }
 
         let done_chunks = args
@@ -666,92 +628,38 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
     if let Some(cb) = args.on_event {
         cb(TranscriptionEvent::FinalizingTranscript);
     }
-    if let Some(text) = final_text_if_complete(args.run_state)? {
+    if let Some(text) = final_text_if_complete(args.run_state) {
         args.ports
             .run_store
             .write_final_text(&final_txt_path, &text)?;
     }
 
-    merge_run_state_to_transcript(args.run_state)
-}
-
-fn emit_engine_warnings(
-    on_event: Option<&OnTranscriptionEvent>,
-    warnings: &[String],
-    kv_cache_warning_emitted: &mut bool,
-) {
-    if warnings.is_empty() {
-        return;
-    }
-    let debug_enabled = crate::shared::kernel::diagnostic::debug_log::is_enabled();
-
-    for warning in warnings {
-        if is_kv_cache_warning(warning) {
-            if debug_enabled {
-                crate::transcription::application::DEBUG_LOG.event(
-                    "warn",
-                    TRANSCRIPTION_DEBUG_COMPONENT,
-                    warning,
-                    &[],
-                );
-            }
-            if !*kv_cache_warning_emitted {
-                if let Some(cb) = on_event {
-                    cb(TranscriptionEvent::KvCacheFallback);
-                }
-                *kv_cache_warning_emitted = true;
-            }
-            continue;
-        }
-        if let Some(cb) = on_event {
-            cb(TranscriptionEvent::EngineWarning(warning.clone()));
-        }
-    }
-}
-
-fn is_kv_cache_warning(message: &str) -> bool {
-    message.contains("decoder_with_past") || message.contains("KV-cache")
+    Ok(merge_chunks(args.run_state))
 }
 
 /// Transcribes a chunk, keeping only what the run's filters let through:
 /// a chunk too quiet to hold speech never reaches the model, and a transcript
-/// of punctuation alone is dropped with its warnings.
+/// of punctuation alone is dropped. Whatever is kept may come with a warning.
 fn transcribe_chunk(
     engine: &dyn TranscriptionEnginePort,
     req: TranscriptionEngineRequest<'_>,
-) -> AppResult<TranscriptionEngineResponse> {
+) -> AppResult<(Transcript, Option<EngineWarning>)> {
     let options = req.options;
     let audio = req.audio_16khz_mono_f32;
-    let empty = || TranscriptionEngineResponse {
-        transcript: Transcript {
-            text: String::new(),
-            segments: options.return_timestamps.then_some(Vec::new()),
-        },
-        warnings: Vec::new(),
+    let empty = || Transcript {
+        text: String::new(),
+        segments: options.model.has_word_timestamps().then_some(Vec::new()),
     };
     if options.filters.skips(audio) {
-        return Ok(empty());
+        return Ok((empty(), None));
     }
-    let resp = engine.transcribe(req)?;
+    let transcript = engine.transcribe(req)?;
     let audio_s = audio.len() as f32 / SAMPLE_RATE_HZ as f32;
-    if options.filters.drops(&resp.transcript.text, audio_s) {
-        return Ok(empty());
+    if options.filters.drops(&transcript.text, audio_s) {
+        return Ok((empty(), None));
     }
-    Ok(resp)
-}
-
-fn ensure_model_not_overridden(
-    base: &TranscriptionOptions,
-    candidate: &TranscriptionOptions,
-) -> AppResult<()> {
-    if candidate.model.repo_id != base.model.repo_id
-        || candidate.model.revision != base.model.revision
-    {
-        return Err(AppError::invalid_input(
-            "model override is not supported during resume/redo",
-        ));
-    }
-    Ok(())
+    let warning = EngineWarning::for_transcript(&transcript.text, audio_s);
+    Ok((transcript, warning))
 }
 
 /// The WAV a checkpoint was made from must not have changed since.
@@ -771,86 +679,56 @@ fn ensure_wav_matches(
     Ok(())
 }
 
-fn merge_run_state_to_transcript(state: &TranscriptionRunState) -> AppResult<Transcript> {
-    if state.base_options.return_timestamps {
-        Ok(crate::transcription::domain::merge_timestamped_chunks(
-            state,
-        ))
-    } else {
-        let mut out = String::new();
-        for chunk in &state.chunks {
-            let Some(result) = chunk.result.as_ref() else {
-                continue;
-            };
-            let next = result.text.trim();
-            if next.is_empty() {
-                continue;
-            }
-            if out.is_empty() {
-                out.push_str(next);
-            } else {
-                out.push('\n');
-                out.push_str(next);
-            }
-        }
-        Ok(Transcript {
-            text: out,
-            segments: None,
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use super::{ensure_model_not_overridden, transcribe_chunk};
+    use super::transcribe_chunk;
     use crate::shared::kernel::error::AppResult;
     use crate::transcription::application::ports::{
-        ResolvedModel, ResolvedParakeetTdtModel, TranscriptionEnginePort,
-        TranscriptionEngineRequest, TranscriptionEngineResponse,
+        ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest,
     };
-    use crate::transcription::domain::{ModelRef, Transcript, TranscriptionOptions};
+    use crate::transcription::domain::{Transcript, TranscriptionModel, TranscriptionOptions};
 
-    /// An engine that answers every chunk with the same text and a warning.
+    /// An engine that answers every chunk with the same text.
     struct Answer {
         text: &'static str,
         calls: AtomicUsize,
     }
 
     impl TranscriptionEnginePort for Answer {
-        fn transcribe(
+        fn load(
             &self,
-            _req: TranscriptionEngineRequest<'_>,
-        ) -> AppResult<TranscriptionEngineResponse> {
+            _model: &ResolvedModel,
+            _options: &TranscriptionOptions,
+        ) -> AppResult<String> {
+            Ok("test".into())
+        }
+
+        fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<Transcript> {
             self.calls.fetch_add(1, Ordering::Relaxed);
-            Ok(TranscriptionEngineResponse {
-                transcript: Transcript {
-                    text: self.text.into(),
-                    segments: None,
-                },
-                warnings: vec!["suspicious".into()],
+            Ok(Transcript {
+                text: self.text.into(),
+                segments: None,
             })
         }
     }
 
+    /// The text kept, whether it came with a warning, and the engine's calls.
     fn run_chunk(
         text: &'static str,
         options: &TranscriptionOptions,
         audio: &[f32],
-    ) -> (String, usize, usize) {
+    ) -> (String, bool, usize) {
         let engine = Answer {
             text,
             calls: AtomicUsize::new(0),
         };
-        let model = ResolvedModel::ParakeetTdt(ResolvedParakeetTdtModel {
-            repo_id: String::new(),
-            revision: String::new(),
-            encoder_model_path: "encoder".into(),
-            decoder_joint_model_path: "decoder".into(),
-            vocab_txt_path: "vocab".into(),
-        });
-        let resp = transcribe_chunk(
+        let model = ResolvedModel {
+            model: TranscriptionModel::Parakeet,
+            path: "model.gguf".into(),
+        };
+        let (transcript, warning) = transcribe_chunk(
             &engine,
             TranscriptionEngineRequest {
                 audio_16khz_mono_f32: audio,
@@ -861,131 +739,50 @@ mod tests {
         )
         .unwrap();
         (
-            resp.transcript.text,
-            resp.warnings.len(),
+            transcript.text,
+            warning.is_some(),
             engine.calls.load(Ordering::Relaxed),
         )
     }
 
-    #[test]
-    fn a_quiet_chunk_never_reaches_the_model() {
-        let mut options = opts("repo", None);
-        options.filters.skip_low_level.enabled = true;
-
-        assert_eq!(
-            run_chunk("Sì.", &options, &[0.0; 16_000]),
-            (String::new(), 0, 0)
-        );
-        assert_eq!(
-            run_chunk("Sì.", &options, &[0.5; 16_000]),
-            ("Sì.".into(), 1, 1)
-        );
-    }
-
-    #[test]
-    fn a_punctuation_only_transcript_is_dropped_with_its_warnings() {
-        let options = opts("repo", None);
-        let long = [0.5; 3 * 16_000];
-
-        assert_eq!(run_chunk(" . ", &options, &long), (String::new(), 0, 1));
-        assert_eq!(
-            run_chunk(" . ", &options, &long[..16_000]),
-            (" . ".into(), 1, 1)
-        );
-    }
-
-    fn opts(repo_id: &str, revision: Option<&str>) -> TranscriptionOptions {
+    fn opts() -> TranscriptionOptions {
         TranscriptionOptions {
-            model: ModelRef {
-                repo_id: repo_id.to_string(),
-                revision: revision.map(|v| v.to_string()),
-            },
-            language: Some("it".to_string()),
-            return_timestamps: false,
-            max_new_tokens: 256,
-            cpu_threads: 0,
-            filters: Default::default(),
-            parakeet_tdt: Default::default(),
+            model: TranscriptionModel::Parakeet,
+            ..TranscriptionOptions::default()
         }
     }
 
     #[test]
-    fn overlap_midpoint_keeps_repetitions_and_assigns_ties_to_the_right() {
-        use crate::transcription::domain::new_run_state;
-        use crate::transcription::domain::{
-            Segment, TranscriptionChunkResult, TranscriptionRunChunking, TranscriptionRunWavRef,
-        };
+    fn a_quiet_chunk_never_reaches_the_model() {
+        let mut options = opts();
+        options.filters.skip_low_level.enabled = true;
 
-        let mut options = opts("test", None);
-        options.return_timestamps = true;
-        let mut state = new_run_state(
-            TranscriptionRunWavRef {
-                path: "test.wav".into(),
-                size_bytes: 0,
-                modified_unix_ms: 0,
-            },
-            TranscriptionRunChunking {
-                sample_rate_hz: 4,
-                chunk_len_s: 4.0,
-                overlap_s: 2.0,
-            },
-            options,
-            vec![(0, 16), (8, 12)],
+        assert_eq!(
+            run_chunk("Sì.", &options, &[0.0; 16_000]),
+            (String::new(), false, 0)
         );
-        let chunk_result = |words: &[(f32, &str)]| TranscriptionChunkResult {
-            text: words
-                .iter()
-                .map(|(_, text)| *text)
-                .collect::<Vec<_>>()
-                .join(" "),
-            segments: Some(
-                words
-                    .iter()
-                    .map(|&(center, text)| Segment {
-                        t0_s: center - 0.125,
-                        t1_s: center + 0.125,
-                        text: text.into(),
-                    })
-                    .collect(),
-            ),
-        };
-        state.chunks[0].result = Some(chunk_result(&[
-            (0.25, "prima"),
-            (2.5, "sì"),
-            (3.0, "errata"),
-            (3.5, "sì"),
-        ]));
-        state.chunks[1].result = Some(chunk_result(&[
-            (0.5, "sì"),
-            (1.0, "anche"),
-            (1.5, "sì"),
-            (2.75, "fine"),
-        ]));
-        let transcript = super::merge_run_state_to_transcript(&state).unwrap();
-        assert_eq!(transcript.text, "prima sì anche sì fine");
-        let segments = transcript.segments.unwrap();
-        assert_eq!((segments[2].t0_s, segments[2].t1_s), (2.875, 3.125));
-
-        state.base_options.return_timestamps = false;
-        let plain = super::merge_run_state_to_transcript(&state).unwrap();
-        assert_eq!(plain.text, "prima sì errata sì\nsì anche sì fine");
-        assert!(plain.segments.is_none());
+        assert_eq!(
+            run_chunk("Sì.", &options, &[0.5; 16_000]),
+            ("Sì.".into(), false, 1)
+        );
     }
 
     #[test]
-    fn ensure_model_not_overridden_accepts_same_model() {
-        let base = opts("istupakov/parakeet-tdt-0.6b-v3-onnx", Some("main"));
-        let same = opts("istupakov/parakeet-tdt-0.6b-v3-onnx", Some("main"));
-        assert!(ensure_model_not_overridden(&base, &same).is_ok());
+    fn a_punctuation_only_transcript_is_dropped_without_a_warning() {
+        let options = opts();
+        let long = [0.5; 3 * 16_000];
+
+        assert_eq!(run_chunk(" . ", &options, &long), (String::new(), false, 1));
+        assert_eq!(
+            run_chunk(" . ", &options, &long[..16_000]),
+            (" . ".into(), false, 1)
+        );
     }
 
     #[test]
-    fn ensure_model_not_overridden_rejects_model_changes() {
-        let base = opts("istupakov/parakeet-tdt-0.6b-v3-onnx", Some("main"));
-        let other_repo = opts("some-org/other-model-onnx", Some("main"));
-        let other_rev = opts("istupakov/parakeet-tdt-0.6b-v3-onnx", Some("v2"));
+    fn an_empty_transcript_of_long_audio_is_kept_with_a_warning() {
+        let long = [0.5; 3 * 16_000];
 
-        assert!(ensure_model_not_overridden(&base, &other_repo).is_err());
-        assert!(ensure_model_not_overridden(&base, &other_rev).is_err());
+        assert_eq!(run_chunk("", &opts(), &long), (String::new(), true, 1));
     }
 }

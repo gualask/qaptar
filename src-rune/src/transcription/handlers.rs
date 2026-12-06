@@ -181,7 +181,6 @@ fn resume_with<S: TranscriptionHost>(state: &mut S, allow_model_download: bool) 
         .asr
         .resume(ResumeTranscriptionRequest {
             run_state_path: path.clone(),
-            overrides: Default::default(),
             start_from_chunk: None,
             allow_model_download,
             on_started: None,
@@ -213,7 +212,6 @@ fn redo_with<S: TranscriptionHost>(state: &mut S, index: u32, allow_model_downlo
         .redo_chunk(RedoChunkTranscriptionRequest {
             run_state_path: path.clone(),
             chunk_index: index,
-            overrides: Default::default(),
             allow_model_download,
             on_started: None,
             on_progress: Some(progress),
@@ -409,18 +407,11 @@ fn callbacks<S: TranscriptionHost>(
         });
     });
     let handle = window.clone();
-    let chunk = Arc::new(move |index, status, text, error| {
+    let chunk = Arc::new(move |index, status, text| {
         handle.update(move |state: &mut S, _| {
             let screen = state.transcription_mut();
             if screen.transcribing() {
-                screen.chunks.insert(
-                    index,
-                    ChunkPreview {
-                        status,
-                        text,
-                        error,
-                    },
-                );
+                screen.chunks.insert(index, ChunkPreview { status, text });
             }
         });
     });

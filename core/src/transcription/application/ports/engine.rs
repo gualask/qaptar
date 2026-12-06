@@ -9,16 +9,14 @@ pub struct TranscriptionEngineRequest<'a> {
     pub should_cancel: Option<&'a (dyn Fn() -> bool + Send + Sync)>,
 }
 
-pub struct TranscriptionEngineResponse {
-    pub transcript: Transcript,
-    pub warnings: Vec<String>,
-}
-
 pub trait TranscriptionEnginePort: Send + Sync {
-    fn transcribe(
-        &self,
-        req: TranscriptionEngineRequest<'_>,
-    ) -> AppResult<TranscriptionEngineResponse>;
+    /// Loads the model for `options`, unless it is loaded already, and
+    /// names the device it computes on.
+    fn load(&self, model: &ResolvedModel, options: &TranscriptionOptions) -> AppResult<String>;
+
+    /// Transcribes a chunk, loading the model first if needed. Fails with
+    /// `AppError::Cancelled` once `should_cancel` says so, even mid-chunk.
+    fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<Transcript>;
 
     fn clear_model_cache(&self) {}
 }

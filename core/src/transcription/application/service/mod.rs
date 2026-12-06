@@ -32,7 +32,6 @@ impl TranscriptionService {
         let models = ModelLibrary::new(
             Arc::clone(&ports.model_store),
             Arc::clone(&ports.model_files),
-            Arc::clone(&ports.hardware),
             model_locations,
         );
         Self {

@@ -10,17 +10,17 @@ rubato = { version = "5.1", default-features = false }
 anyhow = "1.0.105"
 thiserror = "2"
 ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default"] }
-ndarray = "0.17"
 blake3 = "1.8.9"
 bytemuck = "1.25.2"
+log = "0.4"
+transcribe-cpp = { version = "=0.5.2", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_System_Variant", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_KernelStreaming", "Win32_Storage_FileSystem", "Win32_Devices_FunctionDiscovery", "Win32_UI_Shell_PropertiesSystem"] }
 windows-core = "0.101.0"
-ort = { version = "2.0.0-rc.15", features = ["directml"] }
 
-[target.'cfg(not(windows))'.dependencies]
-ort = "2.0.0-rc.15"
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+transcribe-cpp = { version = "=0.5.2", default-features = false, features = ["metal"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 coreaudio = { package = "coreaudio-rs", version = "0.14.2" }
