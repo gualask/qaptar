@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32};
 
 use crate::recording::domain::OnLevelMeter;
 

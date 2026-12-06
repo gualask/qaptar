@@ -168,7 +168,7 @@ fn read_fmt_chunk(file: &mut File, chunk_size: u64) -> Result<FmtChunk> {
         _ => {
             return Err(WavError::InvalidWav(
                 "unsupported WAV format (expected PCM16 or float32)",
-            ))
+            ));
         }
     };
 

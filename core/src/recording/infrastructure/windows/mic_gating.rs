@@ -9,12 +9,12 @@ pub fn find_active_pid_on_default_capture_endpoint(pids: &[u32]) -> Result<Optio
         return Ok(None);
     }
 
-    use windows::core::Interface;
     use windows::Win32::Media::Audio::{
-        eCapture, eConsole, AudioSessionStateActive, IAudioSessionControl, IAudioSessionControl2,
-        IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator,
+        AudioSessionStateActive, IAudioSessionControl, IAudioSessionControl2,
+        IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole,
     };
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+    use windows::core::Interface;
 
     let enumerator: IMMDeviceEnumerator =
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }

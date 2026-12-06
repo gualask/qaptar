@@ -14,23 +14,23 @@ pub use errors::RunError;
 pub use events::TranscriptionEvent;
 pub use hardware::{ArchKind, HardwareCapabilities, OsKind};
 pub use merge_timestamped_chunks::merge_timestamped_chunks;
-pub use parakeet_choice::{resolve_parakeet_choice, ParakeetChoiceReason, ResolvedParakeetChoice};
+pub use parakeet_choice::{ParakeetChoiceReason, ResolvedParakeetChoice, resolve_parakeet_choice};
 pub use run_plan::{
-    apply_options_patch, compute_chunk_plan, final_text_if_complete, new_run_state,
-    validate_override_patch, DEFAULT_MAX_NEW_TOKENS, RUN_STATE_SCHEMA_VERSION,
+    DEFAULT_MAX_NEW_TOKENS, RUN_STATE_SCHEMA_VERSION, apply_options_patch, compute_chunk_plan,
+    final_text_if_complete, new_run_state, validate_override_patch,
 };
 pub use run_state::{
     ChunkRunState, ChunkStatus, TranscriptionChunkResult, TranscriptionRunChunking,
     TranscriptionRunState, TranscriptionRunWavRef,
 };
 pub use runs::{
-    checkpoint_is_recoverable, final_text_path, TranscriptionRunListItem, KEEP_RECENT_RUNS,
-    RUN_LIST_LIMIT,
+    KEEP_RECENT_RUNS, RUN_LIST_LIMIT, TranscriptionRunListItem, checkpoint_is_recoverable,
+    final_text_path,
 };
 pub use supported_models::{
-    is_supported_transcription_model, is_supported_transcription_repo_id,
-    lookup_supported_transcription_model, lookup_supported_transcription_model_by_repo_id,
-    supported_transcription_models, SupportedTranscriptionModelDef, TranscriptionModelKind,
+    SupportedTranscriptionModelDef, TranscriptionModelKind, is_supported_transcription_model,
+    is_supported_transcription_repo_id, lookup_supported_transcription_model,
+    lookup_supported_transcription_model_by_repo_id, supported_transcription_models,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

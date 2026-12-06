@@ -3,12 +3,12 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, SyncSender};
 use std::time::Duration;
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::Sample;
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use crate::recording::domain::{LevelMeterSample, LevelMeterSource, MicMode, RecordingControls};
 use crate::recording::infrastructure::pipeline::AudioPipeline;
-use crate::shared::audio::dsp::{mixer, SampleQueue};
+use crate::shared::audio::dsp::{SampleQueue, mixer};
 use crate::shared::audio::{AudioSpec, SampleFormat};
 
 const COMPONENT: &str = "macos_core_audio";

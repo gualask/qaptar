@@ -4,7 +4,7 @@ use std::io::{BufWriter, Read, Write};
 use crate::shared::audio::{AudioSpec, SampleFormat};
 
 use super::header::write_header_placeholder;
-use super::{repair_in_place, WavError, WavReader, WavWriter};
+use super::{WavError, WavReader, WavWriter, repair_in_place};
 
 struct TempDir {
     path: std::path::PathBuf,

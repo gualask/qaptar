@@ -18,8 +18,8 @@
 //! A healthy run prints `result: Ok(())` and a WAV of tens of KB; then check
 //! it contains non-silent samples (silence ⇒ TCC permission missing).
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use qaptar_core::recording::application::ports::recorder::RecordToWavRequest;

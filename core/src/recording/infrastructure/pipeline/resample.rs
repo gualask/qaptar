@@ -1,12 +1,12 @@
 use rubato::Resampler;
 
-use super::output;
 use super::AudioPipeline;
+use super::output;
 use crate::shared::audio::dsp::interleaved_adapter::{
     InterleavedMutSliceAdapter, InterleavedSliceAdapter,
 };
 use crate::shared::audio::dsp::resampler::{
-    create_optional_f32_resampler, RESAMPLER_CHUNK_IN_FRAMES,
+    RESAMPLER_CHUNK_IN_FRAMES, create_optional_f32_resampler,
 };
 
 pub(super) fn create_resampler(

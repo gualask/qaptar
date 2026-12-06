@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::shared::kernel::error::AppResult;
 use crate::transcription::application::ports::TranscriptionPreferencesPort;
 use crate::transcription::domain::{
-    ModelRef, ParakeetEncoderBackend, ParakeetPrecisionOverride, ParakeetTdtTuning,
-    SkipLowLevelAudio, TranscriptionOptions, DEFAULT_MAX_NEW_TOKENS,
+    DEFAULT_MAX_NEW_TOKENS, ModelRef, ParakeetEncoderBackend, ParakeetPrecisionOverride,
+    ParakeetTdtTuning, SkipLowLevelAudio, TranscriptionOptions,
 };
 
 /// Chunk length the defaults accept, in seconds.

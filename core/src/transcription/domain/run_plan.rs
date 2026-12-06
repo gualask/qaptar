@@ -1,9 +1,9 @@
 use crate::shared::kernel::error::{AppError, AppResult};
 
 use super::{
-    merge_timestamped_chunks, ChunkRunState, ChunkStatus, TranscriptionOptions,
-    TranscriptionOptionsPatch, TranscriptionRunChunking, TranscriptionRunState,
-    TranscriptionRunWavRef,
+    ChunkRunState, ChunkStatus, TranscriptionOptions, TranscriptionOptionsPatch,
+    TranscriptionRunChunking, TranscriptionRunState, TranscriptionRunWavRef,
+    merge_timestamped_chunks,
 };
 
 /// The token budget of one chunk when the user sets none.
@@ -296,20 +296,24 @@ mod tests {
 
     #[test]
     fn validate_override_patch_rejects_invalid_values() {
-        assert!(validate_override_patch(&TranscriptionOptionsPatch {
-            max_new_tokens: Some(0),
-            ..TranscriptionOptionsPatch::default()
-        })
-        .is_err());
+        assert!(
+            validate_override_patch(&TranscriptionOptionsPatch {
+                max_new_tokens: Some(0),
+                ..TranscriptionOptionsPatch::default()
+            })
+            .is_err()
+        );
 
-        assert!(validate_override_patch(&TranscriptionOptionsPatch {
-            model: Some(ModelRefPatch {
-                repo_id: Some("   ".to_string()),
-                revision: None,
-            }),
-            ..TranscriptionOptionsPatch::default()
-        })
-        .is_err());
+        assert!(
+            validate_override_patch(&TranscriptionOptionsPatch {
+                model: Some(ModelRefPatch {
+                    repo_id: Some("   ".to_string()),
+                    revision: None,
+                }),
+                ..TranscriptionOptionsPatch::default()
+            })
+            .is_err()
+        );
     }
 
     #[test]

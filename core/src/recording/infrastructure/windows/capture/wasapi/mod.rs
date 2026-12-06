@@ -11,14 +11,14 @@ mod format;
 mod recording;
 
 #[cfg(windows)]
-pub(crate) use format::{parse_waveformatex_to_capture_format, CaptureFormat, CaptureSampleFormat};
+pub(crate) use format::{CaptureFormat, CaptureSampleFormat, parse_waveformatex_to_capture_format};
 
 #[cfg(windows)]
 /// Captures process/system loopback and optionally mixes microphone input.
 pub use recording::record_shared_loopback_client_to_wav;
 
 #[cfg(windows)]
-pub(crate) use recording::{record_initialized_shared_client_to_wav, RecordingRequest};
+pub(crate) use recording::{RecordingRequest, record_initialized_shared_client_to_wav};
 
 #[cfg(windows)]
 pub(crate) use recording::mix_format::{get_mix_format_ptr, initialize_shared_client};

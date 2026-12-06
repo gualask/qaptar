@@ -1,5 +1,5 @@
 use ndarray::Array2;
-use rustfft::{num_complex::Complex, FftPlanner};
+use rustfft::{FftPlanner, num_complex::Complex};
 
 use crate::shared::kernel::error::{AppError, AppResult};
 

@@ -33,12 +33,12 @@ pub fn best_session_peak_pid(
 unsafe fn list_active_audio_session_pids_inner() -> Result<Vec<u32>, String> {
     use std::collections::BTreeSet;
 
-    use windows::core::Interface;
     use windows::Win32::Media::Audio::{
-        eConsole, eRender, AudioSessionStateActive, IAudioSessionControl, IAudioSessionControl2,
-        IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator,
+        AudioSessionStateActive, IAudioSessionControl, IAudioSessionControl2,
+        IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender,
     };
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+    use windows::core::Interface;
 
     let enumerator: IMMDeviceEnumerator =
         CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
@@ -101,13 +101,13 @@ unsafe fn best_session_peak_pid_inner(
 ) -> Result<Option<(u32, f32)>, String> {
     use std::collections::HashSet;
 
-    use windows::core::Interface;
     use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
     use windows::Win32::Media::Audio::{
         IAudioSessionControl, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
         MMDeviceEnumerator,
     };
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+    use windows::core::Interface;
 
     let candidate_set: HashSet<u32> = candidate_pids.iter().copied().collect();
     if candidate_set.is_empty() {

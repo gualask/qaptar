@@ -1,6 +1,6 @@
 use crate::shared::audio::{AudioSpec, SampleFormat};
 
-use super::super::super::format::{parse_waveformatex_to_capture_format, CaptureFormat};
+use super::super::super::format::{CaptureFormat, parse_waveformatex_to_capture_format};
 use super::super::event_handle::AutoResetEvent;
 use super::super::mix_format::get_and_prepare_mix_format;
 
@@ -14,10 +14,10 @@ pub(super) struct MicInputChain {
 
 pub(super) fn create(master_spec: &AudioSpec) -> Result<MicInputChain, String> {
     use windows::Win32::Media::Audio::{
-        eCapture, eConsole, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator,
-        MMDeviceEnumerator,
+        IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture,
+        eConsole,
     };
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 
     let enumerator: IMMDeviceEnumerator =
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }

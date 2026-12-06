@@ -15,8 +15,8 @@ pub fn resolve_render_device(
     enumerator: &windows::Win32::Media::Audio::IMMDeviceEnumerator,
     render_device_id: Option<&str>,
 ) -> Result<windows::Win32::Media::Audio::IMMDevice, String> {
-    use windows::core::PCWSTR;
     use windows::Win32::Media::Audio::{eCommunications, eConsole, eRender};
+    use windows::core::PCWSTR;
 
     match render_device_id {
         None => unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
@@ -41,14 +41,14 @@ pub fn resolve_render_device(
 unsafe fn list_render_devices_inner() -> Result<Vec<(String, String, bool, bool)>, String> {
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     use windows::Win32::Media::Audio::{
-        eCommunications, eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator,
-        DEVICE_STATE_ACTIVE,
+        DEVICE_STATE_ACTIVE, IMMDeviceEnumerator, MMDeviceEnumerator, eCommunications, eConsole,
+        eRender,
     };
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::System::Com::StructuredStorage::{
         PropVariantClear, PropVariantToStringAlloc,
     };
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL, STGM_READ};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, STGM_READ};
     use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 
     fn pwstr_to_string_and_free(p: windows::core::PWSTR) -> Option<String> {

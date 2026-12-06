@@ -8,7 +8,7 @@ use crate::transcription::application::ports::{
 use crate::transcription::domain::ParakeetEncoderBackend;
 use crate::transcription::domain::Transcript;
 
-use super::parakeet_tdt::diagnostics::{build_warnings, WarningContext};
+use super::parakeet_tdt::diagnostics::{WarningContext, build_warnings};
 use super::parakeet_tdt::model::load_model;
 use super::parakeet_tdt::postprocess::decode_text_and_segments;
 use super::parakeet_tdt::types::LoadedParakeetTdtModel;

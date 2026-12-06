@@ -2,8 +2,8 @@ use crate::recording::domain::{LevelMeterSample, LevelMeterSource, RecordingCont
 use crate::shared::audio::{AudioSpec, SampleFormat};
 
 use super::super::capture_reader::drain_capture_into_f32;
-use super::event_handle::AutoResetEvent;
 use super::RecordingRequest;
+use super::event_handle::AutoResetEvent;
 
 const COMPONENT: &str = "wasapi";
 const WAIT_TIMEOUT_MS: u32 = 50;

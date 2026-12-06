@@ -2,15 +2,15 @@ use std::time::{Duration, Instant};
 
 use crate::recording::domain::{MicMode, RecordingControls};
 use crate::recording::infrastructure::pipeline::AudioPipeline;
-use crate::shared::audio::dsp::mixer::Gains;
 use crate::shared::audio::dsp::Meter;
+use crate::shared::audio::dsp::mixer::Gains;
 use crate::shared::audio::{AudioSpec, SampleFormat};
 
 use super::super::super::capture_reader::TimestampedCapturePacket;
 use super::super::super::format::CaptureFormat;
+use super::super::RecordingRequest;
 use super::super::event_handle::AutoResetEvent;
 use super::super::event_handle::WaitAny;
-use super::super::RecordingRequest;
 use super::diagnostics::MixDiagnostics;
 use super::gate_runtime::MicGateRuntime;
 use super::mic_chain::{self, MicInputChain};

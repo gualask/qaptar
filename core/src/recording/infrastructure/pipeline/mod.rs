@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::shared::audio::dsp::{seed_from_time, TpdfDither};
+use crate::shared::audio::dsp::{TpdfDither, seed_from_time};
 use crate::shared::audio::{AudioSpec, SampleFormat};
 use crate::shared::wav::WavWriter;
 

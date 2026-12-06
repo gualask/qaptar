@@ -12,11 +12,11 @@ use crate::transcription::application::types::{
     OnTranscriptionProgress, OnTranscriptionStarted, TranscriptionState,
 };
 use crate::transcription::domain::resolve_parakeet_choice;
-use crate::transcription::domain::{final_text_if_complete, RunError, TranscriptionEvent};
 use crate::transcription::domain::{
     ChunkStatus, Transcript, TranscriptionOptions, TranscriptionOptionsPatch,
     TranscriptionRunChunking, TranscriptionRunState, TranscriptionRunWavRef,
 };
+use crate::transcription::domain::{RunError, TranscriptionEvent, final_text_if_complete};
 
 use super::TranscriptionService;
 
@@ -506,9 +506,11 @@ fn process_pending_chunks(args: ProcessPendingChunksArgs<'_>) -> AppResult<Trans
         resolve_options,
         args.on_model_download.map(|cb| {
             cb.as_ref()
-                as &(dyn Fn(crate::transcription::application::ports::ModelDownloadProgress)
-                      + Send
-                      + Sync)
+                as &(
+                     dyn Fn(crate::transcription::application::ports::ModelDownloadProgress)
+                         + Send
+                         + Sync
+                 )
         }),
     )?;
 

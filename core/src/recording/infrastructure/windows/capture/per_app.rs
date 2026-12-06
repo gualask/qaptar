@@ -186,7 +186,7 @@ fn resolve_render_format_and_init_process_client(
 ) -> Result<crate::recording::infrastructure::windows::capture::wasapi::CaptureFormat, String> {
     use crate::recording::infrastructure::windows::capture::wasapi;
     use windows::Win32::Media::Audio::{IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator};
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 
     let use_event_callback = true;
 
@@ -325,7 +325,7 @@ fn spawn_process_liveness_watcher(
 ) -> (Option<HandleGuard>, Option<std::thread::JoinHandle<()>>) {
     use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows::Win32::System::Threading::{
-        OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
     };
 
     let Some(handle) = (unsafe {
@@ -343,22 +343,24 @@ fn spawn_process_liveness_watcher(
     }
 
     let h_raw = handle.0 as usize;
-    let thread_handle = std::thread::spawn(move || loop {
-        if watcher_stop.load(std::sync::atomic::Ordering::Relaxed) {
-            break;
-        }
-        if stop.load(std::sync::atomic::Ordering::Relaxed) {
-            break;
-        }
+    let thread_handle = std::thread::spawn(move || {
+        loop {
+            if watcher_stop.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
 
-        let h = windows::Win32::Foundation::HANDLE(h_raw as *mut std::ffi::c_void);
-        let wait = unsafe { WaitForSingleObject(h, 250) };
-        if wait == WAIT_OBJECT_0 {
-            stop.store(true, std::sync::atomic::Ordering::SeqCst);
-            break;
-        }
-        if wait != WAIT_TIMEOUT {
-            break;
+            let h = windows::Win32::Foundation::HANDLE(h_raw as *mut std::ffi::c_void);
+            let wait = unsafe { WaitForSingleObject(h, 250) };
+            if wait == WAIT_OBJECT_0 {
+                stop.store(true, std::sync::atomic::Ordering::SeqCst);
+                break;
+            }
+            if wait != WAIT_TIMEOUT {
+                break;
+            }
         }
     });
 

@@ -2,7 +2,7 @@ use crate::recording::domain::LevelMeterSource;
 use crate::recording::domain::RecordingControls;
 
 use super::super::meter;
-use super::{log_mic_sync_offset_established, qpc_to_sample_index, Recorder};
+use super::{Recorder, log_mic_sync_offset_established, qpc_to_sample_index};
 use crate::recording::infrastructure::windows::capture::wasapi::capture_reader::drain_capture_packets_into_f32;
 
 /// Emits mic meter updates using post-gate mic samples.

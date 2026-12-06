@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::service::TranscriptionService;
 use crate::transcription::domain::{
-    final_text_path, RunError, TranscriptionRunListItem, TranscriptionRunState, KEEP_RECENT_RUNS,
-    RUN_LIST_LIMIT,
+    KEEP_RECENT_RUNS, RUN_LIST_LIMIT, RunError, TranscriptionRunListItem, TranscriptionRunState,
+    final_text_path,
 };
 
 /// The runs kept in the profile: listing, reading, deleting, cleaning.

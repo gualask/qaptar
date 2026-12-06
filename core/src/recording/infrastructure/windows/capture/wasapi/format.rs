@@ -24,9 +24,9 @@ pub(crate) struct CaptureFormat {
 pub(crate) unsafe fn parse_waveformatex_to_capture_format(
     ptr: *const WAVEFORMATEX,
 ) -> Result<CaptureFormat, String> {
-    use windows::core::GUID;
     use windows::Win32::Media::Audio::WAVEFORMATEXTENSIBLE;
     use windows::Win32::Media::KernelStreaming::KSDATAFORMAT_SUBTYPE_PCM;
+    use windows::core::GUID;
 
     const WAVE_FORMAT_PCM: u16 = 0x0001;
     const WAVE_FORMAT_IEEE_FLOAT: u16 = 0x0003;
@@ -86,7 +86,7 @@ pub(crate) unsafe fn parse_waveformatex_to_capture_format(
                     _ => {
                         return Err(format!(
                             "unsupported extensible pcm: valid_bits={valid_bits} container_bits={ext_bits_per_sample}"
-                        ))
+                        ));
                     }
                 }
             } else {

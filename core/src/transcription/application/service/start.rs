@@ -1,6 +1,6 @@
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::thread;
 
 use crate::shared::kernel::error::{AppError, AppResult};
@@ -9,13 +9,13 @@ use crate::transcription::application::types::{
     OnTranscriptionFinished, RedoChunkTranscriptionRequest, RestartOutcome,
     ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest, TranscriptionState,
 };
-use crate::transcription::domain::{checkpoint_is_recoverable, RunError, Transcript};
+use crate::transcription::domain::{RunError, Transcript, checkpoint_is_recoverable};
 
-use super::job_runner::{
-    finalize_job, run_worker, wav_path_for_run_state, FinalizeJobCtx, RunWorkerMode,
-    WorkerCallbacks,
-};
 use super::TranscriptionService;
+use super::job_runner::{
+    FinalizeJobCtx, RunWorkerMode, WorkerCallbacks, finalize_job, run_worker,
+    wav_path_for_run_state,
+};
 
 impl TranscriptionService {
     /// Starts a run for the WAV, or returns the run it already has: a WAV

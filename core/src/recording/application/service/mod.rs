@@ -17,7 +17,7 @@ use crate::recording::domain::{
 use crate::shared::kernel::diagnostic::debug_log;
 use crate::shared::kernel::error::AppResult;
 use crate::shared::kernel::logging::AppLogStore;
-use crate::shared::kernel::logging::{now_ms, push_bounded, MAX_UI_LOG_ENTRIES};
+use crate::shared::kernel::logging::{MAX_UI_LOG_ENTRIES, now_ms, push_bounded};
 use state::Inner;
 
 pub struct RecordingService {

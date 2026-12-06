@@ -2,7 +2,7 @@ use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::ResolvedParakeetTdtModel;
 use crate::transcription::domain::ParakeetEncoderBackend;
 
-use super::decoder::{greedy_decode, DecoderInput};
+use super::decoder::{DecoderInput, greedy_decode};
 use super::encoder::run_encoder;
 use super::types::{
     DecodeStats, DecodeTokensOutput, DecoderContract, IntTensorKind, LoadedParakeetTdtModel,

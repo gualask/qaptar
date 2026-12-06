@@ -9,5 +9,5 @@ pub mod sample_queue;
 pub use f32_processor::F32Processor;
 pub use meter::{Meter, MeterLevels};
 pub use mixer::Gains;
-pub use quantize::{seed_from_time, TpdfDither};
+pub use quantize::{TpdfDither, seed_from_time};
 pub use sample_queue::SampleQueue;

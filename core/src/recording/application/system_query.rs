@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::recording::application::ports::{AudioSessionsPort, ProcessesPort, RenderDevicesPort};
-use crate::recording::domain::{app_entries, AppEntry, ProcessInfo, RenderDeviceInfo};
+use crate::recording::domain::{AppEntry, ProcessInfo, RenderDeviceInfo, app_entries};
 use crate::shared::kernel::error::AppResult;
 
 pub struct SystemQueryPorts {

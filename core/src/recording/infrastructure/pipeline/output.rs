@@ -1,5 +1,5 @@
-use crate::shared::audio::dsp::quantize;
 use crate::shared::audio::dsp::TpdfDither;
+use crate::shared::audio::dsp::quantize;
 use crate::shared::audio::{AudioSpec, SampleFormat};
 use crate::shared::wav::WavWriter;
 

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::shared::kernel::logging::{
-    now_ms, push_bounded, AppLogStore, LogEntry, LogLevel, MAX_UI_LOG_ENTRIES,
+    AppLogStore, LogEntry, LogLevel, MAX_UI_LOG_ENTRIES, now_ms, push_bounded,
 };
 use crate::transcription::application::ports::TranscriptionPorts;
 use crate::transcription::application::service::state::Inner;

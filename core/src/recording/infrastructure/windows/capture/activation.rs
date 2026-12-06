@@ -20,22 +20,23 @@ pub fn activate_process_loopback_audio_client_with_timeout(
 ) -> Result<windows::Win32::Media::Audio::IAudioClient, String> {
     let _com = crate::recording::infrastructure::windows::com::ComMtaGuard::new()?;
 
-    use std::mem::{size_of, ManuallyDrop};
-    use std::sync::{mpsc, Arc, Mutex};
+    use std::mem::{ManuallyDrop, size_of};
+    use std::sync::{Arc, Mutex, mpsc};
 
-    use windows::core::{implement, IUnknown, Interface, HRESULT};
     use windows::Win32::Foundation::E_POINTER;
     use windows::Win32::Media::Audio::{
-        ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
-        IActivateAudioInterfaceCompletionHandler, IAudioClient, AUDIOCLIENT_ACTIVATION_PARAMS,
-        AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
-        PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+        AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+        AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, ActivateAudioInterfaceAsync,
+        IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
+        IAudioClient, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+        VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
     };
     use windows::Win32::System::Com::StructuredStorage::{
-        PropVariantClear, PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0,
+        PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0, PropVariantClear,
     };
-    use windows::Win32::System::Com::{CoTaskMemAlloc, CoTaskMemFree, BLOB};
+    use windows::Win32::System::Com::{BLOB, CoTaskMemAlloc, CoTaskMemFree};
     use windows::Win32::System::Variant::VT_BLOB;
+    use windows::core::{HRESULT, IUnknown, Interface, implement};
 
     struct ActivationKeepAlive {
         propvariant: Box<PROPVARIANT>,

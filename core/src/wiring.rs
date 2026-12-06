@@ -1,17 +1,18 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::recording::RecordingPreferences;
 use crate::recording::application::ports::{PlatformRecordingPorts, WavToolsPort};
 use crate::recording::infrastructure::output_dir::FsRecordingOutput;
 use crate::recording::infrastructure::preferences::StoredRecordingPreferences;
 use crate::recording::infrastructure::wav_tools::FormatsWavToolsPort;
-use crate::recording::RecordingPreferences;
 use crate::recording::{
     DiagnosticsPorts, DiagnosticsService, RecordingPorts, RecordingService, SystemQueryPorts,
     SystemQueryService, WavToolsPorts, WavToolsService,
 };
 use crate::shared::kernel::error::AppResult;
 use crate::shared::preferences::PreferencesStore;
+use crate::transcription::TranscriptionPreferences;
 use crate::transcription::application::ports::ModelResolverPort;
 use crate::transcription::infrastructure::hardware_detect::HostHardwareProbe;
 use crate::transcription::infrastructure::hf_hub_model_resolver::HfHubModelResolver;
@@ -20,7 +21,6 @@ use crate::transcription::infrastructure::preferences::StoredTranscriptionPrefer
 use crate::transcription::infrastructure::run_store::FsRunStore;
 use crate::transcription::infrastructure::unsupported::UnsupportedModelResolver;
 use crate::transcription::infrastructure::wav_source::FormatsWavSourcePort;
-use crate::transcription::TranscriptionPreferences;
 use crate::transcription::{TranscriptionPorts, TranscriptionService};
 
 // The only place that chooses among the platforms.
@@ -116,7 +116,7 @@ pub fn build_preferences(config_dir: &Path) -> AppResult<AppPreferences> {
 mod tests {
     use std::path::PathBuf;
 
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::recording::domain::{AudioProfile, CaptureMode, MicMode};

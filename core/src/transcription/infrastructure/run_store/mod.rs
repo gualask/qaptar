@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::RunStorePort;
 use crate::transcription::domain::{
-    RunError, TranscriptionRunListItem, TranscriptionRunState, RUN_STATE_SCHEMA_VERSION,
+    RUN_STATE_SCHEMA_VERSION, RunError, TranscriptionRunListItem, TranscriptionRunState,
 };
 
 use path::{compute_run_state_path, transcription_runs_dir};
@@ -208,8 +208,8 @@ fn bak_sibling_path(path: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::transcription::domain::{
-        new_run_state, ChunkStatus, ModelRef, TranscriptionOptions, TranscriptionRunChunking,
-        TranscriptionRunWavRef,
+        ChunkStatus, ModelRef, TranscriptionOptions, TranscriptionRunChunking,
+        TranscriptionRunWavRef, new_run_state,
     };
 
     fn base_options() -> TranscriptionOptions {

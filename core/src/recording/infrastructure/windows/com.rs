@@ -7,7 +7,7 @@ pub struct ComMtaGuard {
 impl ComMtaGuard {
     pub fn new() -> Result<Self, String> {
         use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
         match unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() } {
             Ok(()) => Ok(Self { initialized: true }),
@@ -24,7 +24,7 @@ impl ComMtaGuard {
     /// Useful for diagnostics paths where failing to probe should not break the caller.
     pub fn try_new() -> Self {
         use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
         let initialized = match unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() } {
             Ok(()) => true,

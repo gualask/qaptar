@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::format::{parse_waveformatex_to_capture_format, CaptureFormat};
+use super::format::{CaptureFormat, parse_waveformatex_to_capture_format};
 use crate::recording::domain::{MicMode, RecordingControls};
 use crate::shared::audio::AudioSpec;
 

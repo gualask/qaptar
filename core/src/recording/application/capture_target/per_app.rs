@@ -1,8 +1,8 @@
 use crate::recording::application::ports::AudioSessionsPort;
 use crate::recording::application::ports::ProcessLoopbackPort;
 use crate::recording::application::ports::ProcessesPort;
-use crate::recording::domain::match_candidates;
 use crate::recording::domain::CaptureError;
+use crate::recording::domain::match_candidates;
 use crate::shared::kernel::error::{AppError, AppResult};
 
 pub struct Deps<'a> {

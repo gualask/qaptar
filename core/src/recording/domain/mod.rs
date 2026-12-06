@@ -10,9 +10,9 @@ mod recording_controls;
 mod recording_state;
 mod render_device;
 
-pub use app_entry::{app_entries, AppEntry};
+pub use app_entry::{AppEntry, app_entries};
 pub use audio_profile::{AudioProfile, MicMode};
-pub use capture::{validate_app_selector_for_capture, AppSelector, CaptureMode};
+pub use capture::{AppSelector, CaptureMode, validate_app_selector_for_capture};
 pub use errors::CaptureError;
 pub use level_meter::{LevelMeterSample, LevelMeterSource, OnLevelMeter};
 pub use process::ProcessInfo;

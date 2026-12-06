@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::shared::kernel::error::{AppError, AppResult};
-use crate::transcription::domain::{final_text_path, TranscriptionRunListItem};
+use crate::transcription::domain::{TranscriptionRunListItem, final_text_path};
 
 use super::{bak_sibling_path, load_run_state, recover_orphan_bak_files_in_dir, tmp_sibling_path};
 

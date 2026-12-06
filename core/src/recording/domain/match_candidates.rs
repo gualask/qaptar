@@ -58,9 +58,5 @@ fn normalize_exe_path(value: &str) -> Option<String> {
     } else if let Some(rest) = path.strip_prefix(r"\\?\") {
         path = rest.to_string();
     }
-    if path.is_empty() {
-        None
-    } else {
-        Some(path)
-    }
+    if path.is_empty() { None } else { Some(path) }
 }

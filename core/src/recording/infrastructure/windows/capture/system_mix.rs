@@ -38,7 +38,7 @@ fn record_system_mix_to_wav_impl(
     use crate::recording::infrastructure::windows::capture::wasapi;
 
     use windows::Win32::Media::Audio::{IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator};
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 
     let _com = crate::recording::infrastructure::windows::com::ComMtaGuard::new()?;
 

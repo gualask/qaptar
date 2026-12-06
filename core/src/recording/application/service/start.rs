@@ -1,16 +1,16 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::thread;
 
-use super::state::RecordingJob;
 use super::RecordingService;
+use super::state::RecordingJob;
 use crate::recording::application::ports::RecordToWavRequest;
 use crate::recording::application::types::StartRecordingRequest;
+use crate::recording::domain::RecordingControls;
 use crate::recording::domain::naming::{
     is_valid_filestamp, recording_file_name, target_label, timestamp_yyyymmdd_hhmmss,
 };
-use crate::recording::domain::RecordingControls;
 use crate::recording::domain::{CaptureMode, RecordingFailure, RecordingState};
 use crate::shared::kernel::error::{AppError, AppResult};
 

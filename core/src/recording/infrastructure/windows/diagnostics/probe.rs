@@ -4,9 +4,9 @@ pub fn probe_startup_formats(
     render_device_id: Option<&str>,
 ) -> Vec<String> {
     use windows::Win32::Media::Audio::{
-        eCapture, eConsole, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator,
+        IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole,
     };
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 
     let mut lines = Vec::<String>::new();
 

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use hf_hub::api::sync::ApiBuilder;
 use hf_hub::api::Progress as HfProgress;
+use hf_hub::api::sync::ApiBuilder;
 use hf_hub::{Cache, Repo, RepoType};
 
 use crate::shared::kernel::error::{AppError, AppResult};
@@ -10,8 +10,8 @@ use crate::transcription::application::ports::{
     ResolvedParakeetTdtModel,
 };
 use crate::transcription::domain::{
-    lookup_supported_transcription_model, ModelRef, ParakeetResolvedPrecision,
-    TranscriptionModelKind,
+    ModelRef, ParakeetResolvedPrecision, TranscriptionModelKind,
+    lookup_supported_transcription_model,
 };
 
 const PARAKEET_TDT_ENCODER_FP32_ONNX: &str = "encoder-model.onnx";

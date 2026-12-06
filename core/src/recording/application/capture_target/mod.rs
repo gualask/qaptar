@@ -4,7 +4,7 @@ mod wait_for_audio;
 use std::sync::atomic::AtomicBool;
 
 use crate::recording::application::ports::RecorderPort;
-use crate::recording::domain::{validate_app_selector_for_capture, CaptureError, CaptureMode};
+use crate::recording::domain::{CaptureError, CaptureMode, validate_app_selector_for_capture};
 use crate::shared::kernel::error::{AppError, AppResult};
 
 const COMPONENT: &str = "recording_start";
@@ -98,7 +98,7 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
 
-    use super::{resolve_target_for_recording, ResolvedCaptureTarget};
+    use super::{ResolvedCaptureTarget, resolve_target_for_recording};
     use crate::recording::application::capture_target::per_app::Deps;
     use crate::recording::application::ports::{
         AudioSessionsPort, ProcessLoopbackPort, ProcessesPort, RecordToWavRequest, RecorderPort,

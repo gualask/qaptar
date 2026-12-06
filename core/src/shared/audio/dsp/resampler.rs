@@ -57,8 +57,10 @@ mod tests {
             channels: 2,
             sample_format: SampleFormat::Float32,
         };
-        assert!(create_optional_f32_resampler(in_spec, out_spec)
-            .unwrap()
-            .is_some());
+        assert!(
+            create_optional_f32_resampler(in_spec, out_spec)
+                .unwrap()
+                .is_some()
+        );
     }
 }
