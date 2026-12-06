@@ -26,6 +26,17 @@ pub enum RecordingState {
     },
 }
 
+/// How a recording job ended.
+#[derive(Debug, Clone)]
+pub enum RecordingOutcome {
+    /// The capture ran and its WAV was closed.
+    Saved,
+    /// Stopped before the capture started, for example while waiting for
+    /// the app's audio: no WAV was written.
+    StoppedBeforeCapture,
+    Failed(RecordingFailure),
+}
+
 #[derive(Debug, Clone)]
 pub enum RecordingFailure {
     /// Stopped by force on reset, without waiting for the WAV to be finished.

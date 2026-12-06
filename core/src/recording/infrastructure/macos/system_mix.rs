@@ -29,7 +29,7 @@ pub fn record_system_mix_to_wav(
     controls: &RecordingControls,
 ) -> Result<(), String> {
     if render_device_id.is_some() {
-        crate::shared::kernel::diagnostic::debug_log::event(
+        crate::recording::application::DEBUG_LOG.event(
             "warn",
             COMPONENT,
             "render_device_ignored",
@@ -62,7 +62,7 @@ pub fn record_system_mix_to_wav(
     let channels_s = input_spec.channels.to_string();
     let sample_rate_s = input_spec.sample_rate_hz.to_string();
     let sample_format_s = format!("{sample_format:?}");
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "info",
         COMPONENT,
         "system_mix_init",
@@ -253,7 +253,7 @@ fn build_mic_stream(
     let sample_rate_s = mic_spec.sample_rate_hz.to_string();
     let sample_format_s = format!("{sample_format:?}");
     let mic_mode_s = format!("{mic_mode:?}");
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "info",
         COMPONENT,
         "microphone_init",

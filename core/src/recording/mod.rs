@@ -11,5 +11,4 @@ pub use application::types::{
     CaptureCapabilities, ForceStopOutcome, LogEntry, LogLevel, OnRecordingFinished,
     OnRecordingForceStopped, OnRecordingStarted, StartRecordingRequest,
 };
-pub use application::wav_tools::{WavToolsPorts, WavToolsService};
-pub use domain::RecordingState;
+pub use domain::{RecordingOutcome, RecordingState};

@@ -82,7 +82,7 @@ fn record_process_loopback_to_wav_impl(
 
     for attempt_device_id in attempts {
         let device_label = attempt_device_id.unwrap_or("<default>");
-        crate::shared::kernel::diagnostic::debug_log::event(
+        crate::recording::application::DEBUG_LOG.event(
             "debug",
             COMPONENT,
             "starting_capture",
@@ -90,7 +90,7 @@ fn record_process_loopback_to_wav_impl(
         );
 
         let client = activation::activate_process_loopback_audio_client(pid)?;
-        crate::shared::kernel::diagnostic::debug_log::event(
+        crate::recording::application::DEBUG_LOG.event(
             "debug",
             COMPONENT,
             "activated_process_loopback",
@@ -121,7 +121,7 @@ fn record_process_loopback_to_wav_impl(
                     && is_render_stream_all_zero_error(err.as_str())
                     && !controls.stop.load(Ordering::Relaxed) =>
             {
-                crate::shared::kernel::diagnostic::debug_log::event(
+                crate::recording::application::DEBUG_LOG.event(
                     "debug",
                     COMPONENT,
                     "retry_capture_with_communications_endpoint",
@@ -163,7 +163,7 @@ fn collect_and_log_mic_gate_candidates(
         .unwrap_or(selected_pid)
         .to_string();
     let gate_root_s = candidates.root_pid.to_string();
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,
         "mic_gate_candidates",
@@ -196,7 +196,7 @@ fn resolve_render_format_and_init_process_client(
         Ok(process_mix) => {
             let process_fmt =
                 unsafe { wasapi::parse_waveformatex_to_capture_format(process_mix.ptr)? };
-            crate::shared::kernel::diagnostic::debug_log::event(
+            crate::recording::application::DEBUG_LOG.event(
                 "debug",
                 COMPONENT,
                 "initialize_process_client_with_process_mix_format",
@@ -210,7 +210,7 @@ fn resolve_render_format_and_init_process_client(
             ) {
                 Ok(()) => return Ok(process_fmt),
                 Err(process_mix_err) => {
-                    crate::shared::kernel::diagnostic::debug_log::event(
+                    crate::recording::application::DEBUG_LOG.event(
                         "debug",
                         COMPONENT,
                         "initialize_process_client_process_mix_failed",
@@ -220,7 +220,7 @@ fn resolve_render_format_and_init_process_client(
             }
         }
         Err(_) => {
-            crate::shared::kernel::diagnostic::debug_log::event(
+            crate::recording::application::DEBUG_LOG.event(
                 "debug",
                 COMPONENT,
                 "process_mix_format_unavailable",
@@ -242,7 +242,7 @@ fn resolve_render_format_and_init_process_client(
     let render_client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
         .map_err(|e| format!("render Activate(IAudioClient) failed: {e:?}"))?;
 
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,
         "query_render_device_mix_format",
@@ -250,7 +250,7 @@ fn resolve_render_format_and_init_process_client(
     );
     let render_mix = wasapi::get_mix_format_ptr(&render_client)?;
     let render_fmt = unsafe { wasapi::parse_waveformatex_to_capture_format(render_mix.ptr)? };
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,
         "initialize_process_client_with_render_mix_format",
@@ -262,7 +262,7 @@ fn resolve_render_format_and_init_process_client(
     if let Err(first_err) =
         wasapi::initialize_shared_client(client, render_mix.ptr, false, use_event_callback)
     {
-        crate::shared::kernel::diagnostic::debug_log::event(
+        crate::recording::application::DEBUG_LOG.event(
             "debug",
             COMPONENT,
             "initialize_process_client_retry_with_loopback_flag",
@@ -392,14 +392,13 @@ fn collect_mic_gate_candidate_pids(selected_pid: u32) -> MicGateCandidates {
 
     let same_identity =
         |entry: &crate::recording::infrastructure::windows::processes::ProcessEntry| -> bool {
-            if let Some(selected_exe_path) = selected.exe_path.as_deref() {
-                if entry
+            if let Some(selected_exe_path) = selected.exe_path.as_deref()
+                && entry
                     .exe_path
                     .as_deref()
                     .is_some_and(|path| path.eq_ignore_ascii_case(selected_exe_path))
-                {
-                    return true;
-                }
+            {
+                return true;
             }
             entry.name.eq_ignore_ascii_case(selected.name.as_str())
         };

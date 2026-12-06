@@ -1,12 +1,8 @@
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
-};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use qaptar_core::{
     recording::{
-        LogLevel, RecordingState, StartRecordingRequest,
+        LogLevel, RecordingOutcome, StartRecordingRequest,
         domain::{AppSelector, AudioProfile, CaptureMode, MicMode},
     },
     shared::kernel::diagnostic::debug_log,
@@ -14,7 +10,6 @@ use qaptar_core::{
 use rune::{FileDialogOptions, Tx};
 
 use super::{RecordingHost, messages};
-use crate::ui::Confirmation;
 
 pub fn start<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
     if state.recording().active() || !state.recording().can_record() {
@@ -57,8 +52,8 @@ pub fn start<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
                 tx.wake_after(Duration::ZERO);
             })
         })),
-        on_finished: Some(Arc::new(move |status, _, path| {
-            finished.update(move |state: &mut S, _| recording_finished(state, status, path))
+        on_finished: Some(Arc::new(move |outcome, _, path| {
+            finished.update(move |state: &mut S, _| recording_finished(state, outcome, path))
         })),
         on_force_stopped: Some(Arc::new(move |outcome| {
             forced.update(move |state: &mut S, _| {
@@ -95,9 +90,9 @@ pub fn start<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
     tx.wake_after(Duration::ZERO);
 }
 
-fn recording_finished<S: RecordingHost>(state: &mut S, status: RecordingState, path: String) {
-    match status {
-        RecordingState::Idle => {
+fn recording_finished<S: RecordingHost>(state: &mut S, outcome: RecordingOutcome, path: String) {
+    match outcome {
+        RecordingOutcome::Saved => {
             state.recording().recorder.append_log(
                 LogLevel::Info,
                 "WAV salvato",
@@ -107,14 +102,20 @@ fn recording_finished<S: RecordingHost>(state: &mut S, status: RecordingState, p
             state.recording_saved(&path);
             state.recording_mut().last_recording = Some(path);
         }
-        RecordingState::Error { failure } => {
+        RecordingOutcome::StoppedBeforeCapture => {
+            state.recording().recorder.append_log(
+                LogLevel::Info,
+                messages::STOPPED_BEFORE_CAPTURE,
+                None,
+            );
+        }
+        RecordingOutcome::Failed(failure) => {
             state.recording().recorder.append_log(
                 LogLevel::Error,
                 messages::failure_text(&failure),
                 Some(path),
             );
         }
-        _ => {}
     }
     let screen = state.recording_mut();
     screen.live.reset();
@@ -245,35 +246,6 @@ pub fn transcribe_last<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
     }
 }
 
-pub fn choose_wav_to_repair<S: RecordingHost>(_: &mut S, tx: &mut Tx) {
-    tx.open_file(
-        FileDialogOptions {
-            title: "Scegli un WAV da riparare".into(),
-            ..Default::default()
-        }
-        .filter("Audio WAV", &["wav"]),
-        |state: &mut S, outcome, _| match outcome {
-            Ok(Some(path)) => state.ask(Confirmation::new(
-                format!(
-                    "Riparare l’intestazione di questo file WAV sul posto?\n{}",
-                    path.display()
-                ),
-                "Conferma operazione",
-                move |state: &mut S, _| repair(state, &path),
-            )),
-            Ok(None) => {}
-            Err(error) => state.fail(error),
-        },
-    );
-}
-
-fn repair<S: RecordingHost>(state: &mut S, path: &Path) {
-    match state.recording().wav_tools.repair_in_place(path) {
-        Ok(_) => state.say(format!("WAV riparato · {}", path.display())),
-        Err(error) => state.fail(error),
-    }
-}
-
 /// Records the system mix, or one app; the app is chosen in the recording
 /// panel.
 pub fn set_capture_mode<S: RecordingHost>(state: &mut S, app: bool) {
@@ -288,8 +260,17 @@ pub fn set_capture_mode<S: RecordingHost>(state: &mut S, app: bool) {
     let result = preferences.set_capture_mode(mode);
     state.report(result);
     if app {
-        refresh_apps(state);
+        open_app_picker(state);
     }
+}
+
+pub fn open_app_picker<S: RecordingHost>(state: &mut S) {
+    state.recording_mut().app_picker_open = true;
+    refresh_apps(state);
+}
+
+pub fn close_app_picker<S: RecordingHost>(state: &mut S) {
+    state.recording_mut().app_picker_open = false;
 }
 
 pub fn refresh_apps<S: RecordingHost>(state: &mut S) {
@@ -300,14 +281,16 @@ pub fn refresh_apps<S: RecordingHost>(state: &mut S) {
     }
 }
 
-pub fn toggle_apps_playing_only<S: RecordingHost>(state: &mut S, _: &mut Tx) {
+pub fn toggle_apps_playing_only<S: RecordingHost>(state: &mut S) {
     let screen = state.recording_mut();
     screen.apps_playing_only = !screen.apps_playing_only;
     refresh_apps(state);
 }
 
 pub fn select_app<S: RecordingHost>(state: &mut S, app: AppSelector) {
-    state.recording_mut().selected_app = Some(app);
+    let screen = state.recording_mut();
+    screen.selected_app = Some(app);
+    screen.app_picker_open = false;
 }
 
 pub fn refresh_render_devices<S: RecordingHost>(state: &mut S) {

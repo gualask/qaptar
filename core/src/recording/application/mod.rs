@@ -5,4 +5,7 @@ pub mod preferences;
 pub mod service;
 pub mod system_query;
 pub mod types;
-pub mod wav_tools;
+
+/// The diagnostic log of the recording job, next to its WAV.
+pub static DEBUG_LOG: crate::shared::kernel::diagnostic::debug_log::DebugLog =
+    crate::shared::kernel::diagnostic::debug_log::DebugLog::new();

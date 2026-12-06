@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::recording::application::DEBUG_LOG;
 use crate::recording::application::ports::RecordingPorts;
 use crate::recording::application::preferences::RecordingPreferences;
 use crate::recording::application::types::{
@@ -121,16 +122,10 @@ impl RecordingService {
         Ok(())
     }
 
-    /// Turns the diagnostic log on or off; turned on during a recording, it
-    /// starts that recording's session at once.
+    /// Turns the diagnostic log on or off, for transcription too; turned on
+    /// during a job, it opens that job's file at once.
     pub fn set_debug_log_enabled(&self, enabled: bool) {
         debug_log::set_enabled(enabled);
-        if !enabled {
-            return;
-        }
-        if let Some(job) = &self.inner.lock().unwrap().job {
-            debug_log::start_session_for_wav(Path::new(&job.path));
-        }
     }
 
     fn output_dir_or_default(&self, configured: Option<PathBuf>) -> PathBuf {
@@ -198,7 +193,7 @@ impl RecordingService {
         job.stop.store(true, Ordering::SeqCst);
 
         let job_id = job.id;
-        debug_log::event("info", "session", "stop requested", &[]);
+        DEBUG_LOG.event("info", "session", "stop requested", &[]);
         inner.state = RecordingState::Stopping {
             path: job.path.clone(),
             requested_at_ms: now_ms(),
@@ -232,7 +227,7 @@ impl RecordingService {
         inner.state = RecordingState::Error {
             failure: RecordingFailure::ForceStopped,
         };
-        debug_log::end_session_for_wav(
+        DEBUG_LOG.end_session_for_wav(
             &job.path,
             "warn",
             "force stopped",
@@ -288,7 +283,7 @@ fn force_stop_if_still_stopping(inner: &Mutex<Inner>, job_id: u64) {
         inner.state = RecordingState::Error {
             failure: RecordingFailure::StopTimedOut,
         };
-        debug_log::end_session_for_wav(
+        DEBUG_LOG.end_session_for_wav(
             &job.path,
             "warn",
             "stop timed out",
@@ -322,7 +317,7 @@ mod tests {
     use crate::recording::application::types::StartRecordingRequest;
     use crate::recording::domain::{
         AppSelector, AudioProfile, CaptureMode, MicMode, ProcessInfo, RecordingFailure,
-        RecordingState,
+        RecordingOutcome, RecordingState,
     };
     use crate::shared::kernel::error::AppResult;
 
@@ -525,6 +520,32 @@ mod tests {
             }
         ));
         release.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn a_stop_while_waiting_for_the_app_audio_saves_no_wav() {
+        let release = Arc::new(AtomicBool::new(true));
+        let mic_modes = Arc::new(Mutex::new(Vec::new()));
+        let service = RecordingService::new(ports(&release, &mic_modes, true), None);
+        let (finished_tx, finished_rx) = mpsc::channel();
+        let mut req = request(MicMode::Off);
+        req.mode = CaptureMode::App {
+            selected_app: Some(AppSelector::ByName {
+                name: "Zoom.exe".into(),
+            }),
+        };
+        req.on_finished = Some(Arc::new(move |outcome, _, _| {
+            finished_tx.send(outcome).unwrap();
+        }));
+
+        service.start(req).unwrap();
+        assert!(matches!(service.state(), RecordingState::Starting { .. }));
+        service.stop().unwrap();
+
+        let outcome = finished_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(outcome, RecordingOutcome::StoppedBeforeCapture));
+        assert!(matches!(service.state(), RecordingState::Idle));
+        assert!(mic_modes.lock().unwrap().is_empty());
     }
 
     #[test]

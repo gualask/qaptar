@@ -25,7 +25,7 @@ pub fn resolve_target_for_recording(
     per_app_deps: &per_app::Deps<'_>,
 ) -> AppResult<Option<ResolvedCaptureTarget>> {
     let wait_for_audio_s = wait_for_audio.to_string();
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,
         "resolve_target_for_recording",
@@ -50,7 +50,7 @@ pub fn resolve_target_for_recording(
             validate_app_selector_for_capture(&selection)?;
 
             let pid = if wait_for_audio {
-                crate::shared::kernel::diagnostic::debug_log::event(
+                crate::recording::application::DEBUG_LOG.event(
                     "debug",
                     COMPONENT_PER_APP,
                     "resolve_pid",
@@ -63,7 +63,7 @@ pub fn resolve_target_for_recording(
                     stop,
                 )?
             } else {
-                crate::shared::kernel::diagnostic::debug_log::event(
+                crate::recording::application::DEBUG_LOG.event(
                     "debug",
                     COMPONENT_PER_APP,
                     "resolve_pid",
@@ -76,7 +76,7 @@ pub fn resolve_target_for_recording(
                 return Ok(None);
             };
             let pid_s = pid.to_string();
-            crate::shared::kernel::diagnostic::debug_log::event(
+            crate::recording::application::DEBUG_LOG.event(
                 "debug",
                 COMPONENT_PER_APP,
                 "resolved_pid",

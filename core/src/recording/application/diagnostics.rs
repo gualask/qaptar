@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use crate::recording::application::DEBUG_LOG;
 use crate::recording::application::ports::StartupProbePort;
 use crate::recording::domain::{CaptureMode, MicMode};
-use crate::shared::kernel::diagnostic::debug_log;
 
 pub struct DiagnosticsPorts {
     pub startup_probe: Arc<dyn StartupProbePort>,
@@ -29,7 +29,7 @@ impl DiagnosticsService {
             render_device_id,
         );
         for line in &lines {
-            debug_log::event("info", "startup_probe", line, &[]);
+            DEBUG_LOG.event("info", "startup_probe", line, &[]);
         }
         lines
     }

@@ -71,60 +71,58 @@ pub(super) fn resolve_per_app_pid_wait_for_audio(
         if let Some((peak_pid, peak)) = deps
             .audio_sessions
             .best_session_peak_pid(render_device_id, &metered_pids)?
+            && peak >= PEAK_THRESHOLD
         {
-            if peak >= PEAK_THRESHOLD {
-                let Some(capture_pid) =
-                    map_peak_pid_to_capture_pid(peak_pid, &filtered_set, &parent_index)
-                else {
-                    std::thread::sleep(Duration::from_millis(POLL_MS));
-                    continue;
-                };
-                let peak_pid_s = peak_pid.to_string();
-                let capture_pid_s = capture_pid.to_string();
-                let peak_s = format!("{peak:.6}");
-                crate::shared::kernel::diagnostic::debug_log::event(
-                    "debug",
-                    COMPONENT,
-                    "candidate_pid_selected",
-                    &[
-                        ("peak_pid", peak_pid_s.as_str()),
-                        ("capture_pid", capture_pid_s.as_str()),
-                        ("peak", peak_s.as_str()),
-                    ],
-                );
+            let Some(capture_pid) =
+                map_peak_pid_to_capture_pid(peak_pid, &filtered_set, &parent_index)
+            else {
+                std::thread::sleep(Duration::from_millis(POLL_MS));
+                continue;
+            };
+            let peak_pid_s = peak_pid.to_string();
+            let capture_pid_s = capture_pid.to_string();
+            let peak_s = format!("{peak:.6}");
+            crate::recording::application::DEBUG_LOG.event(
+                "debug",
+                COMPONENT,
+                "candidate_pid_selected",
+                &[
+                    ("peak_pid", peak_pid_s.as_str()),
+                    ("capture_pid", capture_pid_s.as_str()),
+                    ("peak", peak_s.as_str()),
+                ],
+            );
 
-                match deps
-                    .process_loopback
-                    .probe_activation(capture_pid, Duration::from_secs(2))
-                {
-                    Ok(()) => return Ok(Some(capture_pid)),
-                    Err(e) => {
-                        let pid_s = capture_pid.to_string();
-                        let error_s = e.to_string();
-                        crate::shared::kernel::diagnostic::debug_log::event(
-                            "debug",
-                            COMPONENT,
-                            "activation_probe_failed",
-                            &[
-                                ("pid", pid_s.as_str()),
-                                ("peak_pid", peak_pid_s.as_str()),
-                                ("error", error_s.as_str()),
-                            ],
-                        );
-                        bad_pids.insert(capture_pid);
-                        failed_activations = failed_activations.saturating_add(1);
-                        first_activation_failure.get_or_insert_with(Instant::now);
+            match deps
+                .process_loopback
+                .probe_activation(capture_pid, Duration::from_secs(2))
+            {
+                Ok(()) => return Ok(Some(capture_pid)),
+                Err(e) => {
+                    let pid_s = capture_pid.to_string();
+                    let error_s = e.to_string();
+                    crate::recording::application::DEBUG_LOG.event(
+                        "debug",
+                        COMPONENT,
+                        "activation_probe_failed",
+                        &[
+                            ("pid", pid_s.as_str()),
+                            ("peak_pid", peak_pid_s.as_str()),
+                            ("error", error_s.as_str()),
+                        ],
+                    );
+                    bad_pids.insert(capture_pid);
+                    failed_activations = failed_activations.saturating_add(1);
+                    first_activation_failure.get_or_insert_with(Instant::now);
 
-                        if failed_activations >= 5 {
-                            if let Some(t0) = first_activation_failure {
-                                if t0.elapsed() >= Duration::from_secs(10) {
-                                    return Err(AppError::infrastructure(
-                                        "per-app capture",
-                                        "audio was detected but Windows refused process-loopback activation for the matching process. Try selecting a different window/app, or enable 'only apps with active audio'.",
-                                    ));
-                                }
-                            }
-                        }
+                    if failed_activations >= 5
+                        && let Some(t0) = first_activation_failure
+                        && t0.elapsed() >= Duration::from_secs(10)
+                    {
+                        return Err(AppError::infrastructure(
+                            "per-app capture",
+                            "audio was detected but Windows refused process-loopback activation for the matching process. Try selecting a different window/app, or enable 'only apps with active audio'.",
+                        ));
                     }
                 }
             }

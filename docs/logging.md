@@ -25,8 +25,9 @@ Questo documento descrive come qaptar gestisce i messaggi verso la GUI e come (o
 - Scopo: diagnosi tecnica (WASAPI, activation, per-app PID resolve, ecc.).
 - Dove viene scritto: **stesso path del WAV**, con estensione `.log` (es: `.../qaptar-xyz.wav` → `.../qaptar-xyz.log`).
 - Toggle: runtime-only (non persistito in config), attivabile in **Mostra log → Attiva file di log**.
-- Sessione: la apre il servizio che lavora su un WAV, `RecordingService` quando ne sceglie il path e `TranscriptionService` quando il job lo carica, e la chiude a fine job. Il file si apre in append: una trascrizione aggiunge le sue righe al log della registrazione dello stesso WAV.
-- Sovrapposizioni: registrazione e trascrizione possono girare insieme, ma il file aperto è uno. L’ultima sessione aperta riceve le righe, e ogni servizio chiude solo la sessione del proprio WAV.
+- Sessione: ogni modulo ha il proprio `DEBUG_LOG` (`recording::application` e `transcription::application`). `RecordingService` apre la sessione quando sceglie il path del WAV, `TranscriptionService` quando il job lo carica, e ciascuno la chiude a fine job. Il file si apre in append: una trascrizione aggiunge le sue righe al log della registrazione dello stesso WAV.
+- Sovrapposizioni: registrazione e trascrizione possono girare insieme, ciascuna nel file del proprio WAV. Ogni riga va nel log del modulo che la scrive.
+- Attivato a metà di un job, il log apre subito il file di ogni sessione in corso; la sessione ricorda il suo WAV anche a log spento.
 - Dove vive nel codice:
   - writer del file: [debug_log.rs](../core/src/shared/kernel/diagnostic/debug_log.rs)
 - I messaggi sono in inglese.
@@ -91,7 +92,7 @@ Registrazione:
 - `msg="capture started"`, quando la cattura parte (per un’app, dopo l’attesa del suo audio)
 - `component=startup_probe`, una riga per ogni formato rilevato all’avvio
 - `msg="stop requested"`
-- in chiusura: `finished` con `outcome="saved"` o `outcome="error"` ed `error`; oppure `force stopped` o `stop timed out` con `partial_wav`
+- in chiusura: `finished` con `outcome="saved"`, `outcome="stopped_before_capture"` (fermata prima che la cattura partisse, senza WAV) o `outcome="error"` ed `error`; oppure `force stopped` o `stop timed out` con `partial_wav`
 
 Trascrizione:
 
@@ -100,7 +101,7 @@ Trascrizione:
 
 ## Console e file
 
-Ogni momento che la console mostra in italiano, il core lo scrive nel file in inglese (sezione precedente). La regola è **one-way**: il file può contenere più dettaglio della console, ma non il contrario. Un evento scritto con `debug_log::event(...)` va solo nel file.
+Ogni momento che la console mostra in italiano, il core lo scrive nel file in inglese (sezione precedente). La regola è **one-way**: il file può contenere più dettaglio della console, ma non il contrario. Un evento scritto con `DEBUG_LOG.event(...)` va solo nel file.
 
 ### Caso trascrizione: warning KV cache
 

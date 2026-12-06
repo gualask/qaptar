@@ -1,18 +1,21 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::recording::domain::{AudioProfile, CaptureMode, MicMode, OnLevelMeter, RecordingState};
+use crate::recording::domain::{
+    AudioProfile, CaptureMode, MicMode, OnLevelMeter, RecordingOutcome, RecordingState,
+};
 pub use crate::shared::kernel::logging::{LogEntry, LogLevel};
 
 pub type OnRecordingStarted = Arc<dyn Fn(String) + Send + Sync + 'static>;
-pub type OnRecordingFinished = Arc<dyn Fn(RecordingState, bool, String) + Send + Sync + 'static>;
+/// Called with how the job ended, whether the user asked for the stop, and the WAV path.
+pub type OnRecordingFinished = Arc<dyn Fn(RecordingOutcome, bool, String) + Send + Sync + 'static>;
 /// Called when a stop did not finish within `STOP_TIMEOUT` and the recording was force-stopped.
 pub type OnRecordingForceStopped = Arc<dyn Fn(ForceStopOutcome) + Send + Sync + 'static>;
 
 pub struct ForceStopOutcome {
     pub state: RecordingState,
-    /// The WAV the stopped capture was writing: it may need a repair, and the
-    /// app a restart to release the audio device.
+    /// The WAV the stopped capture was writing, left unfinalized: the app
+    /// needs a restart to release the audio device.
     pub partial_wav: Option<String>,
 }
 

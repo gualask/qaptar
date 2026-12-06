@@ -11,7 +11,7 @@ use crate::recording::domain::RecordingControls;
 use crate::recording::domain::naming::{
     is_valid_filestamp, recording_file_name, target_label, timestamp_yyyymmdd_hhmmss,
 };
-use crate::recording::domain::{CaptureMode, RecordingFailure, RecordingState};
+use crate::recording::domain::{CaptureMode, RecordingFailure, RecordingOutcome, RecordingState};
 use crate::shared::kernel::error::{AppError, AppResult};
 
 struct SessionConfig<'a> {
@@ -68,7 +68,7 @@ impl RecordingService {
         let stop_requested_by_user = Arc::new(AtomicBool::new(false));
 
         let path_string = path.display().to_string();
-        crate::shared::kernel::diagnostic::debug_log::start_session_for_wav(&path);
+        crate::recording::application::DEBUG_LOG.start_session_for_wav(&path);
         write_session_config(SessionConfig {
             job_id,
             out_dir,
@@ -134,23 +134,23 @@ impl RecordingService {
                     &per_app_deps,
                 )? {
                     Some(t) => t,
-                    None => return Ok(()),
+                    None => return Ok(RecordingOutcome::StoppedBeforeCapture),
                 };
 
             if controls.stop.load(std::sync::atomic::Ordering::Relaxed) {
-                return Ok(());
+                return Ok(RecordingOutcome::StoppedBeforeCapture);
             }
 
             {
                 let mut inner = inner_for_state.lock().unwrap();
                 let Some(job) = inner.job.as_ref() else {
-                    return Ok(());
+                    return Ok(RecordingOutcome::StoppedBeforeCapture);
                 };
                 if job.id != job_id {
-                    return Ok(());
+                    return Ok(RecordingOutcome::StoppedBeforeCapture);
                 }
                 if job.stop.load(std::sync::atomic::Ordering::SeqCst) {
-                    return Ok(());
+                    return Ok(RecordingOutcome::StoppedBeforeCapture);
                 }
                 inner.state = RecordingState::Recording {
                     path: path_string_in_thread.clone(),
@@ -158,7 +158,7 @@ impl RecordingService {
                 };
             }
 
-            crate::shared::kernel::diagnostic::debug_log::event(
+            crate::recording::application::DEBUG_LOG.event(
                 "info",
                 "session",
                 "capture started",
@@ -168,15 +168,17 @@ impl RecordingService {
                 cb(path_string_in_thread.clone());
             }
 
-            recorder_in_thread.record_to_wav(RecordToWavRequest {
-                path: path_in_thread.as_path(),
-                profile: profile_in_thread,
-                mode: resolved_target.mode,
-                resolved_app_pid: resolved_target.resolved_app_pid,
-                mic_mode: mic_mode_in_thread,
-                render_device_id: render_device_id_in_thread.as_deref(),
-                controls: &controls,
-            })
+            recorder_in_thread
+                .record_to_wav(RecordToWavRequest {
+                    path: path_in_thread.as_path(),
+                    profile: profile_in_thread,
+                    mode: resolved_target.mode,
+                    resolved_app_pid: resolved_target.resolved_app_pid,
+                    mic_mode: mic_mode_in_thread,
+                    render_device_id: render_device_id_in_thread.as_deref(),
+                    controls: &controls,
+                })
+                .map(|()| RecordingOutcome::Saved)
         });
 
         let inner_for_joiner = Arc::clone(&self.inner);
@@ -185,12 +187,12 @@ impl RecordingService {
         let stop_requested_for_joiner = stop_requested_by_user.clone();
 
         let joiner = thread::spawn(move || {
-            let result: AppResult<()> = match recording_thread.join() {
+            let result: AppResult<RecordingOutcome> = match recording_thread.join() {
                 Ok(r) => r,
                 Err(panic) => {
                     let msg = crate::shared::kernel::panic::panic_payload_to_string(&*panic);
                     if crate::shared::kernel::diagnostic::debug_log::is_enabled() {
-                        crate::shared::kernel::diagnostic::debug_log::event(
+                        crate::recording::application::DEBUG_LOG.event(
                             "error",
                             "panic",
                             "recording thread",
@@ -204,8 +206,12 @@ impl RecordingService {
                 }
             };
 
+            let outcome = result.unwrap_or_else(|e| {
+                RecordingOutcome::Failed(RecordingFailure::Capture(Arc::new(e)))
+            });
+
             // A job taken by a force-stop has already ended its session.
-            let (state_to_emit, stop_was_user) = {
+            let stop_was_user = {
                 let mut inner = inner_for_joiner.lock().unwrap();
                 let Some(job) = inner.job.as_ref() else {
                     return;
@@ -215,38 +221,41 @@ impl RecordingService {
                 }
 
                 inner.job = None;
-                inner.state = match result {
-                    Ok(()) => RecordingState::Idle,
-                    Err(e) => RecordingState::Error {
-                        failure: RecordingFailure::Capture(Arc::new(e)),
+                inner.state = match &outcome {
+                    RecordingOutcome::Failed(failure) => RecordingState::Error {
+                        failure: failure.clone(),
                     },
+                    RecordingOutcome::Saved | RecordingOutcome::StoppedBeforeCapture => {
+                        RecordingState::Idle
+                    }
                 };
-                (
-                    inner.state.clone(),
-                    stop_requested_for_joiner.load(std::sync::atomic::Ordering::Relaxed),
-                )
+                stop_requested_for_joiner.load(std::sync::atomic::Ordering::Relaxed)
             };
 
-            match &state_to_emit {
-                RecordingState::Error {
-                    failure: RecordingFailure::Capture(error),
-                } => crate::shared::kernel::diagnostic::debug_log::end_session_for_wav(
-                    &path_for_joiner,
-                    "error",
-                    "finished",
-                    &[("outcome", "error"), ("error", &error.to_string())],
-                ),
-                _ => crate::shared::kernel::diagnostic::debug_log::end_session_for_wav(
-                    &path_for_joiner,
-                    "info",
-                    "finished",
-                    &[("outcome", "saved")],
-                ),
-            }
+            let error_text = match &outcome {
+                RecordingOutcome::Failed(RecordingFailure::Capture(error)) => error.to_string(),
+                RecordingOutcome::Failed(failure) => format!("{failure:?}"),
+                _ => String::new(),
+            };
+            let (level, fields): (&str, &[(&str, &str)]) = match &outcome {
+                RecordingOutcome::Saved => ("info", &[("outcome", "saved")]),
+                RecordingOutcome::StoppedBeforeCapture => {
+                    ("info", &[("outcome", "stopped_before_capture")])
+                }
+                RecordingOutcome::Failed(_) => {
+                    ("error", &[("outcome", "error"), ("error", &error_text)])
+                }
+            };
+            crate::recording::application::DEBUG_LOG.end_session_for_wav(
+                &path_for_joiner,
+                level,
+                "finished",
+                fields,
+            );
 
             if let Some(cb) = on_finished_for_joiner {
                 cb(
-                    state_to_emit,
+                    outcome,
                     stop_was_user,
                     path_for_joiner.display().to_string(),
                 );
@@ -312,5 +321,5 @@ fn write_session_config(config: SessionConfig<'_>) {
     }
 
     let fields_ref: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    crate::shared::kernel::diagnostic::debug_log::event("info", "session", "config", &fields_ref);
+    crate::recording::application::DEBUG_LOG.event("info", "session", "config", &fields_ref);
 }
