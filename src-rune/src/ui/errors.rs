@@ -39,7 +39,11 @@ impl UserText for FileDialogError {
 
 impl UserText for CopyError {
     fn user_text(&self) -> String {
-        format!("Copia non riuscita: {self:?}.")
+        match self {
+            Self::Superseded => "Copia non eseguita: un'altra copia l'ha sostituita.".into(),
+            Self::Failed(why) => format!("Copia non riuscita: {why}."),
+            _ => "Copia non riuscita.".into(),
+        }
     }
 }
 
