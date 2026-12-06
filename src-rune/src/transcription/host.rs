@@ -9,7 +9,4 @@ pub trait TranscriptionHost: UiHost {
     fn transcription_mut(&mut self) -> &mut TranscriptionScreen;
     /// The last WAV recorded in this session, offered as input.
     fn last_recording(&self) -> Option<&Path>;
-    /// Shows the transcription settings in place of the workspace.
-    fn show_settings(&mut self);
-    fn settings_shown(&self) -> bool;
 }

@@ -3,8 +3,8 @@ use std::{path::PathBuf, sync::Arc};
 use qaptar_core::{
     recording::{
         CaptureCapabilities, DiagnosticsService, RecordingPreferences, RecordingService,
-        RecordingState, SystemQueryService, WavToolsService,
-        domain::{AppEntry, AppSelector, CaptureMode, RenderDeviceInfo},
+        RecordingState, SystemQueryService,
+        domain::{AppEntry, AppSelector, CaptureMode, MicMode, RenderDeviceInfo},
     },
     shared::kernel::error::AppResult,
 };
@@ -18,7 +18,6 @@ pub struct RecordingScreen {
     pub system: SystemQueryService,
     pub capabilities: CaptureCapabilities,
     pub diagnostics: DiagnosticsService,
-    pub wav_tools: WavToolsService,
     /// Missing when the profile could not be loaded: nothing can be recorded.
     pub preferences: Option<Arc<RecordingPreferences>>,
     pub state: RecordingState,
@@ -34,6 +33,10 @@ pub struct RecordingScreen {
     pub apps_playing_only: bool,
     pub app_query: TextEdit,
     pub render_devices: Vec<RenderDeviceInfo>,
+    /// The settings menu that is open, by key.
+    pub open_menu: Option<&'static str>,
+    /// The dialog that picks the app to record is open.
+    pub app_picker_open: bool,
 }
 
 impl RecordingScreen {
@@ -41,7 +44,6 @@ impl RecordingScreen {
         recorder: RecordingService,
         system: SystemQueryService,
         diagnostics: DiagnosticsService,
-        wav_tools: WavToolsService,
         preferences: Option<Arc<RecordingPreferences>>,
     ) -> Self {
         Self {
@@ -49,7 +51,6 @@ impl RecordingScreen {
             recorder,
             system,
             diagnostics,
-            wav_tools,
             preferences,
             state: RecordingState::Idle,
             live: LiveRecording::default(),
@@ -61,6 +62,8 @@ impl RecordingScreen {
             apps_playing_only: true,
             app_query: TextEdit::default(),
             render_devices: Vec::new(),
+            open_menu: None,
+            app_picker_open: false,
         }
     }
 
@@ -90,6 +93,17 @@ impl RecordingScreen {
     }
 
     /// Output and microphone gains in dB, as the sliders show them.
+    /// The capture takes the microphone, or would with these settings.
+    pub fn records_mic(&self) -> bool {
+        self.preferences.as_ref().is_some_and(|preferences| {
+            preferences
+                .get()
+                .mic_mode
+                .effective_for(&self.capture_mode())
+                != MicMode::Off
+        })
+    }
+
     pub fn gains(&self) -> [f32; 2] {
         self.pending_gains.unwrap_or_else(|| {
             let (output, mic) = self

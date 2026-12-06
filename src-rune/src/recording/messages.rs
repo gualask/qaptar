@@ -17,6 +17,10 @@ pub fn rule_text(error: &AppError) -> Option<String> {
     })
 }
 
+/// A stop that came before the capture started, as while waiting for the app's audio.
+pub const STOPPED_BEFORE_CAPTURE: &str =
+    "Registrazione fermata prima che iniziasse la cattura: nessun WAV salvato.";
+
 pub fn failure_text(failure: &RecordingFailure) -> String {
     match failure {
         RecordingFailure::ForceStopped => "Registrazione fermata forzatamente.".into(),
@@ -31,8 +35,8 @@ pub fn failure_text(failure: &RecordingFailure) -> String {
 /// The warning about the WAV a forced stop left behind.
 pub fn partial_wav_text(path: &str) -> String {
     format!(
-        "Il WAV parziale potrebbe richiedere una riparazione; riavvia qaptar per liberare \
-         il dispositivo audio: {path}"
+        "Il WAV parziale è stato conservato; riavvia qaptar per liberare il dispositivo \
+         audio: {path}"
     )
 }
 

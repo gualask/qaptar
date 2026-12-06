@@ -5,21 +5,27 @@ mod ui;
 
 use app::state::State;
 use recording::tray_icon::RecordingIcon;
-use rune::{App, AppSpec, Tray, TrayEvent, TrayItem, TraySpec};
+use rune::{App, AppSpec, Titlebar, Tray, TrayEvent, TrayItem, TraySpec};
 use ui::UiHost;
 
 fn main() {
-    let mut spec = AppSpec::new("Qaptar", (1000., 690.), State::load, app::view::render);
-    spec.min_size = Some((720., 480.));
+    // Every screen is laid out to fit this size without scrolling, as the
+    // Tauri window was.
+    let mut spec = AppSpec::new("Qaptar", (1100., 720.), State::load, app::view::render);
+    spec.min_size = Some((1100., 720.));
     spec.poll = Some(recording::live::poll::<State>);
-    let app = App::new(spec).on_quit_request(|state, _| {
-        if state.busy() {
-            state.message = Some("Ferma le operazioni prima di uscire da Qaptar.".into());
-            rune::QuitResponse::Defer
-        } else {
-            rune::QuitResponse::Quit
-        }
-    });
+    // The top bar is the window's titlebar: the system's window buttons sit
+    // over it, on the left on macOS and on the right on Windows.
+    let app = App::new(spec)
+        .titlebar(Titlebar::new(app::view::TOP_BAR_HEIGHT))
+        .on_quit_request(|state, _| {
+            if state.busy() {
+                state.message = Some("Ferma le operazioni prima di uscire da Qaptar.".into());
+                rune::QuitResponse::Defer
+            } else {
+                rune::QuitResponse::Quit
+            }
+        });
     let handle = app.handle();
 
     #[cfg(any(debug_assertions, feature = "tooling"))]

@@ -2,12 +2,14 @@
 //! texts of errors. Generic over the app's state through `UiHost`.
 
 pub mod errors;
+pub mod theme;
+pub mod widgets;
 
-use std::path::Path;
-
-use rune::{AppHandle, Color, El, TextStyle, Tx, col, oklch, row, text};
+use rune::{AppHandle, El, Tx, row};
+use rune_kit::Dialog;
 
 use errors::UserText;
+use widgets::{button, danger_button, primary_button};
 
 /// What the shared widgets and the screens ask of the app's state.
 pub trait UiHost: Sized + 'static {
@@ -45,9 +47,14 @@ pub struct Confirmation<S> {
     message: String,
     confirm: &'static str,
     run: ConfirmedRun<S>,
+    /// Whether the operation stops or deletes something.
+    destructive: bool,
+    /// Another way forward, offered beside the confirmation.
+    alternative: Option<(&'static str, ConfirmedRun<S>)>,
 }
 
 impl<S: UiHost> Confirmation<S> {
+    /// An operation that stops or deletes something.
     pub fn new(
         message: impl Into<String>,
         confirm: &'static str,
@@ -57,133 +64,76 @@ impl<S: UiHost> Confirmation<S> {
             message: message.into(),
             confirm,
             run: Box::new(run),
+            destructive: true,
+            alternative: None,
         }
     }
 
-    pub fn render(&self, idle: bool) -> El {
-        panel("Conferma operazione")
-            .child(label(&self.message).wrap())
-            .child(
-                row()
-                    .gap(8.)
-                    .child(button("Annulla operazione", true, |state: &mut S, _| {
-                        *state.confirmation_mut() = None
-                    }))
-                    .child(button(self.confirm, idle, confirm::<S>)),
-            )
+    /// An operation that neither stops nor deletes anything.
+    pub fn offer(
+        message: impl Into<String>,
+        confirm: &'static str,
+        run: impl FnOnce(&mut S, &mut Tx) + 'static,
+    ) -> Self {
+        Self {
+            destructive: false,
+            ..Self::new(message, confirm, run)
+        }
+    }
+
+    pub fn or(mut self, label: &'static str, run: impl FnOnce(&mut S, &mut Tx) + 'static) -> Self {
+        self.alternative = Some((label, Box::new(run)));
+        self
+    }
+
+    /// The confirmation as a dialog over the screen, in `layer`.
+    pub fn render(&self, idle: bool, layer: &mut Vec<El>) {
+        let mut actions = row()
+            .key("actions")
+            .w_full()
+            .justify_end()
+            .gap(8.)
+            .padding(16.)
+            .child(button("Annulla", true, |state: &mut S, _| {
+                *state.confirmation_mut() = None
+            }));
+        if let Some((label, _)) = &self.alternative {
+            actions = actions.child(button(*label, idle, alternative::<S>));
+        }
+        actions = actions.child(if self.destructive {
+            danger_button(self.confirm, idle, confirm::<S>)
+        } else {
+            primary_button(self.confirm, idle, confirm::<S>)
+        });
+        Dialog::new("confirmation", "Conferma operazione")
+            .description(self.message.clone())
+            .fit()
+            .width(440.)
+            .open(true)
+            .close_label("Annulla")
+            .on_close(|state: &mut S| *state.confirmation_mut() = None)
+            .child(actions)
+            .build(theme::kit(), layer);
     }
 }
 
 fn confirm<S: UiHost>(state: &mut S, tx: &mut Tx) {
-    let Some(confirmation) = state.confirmation_mut().take() else {
-        return;
-    };
+    if let Some(confirmation) = take_when_idle(state) {
+        (confirmation.run)(state, tx);
+    }
+}
+
+fn alternative<S: UiHost>(state: &mut S, tx: &mut Tx) {
+    if let Some((_, run)) = take_when_idle(state).and_then(|c| c.alternative) {
+        run(state, tx);
+    }
+}
+
+fn take_when_idle<S: UiHost>(state: &mut S) -> Option<Confirmation<S>> {
+    let confirmation = state.confirmation_mut().take()?;
     if state.busy() {
         state.say("Ferma le operazioni prima di procedere.");
-        return;
+        return None;
     }
-    (confirmation.run)(state, tx);
-}
-
-pub fn background() -> Color {
-    oklch(0.158, 0.025, 258.)
-}
-pub fn surface() -> Color {
-    oklch(0.205, 0.028, 258.)
-}
-pub fn outline() -> Color {
-    oklch(0.31, 0.03, 258.)
-}
-pub fn accent() -> Color {
-    oklch(0.73, 0.17, 162.)
-}
-
-pub fn card() -> El {
-    col()
-        .w_full()
-        .gap(10.)
-        .padding(14.)
-        .radius(12.)
-        .fill(surface())
-        .border(1., outline())
-}
-
-pub fn panel(title: &str) -> El {
-    card().child(
-        text(title)
-            .font(TextStyle::new(17., 640.))
-            .color(Color::WHITE),
-    )
-}
-
-pub fn heading(title: &str) -> El {
-    text(title)
-        .font(TextStyle::new(25., 670.))
-        .color(Color::WHITE)
-}
-
-pub fn button<S: 'static>(
-    title: impl Into<String>,
-    enabled: bool,
-    action_fn: impl Fn(&mut S, &mut Tx) + 'static,
-) -> El {
-    action(title, enabled, false, action_fn)
-}
-
-pub fn action<S: 'static>(
-    title: impl Into<String>,
-    enabled: bool,
-    primary: bool,
-    action_fn: impl Fn(&mut S, &mut Tx) + 'static,
-) -> El {
-    let title = title.into();
-    let fill = match (enabled, primary) {
-        (true, true) => accent(),
-        (true, false) => oklch(0.29, 0.035, 258.),
-        (false, _) => surface(),
-    };
-    let ink = match (enabled, primary) {
-        (true, true) => background(),
-        (true, false) => oklch(0.94, 0.014, 255.),
-        (false, _) => oklch(0.65, 0.035, 258.),
-    };
-    let control = row()
-        .key(title.clone())
-        .role("button")
-        .label(title.clone())
-        .focusable(enabled)
-        .disabled(!enabled)
-        .center_y()
-        .h(34.)
-        .padding(8.)
-        .radius(7.)
-        .fill(fill)
-        .focus_ring(2., 2., accent())
-        .child(text(title).font(TextStyle::new(13., 590.)).color(ink));
-    if enabled {
-        control.on_press_tx(action_fn)
-    } else {
-        control
-    }
-}
-
-pub fn muted(value: impl Into<String>) -> El {
-    text(value)
-        .font(TextStyle::new(12., 450.))
-        .color(oklch(0.73, 0.035, 255.))
-}
-
-pub fn label(value: impl Into<String>) -> El {
-    text(value)
-        .font(TextStyle::new(13., 450.))
-        .color(oklch(0.94, 0.014, 255.))
-}
-
-/// The file name of a path, for lists.
-pub fn name(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(path)
-        .to_owned()
+    Some(confirmation)
 }

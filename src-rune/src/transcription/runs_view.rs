@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 
-use rune::{El, row};
+use rune::El;
 
 use super::{TranscriptionHost, handlers};
-use crate::ui::{button, label, name, panel};
+use crate::ui::widgets::{button, danger_button, field, name};
 
-/// The maintenance section of the runs: their folder, cleaning, deleting the
+/// The maintenance rows of the runs: their folder, cleaning, deleting the
 /// selected one, releasing the model.
-pub fn section<S: TranscriptionHost>(state: &S, idle: bool) -> El {
+pub fn fields<S: TranscriptionHost>(state: &S, idle: bool) -> Vec<El> {
     let screen = state.transcription();
     let selected = screen.run.as_ref().and_then(|path| {
         screen
@@ -15,34 +15,41 @@ pub fn section<S: TranscriptionHost>(state: &S, idle: bool) -> El {
             .iter()
             .find(|run| Path::new(&run.run_state_path) == path)
     });
-    let mut runs = panel("Lavori di trascrizione").child(
-        row()
-            .gap(8.)
-            .flex_wrap()
-            .child(button(
-                "Apri cartella lavori",
+    let mut rows = vec![
+        field(
+            "Cartella dei lavori",
+            Some("Checkpoint e TXT delle trascrizioni."),
+            button(
+                "Apri cartella",
                 screen.has_profile,
                 handlers::open_runs::<S>,
-            ))
-            .child(button(
-                "Pulisci lavori vecchi…",
+            ),
+        ),
+        field(
+            "Pulisci lavori vecchi",
+            Some("Elimina checkpoint e TXT dei lavori meno recenti. I WAV restano."),
+            button(
+                "Pulisci…",
                 idle && screen.has_profile,
                 handlers::request_clean_runs::<S>,
-            )),
-    );
+            ),
+        ),
+    ];
     if let Some(selected) = selected {
         let path = PathBuf::from(&selected.run_state_path);
-        runs = runs
-            .child(label(format!("Selezionato · {}", name(&selected.wav_path))))
-            .child(button(
-                "Elimina lavoro…",
-                idle,
-                move |state: &mut S, _| handlers::request_delete_run(state, path.clone()),
-            ));
+        let description = format!("Lavoro selezionato: {}", name(&selected.wav_path));
+        rows.push(field(
+            "Elimina lavoro",
+            Some(&description),
+            danger_button("Elimina…", idle, move |state: &mut S, _| {
+                handlers::request_delete_run(state, path.clone())
+            }),
+        ));
     }
-    runs.child(button(
+    rows.push(field(
         "Rilascia modello",
-        !screen.transcribing(),
-        handlers::release_model::<S>,
-    ))
+        Some("Libera la memoria occupata dal modello; si ricarica alla prossima trascrizione."),
+        button("Rilascia", !screen.busy(), handlers::release_model::<S>),
+    ));
+    rows
 }

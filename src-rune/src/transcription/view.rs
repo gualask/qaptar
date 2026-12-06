@@ -1,297 +1,355 @@
 use std::path::PathBuf;
 
-use super::{Progress, TranscriptionHost, TranscriptionScreen, handlers, settings};
-use crate::ui::{accent, action, button, card, heading, label, muted, name, outline, panel};
+use super::{Progress, TranscriptionHost, TranscriptionScreen, handlers, messages, settings};
+use crate::ui::{
+    theme::{accent, hairline, kit},
+    widgets::{
+        Tone, block, button, caption, choice, columns, danger_button, label, list_item, name, page,
+        primary_button, quiet_button, section, section_fill, section_scroll, stacked_field, status,
+        status_header,
+    },
+};
 use qaptar_core::transcription::domain::ChunkStatus;
 use rune::{El, ScrollSpec, Shape, canvas_with, col, row};
 
-pub fn sidebar<S: TranscriptionHost>(state: &S) -> El {
-    let screen = state.transcription();
-    let defaults = screen.defaults();
-    let mut section = col()
-        .gap(10.)
-        .w_full()
-        .child(muted("Modello"))
-        .child(label("Parakeet TDT"))
-        .child(muted("Trascrizione locale"));
-    if let Some(defaults) = defaults {
-        section = section.child(
-            muted(format!(
-                "Blocchi da {} s · overlap {} s",
-                defaults.chunk_len_s, defaults.overlap_s
-            ))
-            .wrap(),
-        );
-    }
-    section.child(button(
-        "Impostazioni avanzate",
-        screen.preferences.is_some() && !state.settings_shown(),
-        settings::open::<S>,
-    ))
-}
+/// The width of the column with the file, the model and the jobs.
+const SIDE_WIDTH: f32 = 360.;
 
 pub fn render<S: TranscriptionHost>(state: &S) -> El {
     let screen = state.transcription();
-    let ready = screen.preferences.is_some() && !screen.transcribing();
-    let resumable = screen
+    let ready = screen.preferences.is_some() && !screen.busy();
+    // The jobs keep room for a few rows even with the log open under the page.
+    let side = col()
+        .gap(16.)
+        .child(section("File audio", [input_file(state, ready)]))
+        .child(section_scroll("runs", "Lavori", [runs::<S>(screen, ready)]).min_h(150.));
+    let actions = row()
+        .gap(8.)
+        .center_y()
+        .child(button(
+            "Modello…",
+            screen.preferences.is_some(),
+            settings::open::<S>,
+        ))
+        .child(primary::<S>(state, ready));
+    page(
+        status_header(status_of(screen), actions),
+        columns(
+            section_fill("Lavoro", job::<S>(screen, ready)),
+            SIDE_WIDTH,
+            side,
+        ),
+    )
+}
+
+/// The chosen job: its progress, then its text or its chunks.
+fn job<S: TranscriptionHost>(screen: &TranscriptionScreen, ready: bool) -> Vec<El> {
+    if screen.model_job.is_some() {
+        return vec![block(run_progress(screen))];
+    }
+    if !screen.transcribing() && screen.run.is_none() {
+        return vec![
+            col()
+                .key("no-job")
+                .w_full()
+                .grow(1.)
+                .center()
+                .padding(24.)
+                .child(
+                    caption(
+                        "Scegli un WAV e premi Trascrivi: il testo comparirà qui. \
+                         Un lavoro interrotto si riprende da dove si era fermato.",
+                    )
+                    .wrap(),
+                ),
+        ];
+    }
+    let mut rows = vec![block(run_progress(screen))];
+    let transcript = screen
+        .transcript
+        .as_ref()
+        .filter(|_| !screen.transcribing() && !screen.show_chunks);
+    let mut body = col().gap(10.).w_full().h_full();
+    if screen.transcript.is_some() && !screen.transcribing() {
+        body = body.child(choice(
+            "Mostra",
+            &["Testo", "Blocchi"],
+            usize::from(screen.show_chunks),
+            true,
+            |state: &mut S, index| handlers::show_chunks(state, index == 1),
+        ));
+    }
+    body = match transcript {
+        Some(transcript) => body
+            .child(
+                col()
+                    .key("transcript")
+                    .grow(1.)
+                    .min_h(0.)
+                    .w_full()
+                    .scroll(ScrollSpec::default())
+                    .child(label(transcript).wrap().selectable(true)),
+            )
+            .child(
+                row()
+                    .gap(6.)
+                    .child(button("Copia testo", true, handlers::copy::<S>))
+                    .child(quiet_button("Apri TXT", true, handlers::open_txt::<S>))
+                    .child(quiet_button(
+                        "Esporta TXT…",
+                        true,
+                        handlers::export_txt::<S>,
+                    )),
+            ),
+        None => body.child(chunk_list::<S>(screen, ready)),
+    };
+    rows.push(block(body).grow(1.).min_h(0.));
+    rows
+}
+
+/// Chunks that still wait for a result: the run can be resumed.
+fn resumable(screen: &TranscriptionScreen) -> bool {
+    screen
         .chunks
         .values()
-        .any(|chunk| chunk.status != ChunkStatus::Done);
-    let primary = if screen.transcribing() {
-        action("Annulla", !screen.cancelling(), true, handlers::cancel::<S>)
+        .any(|chunk| chunk.status != ChunkStatus::Done)
+}
+
+fn primary<S: TranscriptionHost>(state: &S, ready: bool) -> El {
+    let screen = state.transcription();
+    if screen.busy() {
+        danger_button("Annulla", !screen.cancelling(), handlers::cancel::<S>)
     } else if screen.run_needs_recovery {
-        action(
+        primary_button(
             "Ricomincia…",
             ready && screen.wav.is_some() && !state.busy(),
-            true,
             handlers::request_restart::<S>,
         )
-    } else if resumable {
-        action("Riprendi", ready, true, handlers::resume::<S>)
+    } else if resumable(screen) {
+        primary_button("Riprendi", ready, handlers::resume::<S>)
     } else {
-        action(
+        primary_button(
             "Trascrivi",
             ready && screen.wav.is_some() && screen.run.is_none(),
-            true,
             handlers::start::<S>,
         )
-    };
-    let mut body = col()
-        .gap(14.)
-        .w_full()
-        .child(
-            row()
-                .gap(12.)
-                .center_y()
-                .child(heading("Trascrizione").grow(1.))
-                .child(primary),
-        )
-        .child(input_file(state, ready))
-        .child(run_panel::<S>(screen, ready));
-    if let Some(transcript) = &screen.transcript {
-        body = body.child(
-            panel("Risultato")
-                .child(
-                    row()
-                        .gap(6.)
-                        .flex_wrap()
-                        .child(button("Copia testo", true, handlers::copy::<S>))
-                        .child(button("Apri TXT", true, handlers::open_txt::<S>))
-                        .child(button("Esporta TXT…", true, handlers::export_txt::<S>)),
-                )
-                .child(
-                    col()
-                        .key("transcript")
-                        .h(180.)
-                        .w_full()
-                        .scroll(ScrollSpec::default())
-                        .child(label(transcript).wrap().selectable(true)),
-                ),
-        );
     }
-    body
+}
+
+fn status_of(screen: &TranscriptionScreen) -> El {
+    if screen.cancelling() {
+        return status("Interruzione…", Tone::Warning);
+    }
+    if screen.busy() {
+        return match &screen.progress {
+            Some(Progress::Download(progress)) => status(
+                format!("Download modello · {}%", progress.percent),
+                Tone::Busy,
+            ),
+            Some(Progress::Scan(progress)) => status(
+                format!("Verifica cartella · {}%", progress.percent),
+                Tone::Busy,
+            ),
+            Some(Progress::Chunks(progress)) => {
+                status(format!("In corso · {}%", progress.percent), Tone::Busy)
+            }
+            _ => status("Preparazione…", Tone::Busy),
+        };
+    }
+    if screen.run_needs_recovery {
+        status("Checkpoint illeggibile", Tone::Error)
+    } else if screen.run.is_some() && resumable(screen) {
+        status("Interrotta", Tone::Warning)
+    } else if screen.transcript.is_some() {
+        status("Completata", Tone::Success)
+    } else {
+        status("Pronto", Tone::Idle)
+    }
 }
 
 fn input_file<S: TranscriptionHost>(state: &S, ready: bool) -> El {
     let screen = state.transcription();
-    let path = screen.wav.as_ref().map(|path| path.display().to_string());
+    let (title, description) = match &screen.wav {
+        Some(path) => (
+            name(&path.display().to_string()),
+            path.parent()
+                .map_or_else(String::new, |folder| folder.display().to_string()),
+        ),
+        None => (
+            "Nessun WAV selezionato".into(),
+            "Scegli un WAV, o trascrivi l'ultima registrazione.".into(),
+        ),
+    };
     let mut actions =
         row()
             .gap(6.)
-            .flex_wrap()
+            .center_y()
             .child(button("Scegli WAV…", ready, handlers::choose_wav::<S>));
     if screen.wav.is_some() {
-        actions = actions.child(button("Apri WAV", true, |state: &mut S, tx| {
+        actions = actions.child(quiet_button("Apri", true, |state: &mut S, tx| {
             if let Some(path) = &state.transcription().wav {
                 let result = tx.open_path(path);
                 state.report(result);
             }
         }));
     }
+    let mut control = col()
+        .gap(6.)
+        .w_full()
+        .child(
+            caption(description)
+                .truncate_middle()
+                .w_full()
+                .min_w(0.)
+                .selectable(true),
+        )
+        .child(actions.mt(4.));
     if let Some(path) = state.last_recording()
         && screen.wav.as_deref() != Some(path)
     {
-        actions = actions.child(button(
-            "Usa ultima registrazione",
+        control = control.child(quiet_button(
+            "Usa l'ultima registrazione",
             ready,
             handlers::use_last_recording::<S>,
         ));
     }
-    card()
-        .child(muted(path.unwrap_or_else(|| "Nessun WAV selezionato".into())).wrap())
-        .child(actions)
+    stacked_field(&title, None, control)
 }
 
-fn run_panel<S: TranscriptionHost>(state: &TranscriptionScreen, ready: bool) -> El {
-    let mut top = panel("Lavori di trascrizione");
-    if !state.runs.is_empty() {
-        let mut runs = col().gap(4.);
-        for run in &state.runs {
-            let path = PathBuf::from(&run.run_state_path);
-            let selected = state.run.as_ref() == Some(&path);
-            let filename = name(&run.wav_path);
-            let title = if selected && state.transcribing() {
-                format!("{filename} · In corso")
-            } else {
-                format!("{filename} · {}/{}", run.done_chunks, run.total_chunks)
-            };
-            runs = runs.child(
-                action(title, ready, selected, move |state: &mut S, _| {
-                    handlers::select_run(state, path.clone());
-                })
-                .key(format!("run-{}", name(&run.run_state_path)))
-                .w_full(),
-            );
-        }
-        let height = (state.runs.len().min(3) as f32 * 38.).min(114.);
-        top = top.child(
-            col()
-                .key("runs")
-                .h(height)
-                .w_full()
-                .scroll(ScrollSpec::default())
-                .child(runs),
-        );
+fn runs<S: TranscriptionHost>(screen: &TranscriptionScreen, ready: bool) -> El {
+    if screen.runs.is_empty() {
+        return block(caption("Nessun lavoro.").wrap());
     }
-    if state.transcribing() || state.run.is_some() {
-        top = top.child(run_progress(state));
-    } else if state.runs.is_empty() {
-        top = top.child(muted("I lavori salvati compariranno qui."));
-    }
-    if !state.chunks.is_empty() {
-        if state.transcribing() {
-            top = top.child(chunk_list::<S>(state, ready));
+    let mut list = col().gap(2.).w_full();
+    for run in &screen.runs {
+        let path = PathBuf::from(&run.run_state_path);
+        let selected = screen.run.as_ref() == Some(&path);
+        let detail = if selected && screen.transcribing() {
+            "in corso".to_string()
+        } else if run.done_chunks == run.total_chunks {
+            "completato".to_string()
         } else {
-            top = top.child(button(
-                if state.show_chunks {
-                    "Nascondi blocchi"
-                } else {
-                    "Mostra blocchi"
-                },
-                true,
-                handlers::toggle_chunks::<S>,
-            ));
-            if state.show_chunks {
-                top = top.child(chunk_list::<S>(state, ready));
-            }
-        }
+            format!("{}/{} blocchi", run.done_chunks, run.total_chunks)
+        };
+        list = list.child(list_item(
+            format!("run-{}", name(&run.run_state_path)),
+            name(&run.wav_path),
+            Some(detail),
+            selected,
+            ready,
+            move |state: &mut S, _| handlers::select_run(state, path.clone()),
+        ));
     }
-    top
+    col().w_full().padding(6.).child(list)
 }
 
-fn run_progress(state: &TranscriptionScreen) -> El {
-    let done = state
-        .chunks
-        .values()
-        .filter(|chunk| chunk.status == ChunkStatus::Done)
-        .count();
-    let errors = state
-        .chunks
-        .values()
-        .filter(|chunk| chunk.status == ChunkStatus::Error)
-        .count();
-    let (total, done, percent) = match &state.progress {
+fn run_progress(screen: &TranscriptionScreen) -> El {
+    let count = |status: ChunkStatus| {
+        screen
+            .chunks
+            .values()
+            .filter(|chunk| chunk.status == status)
+            .count()
+    };
+    let (done, errors) = (count(ChunkStatus::Done), count(ChunkStatus::Error));
+    let (total, done, percent) = match &screen.progress {
         Some(Progress::Chunks(progress)) => (
             progress.total_chunks as usize,
             progress.done_chunks as usize,
             progress.percent,
         ),
         _ => {
-            let total = state.chunks.len();
-            (
-                total,
-                done,
-                if total == 0 {
-                    0
-                } else {
-                    (done * 100 / total) as u8
-                },
-            )
+            let total = screen.chunks.len();
+            let percent = (done * 100).checked_div(total).unwrap_or(0) as u8;
+            (total, done, percent)
         }
     };
-    let mut summary = col().w_full().gap(6.);
-    if state.cancelling() {
-        summary = summary.child(label("Interruzione in corso…"));
-    } else {
-        match &state.progress {
-            Some(Progress::Preparing) => summary = summary.child(label("Preparazione…")),
-            Some(Progress::Download(progress)) => {
-                return summary
-                    .child(label(format!("Download modello · {}%", progress.percent)))
-                    .child(progress_bar(progress.percent));
-            }
-            _ => {}
+    let summary = col().w_full().gap(8.);
+    match &screen.progress {
+        Some(Progress::Download(progress)) => {
+            return summary
+                .child(caption(messages::download_progress_text(progress)))
+                .child(progress_bar(progress.percent));
         }
+        Some(Progress::Scan(progress)) => {
+            return summary
+                .child(caption(messages::scan_progress_text(progress)))
+                .child(progress_bar(progress.percent));
+        }
+        _ => {}
     }
-    if total > 0 && !matches!(state.progress, Some(Progress::Preparing)) {
-        let pending = total.saturating_sub(done + errors);
-        summary = summary
-            .child(muted(format!(
-                "{done}/{total} completati · {pending} in attesa · {errors} errori"
-            )))
-            .child(progress_bar(percent));
+    if total == 0 || matches!(screen.progress, Some(Progress::Preparing)) {
+        return summary.child(caption("Preparazione…"));
     }
-    summary
+    let pending = total.saturating_sub(done + errors);
+    let mut words = format!("{done} di {total} blocchi completati");
+    if pending > 0 {
+        words.push_str(&format!(" · {pending} in attesa"));
+    }
+    if errors > 0 {
+        words.push_str(&format!(" · {errors} con errori"));
+    }
+    summary.child(caption(words)).child(progress_bar(percent))
 }
 
 fn progress_bar(percent: u8) -> El {
     canvas_with(move |[width, height], _| {
         let y = height / 2.;
-        let mut shape = Shape::new().stroke([[2., y], [width - 2., y]], 4., outline());
+        let mut shape = Shape::new().stroke([[3., y], [width - 3., y]], 6., hairline());
         if percent > 0 {
-            shape = shape.stroke(
-                [[2., y], [2. + (width - 4.) * f32::from(percent) / 100., y]],
-                4.,
-                accent(),
-            );
+            let end = 3. + (width - 6.) * f32::from(percent) / 100.;
+            shape = shape.stroke([[3., y], [end, y]], 6., accent());
         }
         shape
     })
     .key("transcription-progress")
+    .role("progressbar")
     .label(format!("Avanzamento {percent}%"))
     .w_full()
-    .h(8.)
+    .h(10.)
 }
 
-fn chunk_list<S: TranscriptionHost>(state: &TranscriptionScreen, ready: bool) -> El {
-    let mut rows = col().gap(8.);
-    let mut chunks = state.chunks.iter();
-    while let Some((&index, chunk)) = if state.transcribing() {
+fn chunk_list<S: TranscriptionHost>(screen: &TranscriptionScreen, ready: bool) -> El {
+    let mut rows = col().gap(10.).w_full();
+    let mut chunks = screen.chunks.iter();
+    while let Some((&index, chunk)) = if screen.transcribing() {
         chunks.next_back()
     } else {
         chunks.next()
     } {
-        if state.transcribing() && chunk.status == ChunkStatus::Pending {
+        if screen.transcribing() && chunk.status == ChunkStatus::Pending {
             continue;
         }
-        let mut item = row()
-            .gap(8.)
-            .center_y()
-            .child(muted(format!("Blocco {}", index + 1)));
         let message = match chunk.status {
-            ChunkStatus::Pending => "In attesa",
-            ChunkStatus::Done if chunk.text.is_empty() => "Completato",
-            ChunkStatus::Done => &chunk.text,
-            ChunkStatus::Error => chunk.error.as_deref().unwrap_or("Errore"),
+            ChunkStatus::Pending => caption("In attesa"),
+            ChunkStatus::Done if chunk.text.is_empty() => caption("Nessun parlato"),
+            ChunkStatus::Done => label(&chunk.text),
+            ChunkStatus::Error => {
+                label(chunk.error.as_deref().unwrap_or("Errore")).color(kit().c.danger.fg)
+            }
         };
-        item = item.child(label(message).wrap().selectable(true).grow(1.));
+        let mut item = row()
+            .key(format!("chunk-{index}"))
+            .gap(10.)
+            .w_full()
+            .center_y()
+            .child(caption(format!("{}", index + 1)).w(22.))
+            .child(message.wrap().selectable(true).grow(1.).min_w(0.));
         if ready {
-            item = item.child(
-                button("Rifai", true, move |state: &mut S, _| {
-                    handlers::redo(state, index)
-                })
-                .key(format!("redo-{index}")),
-            );
+            item = item.child(quiet_button("Rifai", true, move |state: &mut S, _| {
+                handlers::redo(state, index)
+            }));
         }
         rows = rows.child(item);
     }
     col()
-        .key(if state.transcribing() {
+        .key(if screen.transcribing() {
             "live-chunks"
         } else {
             "chunks"
         })
-        .h(156.)
+        .grow(1.)
+        .min_h(0.)
         .w_full()
         .scroll(ScrollSpec::default())
         .child(rows)

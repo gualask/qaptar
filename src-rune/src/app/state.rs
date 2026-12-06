@@ -17,6 +17,7 @@ pub enum Workspace {
     #[default]
     Recording,
     Transcription,
+    Maintenance,
 }
 
 pub struct State {
@@ -25,9 +26,9 @@ pub struct State {
     /// The icon the tray shows.
     tray_icon: RecordingIcon,
     pub workspace: Workspace,
-    pub show_settings: bool,
-    pub show_maintenance: bool,
     pub show_logs: bool,
+    /// The menu with maintenance and quit is open.
+    pub menu_open: bool,
     pub confirmation: Option<Confirmation<Self>>,
     pub message: Option<String>,
     pub recording: RecordingScreen,
@@ -50,7 +51,7 @@ impl State {
                 Some("Cartella di configurazione non disponibile.".into()),
             ),
         };
-        let (recorder, system, diagnostics, wav_tools, asr) =
+        let (recorder, system, diagnostics, asr) =
             qaptar_core::wiring::build_app_services(profile_dir.as_deref(), preferences.as_ref());
         if let Some(dir) = &profile_dir {
             let output = preferences
@@ -73,18 +74,11 @@ impl State {
             tray: None,
             tray_icon: RecordingIcon::Idle,
             workspace: Workspace::default(),
-            show_settings: false,
-            show_maintenance: false,
             show_logs: false,
+            menu_open: false,
             confirmation: None,
             message,
-            recording: RecordingScreen::new(
-                recorder,
-                system,
-                diagnostics,
-                wav_tools,
-                recording_preferences,
-            ),
+            recording: RecordingScreen::new(recorder, system, diagnostics, recording_preferences),
             transcription,
         };
         recording::handlers::refresh_render_devices(&mut state);
@@ -101,8 +95,7 @@ impl State {
 
     pub fn show_workspace(&mut self, workspace: Workspace) {
         self.workspace = workspace;
-        self.show_settings = false;
-        self.show_maintenance = false;
+        self.transcription.draft = None;
         self.confirmation = None;
     }
 }
@@ -121,7 +114,7 @@ impl UiHost for State {
     }
 
     fn busy(&self) -> bool {
-        self.recording.active() || self.transcription.transcribing()
+        self.recording.active() || self.transcription.busy()
     }
 }
 
@@ -149,13 +142,13 @@ impl RecordingHost for State {
     }
 
     fn recording_saved(&mut self, wav: &Path) {
-        if !self.transcription.transcribing() {
+        if !self.transcription.busy() {
             transcription::handlers::select_wav(self, wav.to_path_buf());
         }
     }
 
     fn can_transcribe(&self) -> bool {
-        !self.transcription.transcribing() && self.transcription.preferences.is_some()
+        !self.transcription.busy() && self.transcription.preferences.is_some()
     }
 
     fn transcribe(&mut self, wav: PathBuf, tx: &mut Tx) {
@@ -180,16 +173,5 @@ impl TranscriptionHost for State {
 
     fn last_recording(&self) -> Option<&Path> {
         self.recording.last_recording.as_deref()
-    }
-
-    fn show_settings(&mut self) {
-        self.show_settings = true;
-        self.show_maintenance = false;
-        self.confirmation = None;
-        self.message = None;
-    }
-
-    fn settings_shown(&self) -> bool {
-        self.show_settings
     }
 }
