@@ -8,7 +8,7 @@ publish = false
 tooling = ["rune/tooling"]
 
 [dependencies]
-dirs = "6"
+dirs = "7"
 qaptar-core = { path = "../core" }
-rune = { git = "https://github.com/anomalyco/rune", rev = "a6e3c2d3a0feb6c5b1ed3bae15900685e9941f0e", features = ["native-file-dialog"] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "a6e3c2d3a0feb6c5b1ed3bae15900685e9941f0e", default-features = false }
+rune = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9", features = ["native-file-dialog"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9", default-features = false }

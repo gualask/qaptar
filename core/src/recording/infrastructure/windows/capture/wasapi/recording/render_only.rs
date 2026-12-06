@@ -58,7 +58,7 @@ pub(super) fn record_render_only_to_wav(
     let channels_s = master_spec.channels.to_string();
     let sample_rate_s = master_spec.sample_rate_hz.to_string();
     let sample_format_s = format!("{:?}", master_spec.sample_format);
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,
         "render_only_init",
@@ -77,14 +77,14 @@ pub(super) fn record_render_only_to_wav(
 
     let mut pipeline = AudioPipeline::create(request.path, master_spec, request.out_spec)?;
 
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,
         "render_client_starting",
         &[],
     );
     unsafe { client.Start() }.map_err(|e| format!("IAudioClient.Start failed: {e:?}"))?;
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,
         "render_client_started",

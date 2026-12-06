@@ -87,7 +87,7 @@ impl MixDiagnostics {
         let offset_s = autotune.offset_samples.to_string();
         let up_s = autotune.jitter_tolerance_up_samples.to_string();
         let down_s = autotune.jitter_tolerance_down_samples.to_string();
-        crate::shared::kernel::diagnostic::debug_log::event(
+        crate::recording::application::DEBUG_LOG.event(
             "debug",
             COMPONENT,
             "mic_sync_autotune",
@@ -134,7 +134,7 @@ impl MixDiagnostics {
         let sync_offset_s = autotune.offset_samples.to_string();
         let sync_jitter_tolerance_s = autotune.jitter_tolerance_samples.to_string();
         let sync_target_queue_s = autotune.target_queue_samples.to_string();
-        crate::shared::kernel::diagnostic::debug_log::event(
+        crate::recording::application::DEBUG_LOG.event(
             "debug",
             COMPONENT,
             "mic_mix_diagnostics",

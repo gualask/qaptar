@@ -12,11 +12,11 @@ debug = 1
 
 # Cargo applies patches at the workspace root.
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "a6e3c2d3a0feb6c5b1ed3bae15900685e9941f0e" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "a6e3c2d3a0feb6c5b1ed3bae15900685e9941f0e" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "a6e3c2d3a0feb6c5b1ed3bae15900685e9941f0e" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "a6e3c2d3a0feb6c5b1ed3bae15900685e9941f0e" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "a6e3c2d3a0feb6c5b1ed3bae15900685e9941f0e" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "a6e3c2d3a0feb6c5b1ed3bae15900685e9941f0e" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "a6e3c2d3a0feb6c5b1ed3bae15900685e9941f0e" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "a6e3c2d3a0feb6c5b1ed3bae15900685e9941f0e" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }

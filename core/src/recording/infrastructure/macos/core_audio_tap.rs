@@ -477,7 +477,8 @@ fn create_audio_aggregate_device_properties(
         )
         .unwrap()
     };
-    let aggregate_props = unsafe {
+
+    unsafe {
         let dict = CFMutableDictionary::new(
             kCFAllocatorDefault,
             5,
@@ -504,7 +505,10 @@ fn create_audio_aggregate_device_properties(
         CFMutableDictionary::set_value(
             Some(dict.as_ref()),
             &*to_cfstring(kAudioAggregateDeviceTapAutoStartKey) as *const _ as *const c_void,
-            &*NSNumber::initWithBool(NSNumber::alloc(), true) as *const _ as *const c_void,
+            // Auto start makes the tap wait for an app that writes audio:
+            // in silence the IOProc then never runs and the capture fails
+            // with no frames. Started with the device, it records silence.
+            &*NSNumber::initWithBool(NSNumber::alloc(), false) as *const _ as *const c_void,
         );
         CFMutableDictionary::set_value(
             Some(dict.as_ref()),
@@ -513,7 +517,5 @@ fn create_audio_aggregate_device_properties(
         );
 
         CFRetained::cast_unchecked::<CFDictionary>(dict)
-    };
-
-    aggregate_props
+    }
 }

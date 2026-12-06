@@ -1,9 +1,7 @@
 use rubato::Resampler;
+use rubato::audioadapter_buffers::direct::InterleavedSlice;
 
 use super::F32Processor;
-use crate::shared::audio::dsp::interleaved_adapter::{
-    InterleavedMutSliceAdapter, InterleavedSliceAdapter,
-};
 use crate::shared::audio::dsp::resampler::{
     RESAMPLER_CHUNK_IN_FRAMES, create_optional_f32_resampler,
 };
@@ -46,12 +44,14 @@ pub(super) fn process_pending(p: &mut F32Processor, out: &mut Vec<f32>) -> Resul
 
         let (consumed_frames, produced_frames) = {
             let resampler = p.resampler.as_mut().expect("checked above");
-            let in_adapter = InterleavedSliceAdapter::new(chunk, out_channels, input_frames_next);
-            let mut out_adapter = InterleavedMutSliceAdapter::new(
+            let in_adapter = InterleavedSlice::new(chunk, out_channels, input_frames_next)
+                .map_err(|e| format!("resampler input: {e}"))?;
+            let mut out_adapter = InterleavedSlice::new_mut(
                 p.tmp_interleaved.as_mut_slice(),
                 out_channels,
                 output_frames_next,
-            );
+            )
+            .map_err(|e| format!("resampler output: {e}"))?;
             resampler
                 .process_into_buffer(&in_adapter, &mut out_adapter, None)
                 .map_err(|e| format!("resampler process failed: {e:?}"))?

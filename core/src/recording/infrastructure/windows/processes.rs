@@ -30,8 +30,10 @@ pub fn list_processes() -> Result<Vec<ProcessEntry>, String> {
             return Err("CreateToolhelp32Snapshot returned invalid handle".to_string());
         }
 
-        let mut entry = PROCESSENTRY32W::default();
-        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut entry = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
 
         let mut has_entry = Process32FirstW(snapshot, &mut entry).is_ok();
         while has_entry {

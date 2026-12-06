@@ -35,7 +35,9 @@ pub(crate) unsafe fn parse_waveformatex_to_capture_format(
     const KSDATAFORMAT_SUBTYPE_IEEE_FLOAT: GUID =
         GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
 
-    let fmt: WAVEFORMATEX = std::ptr::read_unaligned(ptr);
+    // SAFETY: the caller passes a mix format that WASAPI allocated, at least
+    // a `WAVEFORMATEX`, and a `WAVEFORMATEXTENSIBLE` when the tag says so.
+    let fmt: WAVEFORMATEX = unsafe { std::ptr::read_unaligned(ptr) };
     let channels = fmt.nChannels;
     if channels == 0 {
         return Err("invalid channel count in mix format".to_string());
@@ -59,9 +61,10 @@ pub(crate) unsafe fn parse_waveformatex_to_capture_format(
             _ => return Err(format!("unsupported pcm format: {bits_per_sample} bits")),
         },
         t if t == WAVE_FORMAT_EXTENSIBLE => {
+            // SAFETY: the tag says the format is a `WAVEFORMATEXTENSIBLE`.
             let ext: WAVEFORMATEXTENSIBLE =
-                std::ptr::read_unaligned(ptr.cast::<WAVEFORMATEXTENSIBLE>());
-            let ext_format: WAVEFORMATEX = std::ptr::read_unaligned(std::ptr::addr_of!(ext.Format));
+                unsafe { std::ptr::read_unaligned(ptr.cast::<WAVEFORMATEXTENSIBLE>()) };
+            let ext_format: WAVEFORMATEX = ext.Format;
             let ext_bits_per_sample = ext_format.wBitsPerSample;
             let valid_bits = unsafe { ext.Samples.wValidBitsPerSample };
             let valid_bits = if valid_bits == 0 {

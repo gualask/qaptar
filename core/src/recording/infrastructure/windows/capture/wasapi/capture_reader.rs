@@ -112,12 +112,12 @@ fn append_packet_samples_to_f32(
     use windows::Win32::Media::Audio::AUDCLNT_BUFFERFLAGS_SILENT;
 
     fn is_aligned_for<T>(ptr: *const u8) -> bool {
-        (ptr as usize) % std::mem::align_of::<T>() == 0
+        (ptr as usize).is_multiple_of(std::mem::align_of::<T>())
     }
 
     let samples = frames as usize * channels;
     if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
-        out.extend(std::iter::repeat(0.0).take(samples));
+        out.extend(std::iter::repeat_n(0.0, samples));
         return Ok(());
     }
 
@@ -136,7 +136,7 @@ fn append_packet_samples_to_f32(
                 } else {
                     let bytes = std::slice::from_raw_parts(p, samples * 4);
                     out.reserve(samples);
-                    for chunk in bytes.chunks_exact(4) {
+                    for chunk in bytes.as_chunks::<4>().0 {
                         out.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
                     }
                 }
@@ -152,7 +152,7 @@ fn append_packet_samples_to_f32(
                     }
                 } else {
                     let bytes = std::slice::from_raw_parts(p, samples * 2);
-                    for chunk in bytes.chunks_exact(2) {
+                    for chunk in bytes.as_chunks::<2>().0 {
                         let v = i16::from_le_bytes([chunk[0], chunk[1]]);
                         out.push(v as f32 / 32768.0);
                     }
@@ -171,7 +171,7 @@ fn append_packet_samples_to_f32(
                     }
                 } else {
                     let bytes = std::slice::from_raw_parts(p, samples * 4);
-                    for chunk in bytes.chunks_exact(4) {
+                    for chunk in bytes.as_chunks::<4>().0 {
                         let v = i32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
                         out.push((v as f32) / denom);
                     }
@@ -182,7 +182,7 @@ fn append_packet_samples_to_f32(
                 match in_spec.bytes_per_sample {
                     3 => {
                         let bytes = std::slice::from_raw_parts(data_ptr.cast::<u8>(), samples * 3);
-                        for chunk in bytes.chunks_exact(3) {
+                        for chunk in bytes.as_chunks::<3>().0 {
                             let b0 = chunk[0] as u32;
                             let b1 = chunk[1] as u32;
                             let b2 = chunk[2] as u32;
@@ -207,7 +207,7 @@ fn append_packet_samples_to_f32(
                             }
                         } else {
                             let bytes = std::slice::from_raw_parts(p, samples * 4);
-                            for chunk in bytes.chunks_exact(4) {
+                            for chunk in bytes.as_chunks::<4>().0 {
                                 let v =
                                     i32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
                                 let v = (v << shift) >> shift;

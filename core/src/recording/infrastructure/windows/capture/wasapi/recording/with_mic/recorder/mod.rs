@@ -197,7 +197,7 @@ impl<'a> Recorder<'a> {
             {
                 let total_s = self.total_render_samples.to_string();
                 let threshold_s = silence_threshold_samples.to_string();
-                crate::shared::kernel::diagnostic::debug_log::event(
+                crate::recording::application::DEBUG_LOG.event(
                     "debug",
                     COMPONENT,
                     "render_stream_all_zero_detected",
@@ -223,7 +223,7 @@ impl<'a> Recorder<'a> {
     ) -> Result<(), String> {
         unsafe { client.Start() }
             .map_err(|e| format!("render IAudioClient.Start failed: {e:?}"))?;
-        crate::shared::kernel::diagnostic::debug_log::event(
+        crate::recording::application::DEBUG_LOG.event(
             "debug",
             COMPONENT,
             "render_client_started",
@@ -232,7 +232,7 @@ impl<'a> Recorder<'a> {
         if let Some(mic_chain) = &self.mic_chain {
             unsafe { mic_chain.client.Start() }
                 .map_err(|e| format!("mic IAudioClient.Start failed: {e:?}"))?;
-            crate::shared::kernel::diagnostic::debug_log::event(
+            crate::recording::application::DEBUG_LOG.event(
                 "debug",
                 COMPONENT,
                 "mic_client_started",
@@ -312,7 +312,7 @@ fn log_with_mic_init(master_spec: &AudioSpec, mic_mode: MicMode) {
     let sample_rate_s = master_spec.sample_rate_hz.to_string();
     let sample_format_s = format!("{:?}", master_spec.sample_format);
     let mic_mode_s = format!("{mic_mode:?}");
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,
         "with_mic_init",
@@ -328,7 +328,7 @@ fn log_with_mic_init(master_spec: &AudioSpec, mic_mode: MicMode) {
 /// Logs the first established mic/render sync offset.
 fn log_mic_sync_offset_established(offset_samples: i64) {
     let offset_s = offset_samples.to_string();
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,
         "mic_sync_offset_established",

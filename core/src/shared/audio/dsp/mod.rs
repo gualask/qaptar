@@ -1,5 +1,4 @@
 pub mod f32_processor;
-pub mod interleaved_adapter;
 pub mod meter;
 pub mod mixer;
 pub mod quantize;

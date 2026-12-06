@@ -16,7 +16,7 @@ fn normalize_dir_for_display(path: PathBuf) -> PathBuf {
         if let Some(rest) = s.strip_prefix(r"\\?\") {
             return std::path::PathBuf::from(rest.to_string());
         }
-        return canonical;
+        canonical
     }
     #[cfg(not(windows))]
     {

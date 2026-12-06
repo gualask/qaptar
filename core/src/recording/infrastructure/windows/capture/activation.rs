@@ -25,11 +25,11 @@ pub fn activate_process_loopback_audio_client_with_timeout(
 
     use windows::Win32::Foundation::E_POINTER;
     use windows::Win32::Media::Audio::{
-        AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
-        AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, ActivateAudioInterfaceAsync,
-        IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
-        IAudioClient, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
-        VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+        AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
+        AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
+        ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
+        IActivateAudioInterfaceCompletionHandler, IAudioClient,
+        PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
     };
     use windows::Win32::System::Com::StructuredStorage::{
         PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0, PropVariantClear,
@@ -42,12 +42,27 @@ pub fn activate_process_loopback_audio_client_with_timeout(
         propvariant: Box<PROPVARIANT>,
     }
 
+    // SAFETY: COM calls the completion handler from a worker thread of the
+    // MTA, and the activation runs in the MTA too (`ComMtaGuard`): the blob is
+    // only read by COM, and the handler and the caller hand the client over
+    // between MTA threads, where COM interfaces may be used from any thread.
+    unsafe impl Send for ActivationKeepAlive {}
+    unsafe impl Sync for ActivationKeepAlive {}
+
+    /// The activated client, on its way from COM's worker thread to the
+    /// caller; both live in the MTA (see `ActivationKeepAlive`).
+    struct SendClient(IAudioClient);
+    unsafe impl Send for SendClient {}
+
     fn build_keepalive(pid: u32) -> Result<ActivationKeepAlive, String> {
-        let mut params = AUDIOCLIENT_ACTIVATION_PARAMS::default();
-        params.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
-        params.Anonymous.ProcessLoopbackParams = AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
-            TargetProcessId: pid,
-            ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+        let params = AUDIOCLIENT_ACTIVATION_PARAMS {
+            ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+            Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+                ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+                    TargetProcessId: pid,
+                    ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+                },
+            },
         };
 
         // ActivateAudioInterfaceAsync expects a PROPVARIANT containing a VT_BLOB with
@@ -88,7 +103,7 @@ pub fn activate_process_loopback_audio_client_with_timeout(
 
     #[implement(windows::Win32::Media::Audio::IActivateAudioInterfaceCompletionHandler)]
     struct CompletionHandler {
-        sender: Mutex<Option<mpsc::Sender<Result<IAudioClient, String>>>>,
+        sender: Mutex<Option<mpsc::Sender<Result<SendClient, String>>>>,
         _keepalive: Arc<ActivationKeepAlive>,
     }
 
@@ -112,7 +127,7 @@ pub fn activate_process_loopback_audio_client_with_timeout(
     }
 
     impl CompletionHandler_Impl {
-        fn complete(&self, result: Result<IAudioClient, String>) -> windows::core::Result<()> {
+        fn complete(&self, result: Result<SendClient, String>) -> windows::core::Result<()> {
             if let Some(tx) = self.sender.lock().unwrap().take() {
                 let _ = tx.send(result);
             }
@@ -139,6 +154,7 @@ pub fn activate_process_loopback_audio_client_with_timeout(
                 let unk =
                     unk.ok_or_else(|| format!("activate returned null interface ({E_POINTER:?})"))?;
                 unk.cast::<IAudioClient>()
+                    .map(SendClient)
                     .map_err(|e| format!("cast to IAudioClient failed: {e:?}"))
             })();
 
@@ -149,7 +165,7 @@ pub fn activate_process_loopback_audio_client_with_timeout(
     let keepalive = Arc::new(build_keepalive(pid)?);
     let pid_s = pid.to_string();
     let timeout_ms_s = timeout.as_millis().to_string();
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,
         "activate_process_loopback_audio_client",
@@ -158,7 +174,7 @@ pub fn activate_process_loopback_audio_client_with_timeout(
             ("timeout_ms", timeout_ms_s.as_str()),
         ],
     );
-    let (tx, rx) = mpsc::channel::<Result<IAudioClient, String>>();
+    let (tx, rx) = mpsc::channel::<Result<SendClient, String>>();
     let handler: IActivateAudioInterfaceCompletionHandler = CompletionHandler {
         sender: Mutex::new(Some(tx)),
         _keepalive: keepalive.clone(),
@@ -175,7 +191,7 @@ pub fn activate_process_loopback_audio_client_with_timeout(
     }
     .map_err(|e| format!("ActivateAudioInterfaceAsync failed: {e:?}"))?;
 
-    crate::shared::kernel::diagnostic::debug_log::event(
+    crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,
         "activate_async_dispatched",
@@ -185,8 +201,9 @@ pub fn activate_process_loopback_audio_client_with_timeout(
     let client = rx
         .recv_timeout(timeout)
         .map_err(|_| "ActivateAudioInterfaceAsync timed out".to_string())?
-        .map_err(|e| format!("process loopback activation failed for pid={pid}: {e}"))?;
-    crate::shared::kernel::diagnostic::debug_log::event(
+        .map_err(|e| format!("process loopback activation failed for pid={pid}: {e}"))?
+        .0;
+    crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,
         "activate_async_completed",

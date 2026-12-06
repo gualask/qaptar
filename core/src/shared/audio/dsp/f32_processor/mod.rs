@@ -100,4 +100,46 @@ mod tests {
         let mut out = Vec::<f32>::new();
         assert!(p.push(&input, &mut out).is_err());
     }
+
+    /// A 1 kHz tone through the streaming resampler, 48 kHz to 16 kHz in
+    /// capture-sized callbacks, keeps its level and its pitch: what the
+    /// recording writes when the device rate differs from the WAV's.
+    #[test]
+    fn streaming_resample_keeps_a_tones_level_and_pitch() {
+        let spec = |sample_rate_hz| AudioSpec {
+            sample_rate_hz,
+            channels: 1,
+            sample_format: SampleFormat::Float32,
+        };
+        let mut p = F32Processor::create(spec(48_000), spec(16_000)).unwrap();
+        let tone: Vec<f32> = (0..48_000)
+            .map(|n| 0.5 * (std::f32::consts::TAU * 1_000. * n as f32 / 48_000.).sin())
+            .collect();
+        let mut out = Vec::new();
+        for callback in tone.chunks(480) {
+            p.push(callback, &mut out).unwrap();
+        }
+
+        // The resampler holds back less than one chunk of its input.
+        assert!(
+            (15_000..=16_000).contains(&out.len()),
+            "{} frames",
+            out.len()
+        );
+        // Away from the start, where the filter fills, the tone is intact.
+        let steady = &out[400..out.len() - 100];
+        let rms = (steady.iter().map(|s| s * s).sum::<f32>() / steady.len() as f32).sqrt();
+        assert!((rms - 0.5 / 2f32.sqrt()).abs() < 0.005, "rms {rms}");
+        let peak = steady.iter().fold(0f32, |peak, s| peak.max(s.abs()));
+        assert!(peak < 0.51, "peak {peak}");
+        let crossings = steady
+            .windows(2)
+            .filter(|pair| (pair[0] < 0.) != (pair[1] < 0.))
+            .count();
+        let expected = steady.len() as f32 * 2. * 1_000. / 16_000.;
+        assert!(
+            (crossings as f32 - expected).abs() < expected * 0.01,
+            "{crossings} crossings"
+        );
+    }
 }

@@ -11,7 +11,7 @@ pub fn create_optional_f32_resampler(
     let ratio = out_spec.sample_rate_hz as f64 / in_spec.sample_rate_hz as f64;
     let params = rubato::SincInterpolationParameters {
         sinc_len: 256,
-        f_cutoff: 0.95,
+        f_cutoff: Some(0.95),
         oversampling_factor: 128,
         interpolation: rubato::SincInterpolationType::Cubic,
         window: rubato::WindowFunction::BlackmanHarris2,
