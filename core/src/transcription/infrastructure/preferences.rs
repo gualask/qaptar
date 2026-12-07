@@ -7,13 +7,13 @@ use crate::shared::preferences::{PreferenceSection, PreferencesStore};
 use crate::transcription::application::ports::{
     ModelLocations, ModelLocationsPort, TranscriptionPreferencesPort,
 };
-use crate::transcription::application::preferences::TranscriptionDefaults;
+use crate::transcription::domain::TranscriptionOptions;
 
 /// The `transcription_defaults` key of `config.json`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct TranscriptionSection {
     #[serde(default)]
-    transcription_defaults: TranscriptionDefaults,
+    transcription_defaults: TranscriptionOptions,
 }
 
 impl PreferenceSection for TranscriptionSection {}
@@ -29,13 +29,13 @@ impl StoredTranscriptionPreferences {
 }
 
 impl TranscriptionPreferencesPort for StoredTranscriptionPreferences {
-    fn load(&self) -> TranscriptionDefaults {
+    fn load(&self) -> TranscriptionOptions {
         self.store
             .read::<TranscriptionSection>()
             .transcription_defaults
     }
 
-    fn save(&self, defaults: &TranscriptionDefaults) -> AppResult<()> {
+    fn save(&self, defaults: &TranscriptionOptions) -> AppResult<()> {
         self.store.write(&TranscriptionSection {
             transcription_defaults: defaults.clone(),
         })

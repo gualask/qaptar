@@ -127,7 +127,7 @@ mod tests {
 
     use super::*;
     use crate::recording::domain::{AudioProfile, CaptureMode, MicMode};
-    use crate::transcription::domain::{ComputeBackend, TranscriptionModel};
+    use crate::transcription::domain::TranscriptionModel;
 
     fn temp_profile(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -141,27 +141,11 @@ mod tests {
 
     fn saved(dir: &Path) -> Value {
         let text = std::fs::read_to_string(dir.join("config.json")).unwrap();
-        assert!(!text.contains("0.0040000"), "f32 widened in {text}");
         serde_json::from_str(&text).unwrap()
     }
 
     fn default_transcription_json() -> Value {
-        json!({
-            "model": "cohere",
-            "language": "it",
-            "cpu_threads": 0,
-            "backend": "auto",
-            "chunk_len_s": 30.0,
-            "overlap_s": 3.0,
-            "filters": {
-                "skip_low_level": {
-                    "enabled": false,
-                    "rms_threshold": 0.004,
-                    "peak_abs_threshold": 0.02
-                },
-                "drop_punct_only": true
-            }
-        })
+        json!({"model": "cohere", "language": "it"})
     }
 
     fn no_model_locations() -> Value {
@@ -174,18 +158,14 @@ mod tests {
         let mut transcription = default_transcription_json();
         transcription["model"] = json!("parakeet");
         transcription["language"] = json!("en");
-        transcription["backend"] = json!("cpu_only");
-        transcription["chunk_len_s"] = json!(45.0);
-        transcription["filters"]["skip_low_level"]["enabled"] = json!(true);
-        transcription["filters"]["skip_low_level"]["rms_threshold"] = json!(0.01);
-        transcription["filters"]["drop_punct_only"] = json!(false);
         let written = json!({
             "version": 7,
             "output_dir": "D:\\Registrazioni",
             "profile": "studio",
             "capture_mode": {"type": "App", "selected_app": {"type": "ByName", "name": "Teams"}},
             "mic_mode": "auto",
-            "render_gain_db": -6.5,
+            // Not exact as an f32: written back widened, it would differ.
+            "render_gain_db": -6.1,
             "mic_gain_db": 3.0,
             "render_device_id": "{0.0.0.00000000}.{device}",
             "transcription_defaults": transcription
@@ -211,7 +191,7 @@ mod tests {
             }
         ));
         assert_eq!(settings.mic_mode, MicMode::Auto);
-        assert_eq!(recording.gains_db(), (-6.5, 3.0));
+        assert_eq!(recording.gains_db(), (-6.1, 3.0));
         assert_eq!(
             settings.render_device_id.as_deref(),
             Some("{0.0.0.00000000}.{device}")
@@ -219,11 +199,6 @@ mod tests {
         let defaults = transcription.get();
         assert_eq!(defaults.model, TranscriptionModel::Parakeet);
         assert_eq!(defaults.language, "en");
-        assert_eq!(defaults.backend, ComputeBackend::CpuOnly);
-        assert_eq!(defaults.chunk_len_s, 45.0);
-        assert!(defaults.filters.skip_low_level.enabled);
-        assert_eq!(defaults.filters.skip_low_level.rms_threshold, 0.01);
-        assert!(!defaults.filters.drop_punct_only);
 
         // Loading writes the file back: same keys and values, except the
         // selected app, which is never saved; the model locations join.
@@ -269,7 +244,7 @@ mod tests {
         recording.set_profile(AudioProfile::Studio).unwrap();
         recording.set_gains_db(-3.0, 2.0).unwrap();
         let mut defaults = transcription.get();
-        defaults.cpu_threads = 8;
+        defaults.language = "en".into();
         transcription.set(defaults).unwrap();
 
         recording.reset().unwrap();
@@ -282,7 +257,7 @@ mod tests {
         } = build_preferences(&dir).unwrap();
         assert_eq!(recording.get().profile, AudioProfile::Speech);
         assert_eq!(recording.gains_db(), (0.0, 0.0));
-        assert_eq!(transcription.get().cpu_threads, 0);
+        assert_eq!(transcription.get().language, "it");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -160,7 +160,8 @@ L'app bundled non ha questo problema: `src-rune/macos/Info.plist` contiene la ch
 ```sh
 cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt     # Cohere in italiano
 MODEL=parakeet cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt
-CPU=1 LANGUAGE=en cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt
+LANGUAGE=en cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt
+CHUNKS=1 cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt
 ```
 
-Stampa il dispositivo su cui calcola il modello, il tempo, le parole e gli avvisi del motore, e scrive il testo finale nel secondo argomento.
+Stampa il dispositivo su cui calcola il modello, il tempo, le parole e gli avvisi del motore, e scrive il testo finale nel secondo argomento. Con `CHUNKS=1` stampa anche il testo di ogni chunk, per distinguere un errore di trascrizione da uno di unione.

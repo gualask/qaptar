@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use crate::shared::kernel::error::AppError;
-use crate::transcription::application::preferences::TranscriptionDefaults;
+use crate::transcription::domain::TranscriptionOptions;
 use crate::transcription::domain::{Transcript, TranscriptionEvent, TranscriptionModel};
 
 #[derive(Debug, Clone, Serialize)]
@@ -84,8 +84,8 @@ pub type OnTranscriptionChunk =
 
 pub struct StartTranscriptionRequest {
     pub wav_path: PathBuf,
-    /// The options and chunking a new run starts with.
-    pub defaults: TranscriptionDefaults,
+    /// What the new run is transcribed with.
+    pub options: TranscriptionOptions,
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
     /// Whether the job may download the model it needs and lacks; without

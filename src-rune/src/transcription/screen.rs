@@ -3,9 +3,11 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use qaptar_core::{
     shared::kernel::error::AppResult,
     transcription::{
-        ModelJob, ModelProgress, ModelStatus, TranscriptionDefaults, TranscriptionPreferences,
-        TranscriptionProgress, TranscriptionService,
-        domain::{ChunkStatus, TranscriptionRunListItem, checkpoint_is_recoverable},
+        ModelJob, ModelProgress, ModelStatus, TranscriptionPreferences, TranscriptionProgress,
+        TranscriptionService,
+        domain::{
+            ChunkStatus, TranscriptionOptions, TranscriptionRunListItem, checkpoint_is_recoverable,
+        },
     },
 };
 
@@ -32,7 +34,7 @@ pub struct TranscriptionScreen {
     /// Runs are kept in the profile folder: without one there are none.
     pub has_profile: bool,
     /// Options for this session's new runs, in place of the saved ones.
-    pub session_defaults: Option<TranscriptionDefaults>,
+    pub session_defaults: Option<TranscriptionOptions>,
     /// The settings being edited.
     pub draft: Option<Draft>,
     pub wav: Option<PathBuf>,
@@ -96,7 +98,7 @@ impl TranscriptionScreen {
     }
 
     /// The options of a new run: this session's, or the saved ones.
-    pub fn defaults(&self) -> Option<TranscriptionDefaults> {
+    pub fn defaults(&self) -> Option<TranscriptionOptions> {
         self.session_defaults.clone().or_else(|| {
             self.preferences
                 .as_ref()

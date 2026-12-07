@@ -92,7 +92,7 @@ fn start_request<S: TranscriptionHost>(
     if screen.busy() {
         return None;
     }
-    let (Some(wav), Some(defaults), Some(window)) =
+    let (Some(wav), Some(options), Some(window)) =
         (screen.wav.clone(), screen.defaults(), state.handle())
     else {
         return None;
@@ -100,7 +100,7 @@ fn start_request<S: TranscriptionHost>(
     let (progress, download, chunk, finished) = job_events::callbacks(&window);
     Some(StartTranscriptionRequest {
         wav_path: wav,
-        defaults,
+        options,
         allow_model_download,
         on_started: None,
         on_progress: Some(progress),

@@ -102,9 +102,6 @@ mod tests {
         let base_options = crate::transcription::domain::TranscriptionOptions {
             model: Default::default(),
             language: "it".to_string(),
-            cpu_threads: 0,
-            backend: Default::default(),
-            filters: Default::default(),
         };
         let chunks = statuses
             .iter()
@@ -128,11 +125,7 @@ mod tests {
                 size_bytes: 999,
                 modified_unix_ms: 888,
             },
-            chunking: crate::transcription::domain::TranscriptionRunChunking {
-                sample_rate_hz: 16_000,
-                chunk_len_s: 30.0,
-                overlap_s: 3.0,
-            },
+            sample_rate_hz: 16_000,
             base_options,
             chunks,
         }

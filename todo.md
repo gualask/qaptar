@@ -8,10 +8,10 @@ Overlap con qaptar limitato alla trascrizione post-registrazione (la loro captur
 
 ### 1. Ripetizioni tra chunk di trascrizione (priorità alta)
 
-Il merge dei blocchi usa il [taglio al centro della sovrapposizione](core/src/transcription/domain/merge_chunks.rs).
+Parakeet unisce i blocchi con il [taglio al centro della sovrapposizione](core/src/transcription/domain/merge_chunks.rs); Cohere taglia i blocchi in una pausa, senza sovrapposizione, come la sua trascrizione dei file lunghi.
 
 - [x] Verificare il merge con timestamp su WAV parlati e applicare il taglio al punto medio dell’overlap.
-- [ ] Verificare sul parlato le giunzioni senza timestamp, includendo frase continua, pausa e ripetizione intenzionale.
+- [x] Verificare sul parlato le giunzioni senza timestamp, includendo frase continua, pausa e ripetizione intenzionale.
 - [x] Usare gli indici temporali dei token per costruire e conservare i tempi delle parole anche quando l’utente richiede solo testo. Usarli per il merge e riservare `return_timestamps` alla presentazione. Preservare il testo delle trascrizioni già salvate senza tempi. [Unione dei chunk](core/src/transcription/domain/merge_chunks.rs)
 - Riferimento difensivo in VoiceStudio: `backend/services/segmentation.py` → `deduplicate_chunk_segments` (rimuove parole solo se coincidono testo + tempo entro 0,35 s, con almeno 3 match consecutivi).
 

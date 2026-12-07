@@ -16,17 +16,18 @@ pub use model_catalog::{
     CATALOG, CatalogModel, HashedFile, catalog_model, catalog_sizes, match_models,
 };
 pub use run_plan::{
-    RUN_STATE_SCHEMA_VERSION, compute_chunk_plan, final_text_if_complete, new_run_state,
+    ChunkPolicy, RUN_STATE_SCHEMA_VERSION, compute_chunk_plan, final_text_if_complete,
+    new_run_state,
 };
 pub use run_state::{
-    ChunkRunState, ChunkStatus, TranscriptionChunkResult, TranscriptionRunChunking,
-    TranscriptionRunState, TranscriptionRunWavRef,
+    ChunkRunState, ChunkStatus, TranscriptionChunkResult, TranscriptionRunState,
+    TranscriptionRunWavRef,
 };
 pub use runs::{
     KEEP_RECENT_RUNS, RUN_LIST_LIMIT, TranscriptionRunListItem, checkpoint_is_recoverable,
     final_text_path,
 };
-pub use transcript_filters::{SkipLowLevelAudio, TranscriptFilters};
+pub use transcript_filters::is_punctuation_only;
 
 /// The models Qaptar runs. Cohere is the default: more accurate, and about
 /// three times slower than Parakeet.
@@ -59,25 +60,14 @@ pub const LANGUAGES: [&str; 14] = [
 
 pub const DEFAULT_LANGUAGE: &str = "it";
 
-/// Where the model computes.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ComputeBackend {
-    /// The GPU when there is one, else the CPU.
-    #[default]
-    Auto,
-    CpuOnly,
-}
-
+/// What a run is transcribed with: the user chooses these, and the code
+/// decides everything else for each model.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct TranscriptionOptions {
     pub model: TranscriptionModel,
     /// One of [`LANGUAGES`].
     pub language: String,
-    /// CPU threads; 0 lets the engine choose.
-    pub cpu_threads: u16,
-    pub backend: ComputeBackend,
-    pub filters: TranscriptFilters,
 }
 
 impl Default for TranscriptionOptions {
@@ -85,9 +75,6 @@ impl Default for TranscriptionOptions {
         Self {
             model: TranscriptionModel::default(),
             language: DEFAULT_LANGUAGE.to_string(),
-            cpu_threads: 0,
-            backend: ComputeBackend::default(),
-            filters: TranscriptFilters::default(),
         }
     }
 }
@@ -120,7 +107,6 @@ mod tests {
         TranscriptionOptions {
             model,
             language: "en".into(),
-            ..TranscriptionOptions::default()
         }
     }
 
@@ -138,7 +124,7 @@ mod tests {
         let saved = serde_json::to_value(options(TranscriptionModel::Parakeet)).unwrap();
 
         assert_eq!(saved["model"], "parakeet");
-        assert_eq!(saved["backend"], "auto");
+        assert_eq!(saved["language"], "en");
         assert_eq!(
             serde_json::from_value::<TranscriptionOptions>(saved).unwrap(),
             options(TranscriptionModel::Parakeet)

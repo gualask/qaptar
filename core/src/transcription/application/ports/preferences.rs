@@ -3,13 +3,13 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::shared::kernel::error::AppResult;
-use crate::transcription::application::preferences::TranscriptionDefaults;
 use crate::transcription::domain::TranscriptionModel;
+use crate::transcription::domain::TranscriptionOptions;
 
 /// Where transcription keeps its defaults between launches.
 pub trait TranscriptionPreferencesPort: Send + Sync {
-    fn load(&self) -> TranscriptionDefaults;
-    fn save(&self, defaults: &TranscriptionDefaults) -> AppResult<()>;
+    fn load(&self) -> TranscriptionOptions;
+    fn save(&self, defaults: &TranscriptionOptions) -> AppResult<()>;
 }
 
 /// The models found outside the store, where they were found.

@@ -4,10 +4,13 @@
 //!
 //!   cargo run --release --example transcribe_probe -- meeting.wav out.txt
 //!   MODEL=parakeet cargo run --release --example transcribe_probe -- meeting.wav out.txt
-//!   CPU=1 LANGUAGE=en cargo run --release --example transcribe_probe -- meeting.wav out.txt
+//!   LANGUAGE=en cargo run --release --example transcribe_probe -- meeting.wav out.txt
+//!   CHUNKS=1 cargo run --release --example transcribe_probe -- meeting.wav out.txt
 //!
 //! Downloads the model when it is missing. Prints the device, the time and
-//! any engine warning; writes the final text to the second argument.
+//! any engine warning, and with `CHUNKS=1` each chunk's text, to tell a
+//! transcription error from a join error; writes the final text to the
+//! second argument.
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -15,8 +18,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use qaptar_core::transcription::application::types::{StartOutcome, TranscriptionState};
-use qaptar_core::transcription::domain::{ComputeBackend, TranscriptionEvent, TranscriptionModel};
-use qaptar_core::transcription::{StartTranscriptionRequest, TranscriptionDefaults};
+use qaptar_core::transcription::domain::{
+    TranscriptionEvent, TranscriptionModel, TranscriptionOptions,
+};
+use qaptar_core::transcription::{OnTranscriptionChunk, StartTranscriptionRequest};
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -24,23 +29,17 @@ fn main() {
         eprintln!("usage: transcribe_probe <wav> <out.txt>");
         std::process::exit(2);
     };
-    let mut defaults = TranscriptionDefaults {
+    let mut options = TranscriptionOptions {
         model: match std::env::var("MODEL").as_deref() {
             Ok("parakeet") => TranscriptionModel::Parakeet,
             _ => TranscriptionModel::Cohere,
         },
-        ..TranscriptionDefaults::default()
+        ..TranscriptionOptions::default()
     };
-    if std::env::var("CPU").is_ok_and(|v| v == "1") {
-        defaults.backend = ComputeBackend::CpuOnly;
-    }
     if let Ok(language) = std::env::var("LANGUAGE") {
-        defaults.language = language;
+        options.language = language;
     }
-    println!(
-        "model {:?}, language {}, backend {:?}",
-        defaults.model, defaults.language, defaults.backend
-    );
+    println!("model {:?}, language {}", options.model, options.language);
 
     let profile =
         std::env::temp_dir().join(format!("qaptar-transcribe-probe-{}", std::process::id()));
@@ -55,7 +54,7 @@ fn main() {
     let downloaded = Arc::new(Mutex::new(0u8));
     let outcome = service.start(StartTranscriptionRequest {
         wav_path: PathBuf::from(&wav),
-        defaults,
+        options,
         on_started: None,
         on_progress: None,
         allow_model_download: true,
@@ -80,7 +79,11 @@ fn main() {
             TranscriptionEvent::ChunkFailed { .. } => println!("{event}"),
             _ => {}
         })),
-        on_chunk: None,
+        on_chunk: std::env::var("CHUNKS").is_ok_and(|v| v == "1").then(
+            || -> OnTranscriptionChunk {
+                Arc::new(|index, status, text| println!("chunk {index} {status:?}: {text}"))
+            },
+        ),
         on_finished: Some(Arc::new(move |state, _| {
             if let Some(tx) = done_tx.lock().unwrap().take() {
                 let _ = tx.send(state);

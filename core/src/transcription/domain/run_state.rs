@@ -10,18 +10,12 @@ pub struct TranscriptionRunWavRef {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TranscriptionRunChunking {
-    pub sample_rate_hz: u32,
-    pub chunk_len_s: f32,
-    pub overlap_s: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TranscriptionRunState {
     pub schema_version: u32,
     pub created_unix_ms: u64,
     pub wav: TranscriptionRunWavRef,
-    pub chunking: TranscriptionRunChunking,
+    /// The rate of the audio the chunks' samples count.
+    pub sample_rate_hz: u32,
     pub base_options: TranscriptionOptions,
     pub chunks: Vec<ChunkRunState>,
 }

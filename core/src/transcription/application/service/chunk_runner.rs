@@ -14,7 +14,8 @@ use crate::transcription::application::types::{
 };
 use crate::transcription::domain::{
     ChunkStatus, EngineWarning, Transcript, TranscriptionEvent, TranscriptionOptions,
-    TranscriptionRunState, catalog_model, final_text_if_complete, merge_chunks,
+    TranscriptionRunState, catalog_model, final_text_if_complete, is_punctuation_only,
+    merge_chunks,
 };
 
 use super::TranscriptionService;
@@ -108,7 +109,7 @@ impl ProcessUnfinishedChunksArgs<'_> {
             resolved => resolved?,
         };
 
-        let device = self.ports.engine.load(&model, self.base_options)?;
+        let device = self.ports.engine.load(&model)?;
         if let Some(cb) = self.on_event {
             let entry = catalog_model(model.model);
             cb(TranscriptionEvent::ModelReady {
@@ -223,9 +224,8 @@ impl ProcessUnfinishedChunksArgs<'_> {
     }
 }
 
-/// Transcribes a chunk, keeping only what the run's filters let through:
-/// a chunk too quiet to hold speech never reaches the model, and a transcript
-/// of punctuation alone is dropped. Whatever is kept may come with a warning.
+/// Transcribes a chunk, dropping a transcript of punctuation alone; what is
+/// kept may come with a warning.
 fn transcribe_chunk(
     engine: &dyn TranscriptionEnginePort,
     req: TranscriptionEngineRequest<'_>,
@@ -236,12 +236,9 @@ fn transcribe_chunk(
         text: String::new(),
         segments: options.model.has_word_timestamps().then_some(Vec::new()),
     };
-    if options.filters.skips(audio) {
-        return Ok((empty(), None));
-    }
     let transcript = engine.transcribe(req)?;
     let audio_s = audio.len() as f32 / ENGINE_SAMPLE_RATE_HZ as f32;
-    if options.filters.drops(&transcript.text, audio_s) {
+    if is_punctuation_only(&transcript.text, audio_s) {
         return Ok((empty(), None));
     }
     let warning = EngineWarning::for_transcript(&transcript.text, audio_s);
@@ -266,11 +263,7 @@ mod tests {
     }
 
     impl TranscriptionEnginePort for Answer {
-        fn load(
-            &self,
-            _model: &ResolvedModel,
-            _options: &TranscriptionOptions,
-        ) -> AppResult<String> {
+        fn load(&self, _model: &ResolvedModel) -> AppResult<String> {
             Ok("test".into())
         }
 
@@ -319,21 +312,6 @@ mod tests {
             model: TranscriptionModel::Parakeet,
             ..TranscriptionOptions::default()
         }
-    }
-
-    #[test]
-    fn a_quiet_chunk_never_reaches_the_model() {
-        let mut options = opts();
-        options.filters.skip_low_level.enabled = true;
-
-        assert_eq!(
-            run_chunk("Sì.", &options, &[0.0; 16_000]),
-            (String::new(), false, 0)
-        );
-        assert_eq!(
-            run_chunk("Sì.", &options, &[0.5; 16_000]),
-            ("Sì.".into(), false, 1)
-        );
     }
 
     #[test]

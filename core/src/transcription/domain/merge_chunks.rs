@@ -1,27 +1,21 @@
-//! Joins the chunks of a run into one text. Adjacent chunks share an
-//! overlap, so each one transcribes its stretch twice: the join keeps the
-//! first half of the overlap from the earlier chunk and the second half from
-//! the later one, where each is far from its chunk's cut edge.
+//! Joins the chunks of a run into one text. A model that gives word times
+//! has overlapping chunks, and each word of an overlap is kept from the
+//! chunk where it is farther from the cut; any other model has chunks cut in
+//! a pause, whose texts are only put side by side.
 
 use crate::transcription::domain::{ChunkRunState, Transcript, TranscriptionRunState};
 
-/// The fewest words that must agree before two chunks' texts count as
-/// overlapping: a single word in common is often chance.
-const MIN_MATCHING_WORDS: usize = 2;
+/// The languages written without spaces between words, whose chunks are
+/// joined without one: Cohere's `NO_SPACE_LANGS`.
+const NO_SPACE_LANGUAGES: [&str; 2] = ["ja", "zh"];
 
-/// The share of aligned words that must agree, as numerator and
-/// denominator: the two transcriptions of the overlap seldom agree on every
-/// word, least of all at the chunk's edges.
-const MIN_MATCHING_SHARE: (usize, usize) = (3, 5);
-
-/// The run's text so far, from the chunks that have one. A model that gives
-/// word times joins by them, any other by the words' text.
+/// The run's text so far, from the chunks that have one.
 pub fn merge_chunks(state: &TranscriptionRunState) -> Transcript {
     if state.base_options.model.has_word_timestamps() {
         merge_by_time(state)
     } else {
         Transcript {
-            text: merge_by_text(state),
+            text: join_texts(state),
             segments: None,
         }
     }
@@ -37,7 +31,7 @@ fn overlap_midpoint(left: &ChunkRunState, right: &ChunkRunState, rate: f64) -> O
 
 /// Keeps each word whose centre falls on its chunk's side of the midpoints.
 fn merge_by_time(state: &TranscriptionRunState) -> Transcript {
-    let rate = f64::from(state.chunking.sample_rate_hz.max(1));
+    let rate = f64::from(state.sample_rate_hz.max(1));
     let mut chunks = state
         .chunks
         .iter()
@@ -78,67 +72,20 @@ fn merge_by_time(state: &TranscriptionRunState) -> Transcript {
     }
 }
 
-/// Finds the overlap as the longest run of the earlier chunk's last words
-/// that, aligned word by word, agrees with the later chunk's first words,
-/// then halves it, as the `transformers` speech pipeline does with tokens.
-fn merge_by_text(state: &TranscriptionRunState) -> String {
-    let rate = f64::from(state.chunking.sample_rate_hz.max(1));
-    let mut merged: Vec<&str> = Vec::new();
-    // The words at the end of `merged` that came from the previous chunk,
-    // while it is the one next to the current chunk and overlaps it.
-    let mut previous_words = 0;
-    let mut previous: Option<&ChunkRunState> = None;
-    for chunk in &state.chunks {
-        let words: Vec<&str> = chunk
-            .result
-            .as_ref()
-            .map(|result| result.text.split_whitespace().collect())
-            .unwrap_or_default();
-        let overlaps = previous.is_some_and(|left| overlap_midpoint(left, chunk, rate).is_some());
-        let overlap = if overlaps {
-            overlap_words(&merged[merged.len() - previous_words..], &words)
-        } else {
-            0
-        };
-        let from_later = overlap / 2;
-        merged.truncate(merged.len() - (overlap - from_later));
-        merged.extend(&words[from_later..]);
-        previous_words = words.len() - from_later;
-        previous = (!words.is_empty()).then_some(chunk);
-    }
-    merged.join(" ")
-}
-
-/// How many words the earlier chunk's `tail` and the later chunk's `head`
-/// share: the length whose word-by-word alignment agrees on the most words,
-/// or 0 when none agrees enough.
-fn overlap_words(tail: &[&str], head: &[&str]) -> usize {
-    let tail: Vec<String> = tail.iter().map(|word| comparable(word)).collect();
-    let head: Vec<String> = head.iter().map(|word| comparable(word)).collect();
-    let (numerator, denominator) = MIN_MATCHING_SHARE;
-    let mut best = (0, 0);
-    for len in 1..=tail.len().min(head.len()) {
-        let matching = tail[tail.len() - len..]
-            .iter()
-            .zip(&head[..len])
-            .filter(|(left, right)| !left.is_empty() && left == right)
-            .count();
-        if matching >= MIN_MATCHING_WORDS
-            && matching * denominator >= len * numerator
-            && matching > best.0
-        {
-            best = (matching, len);
-        }
-    }
-    best.1
-}
-
-/// A word without the case and punctuation that differ between two
-/// transcriptions of the same speech: a chunk starts with a capital and
-/// ends with a full stop where the other chunk goes on.
-fn comparable(word: &str) -> String {
-    word.trim_matches(|c: char| !c.is_alphanumeric())
-        .to_lowercase()
+/// The chunks' texts in order, as Cohere's `join_chunk_texts` joins them.
+fn join_texts(state: &TranscriptionRunState) -> String {
+    let separator = if NO_SPACE_LANGUAGES.contains(&state.base_options.language.as_str()) {
+        ""
+    } else {
+        " "
+    };
+    state
+        .chunks
+        .iter()
+        .filter_map(|chunk| Some(chunk.result.as_ref()?.text.trim()))
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join(separator)
 }
 
 #[cfg(test)]
@@ -146,7 +93,7 @@ mod tests {
     use super::*;
     use crate::transcription::domain::{
         ChunkStatus, TranscriptionChunkResult, TranscriptionModel, TranscriptionOptions,
-        TranscriptionRunChunking, TranscriptionRunWavRef, new_run_state,
+        TranscriptionRunWavRef, new_run_state,
     };
 
     /// A run of `model` whose chunks, 4 samples a second, hold `texts`.
@@ -161,11 +108,7 @@ mod tests {
                 size_bytes: 0,
                 modified_unix_ms: 0,
             },
-            TranscriptionRunChunking {
-                sample_rate_hz: 4,
-                chunk_len_s: 4.0,
-                overlap_s: 2.0,
-            },
+            4,
             TranscriptionOptions {
                 model,
                 ..TranscriptionOptions::default()
@@ -184,71 +127,30 @@ mod tests {
         state
     }
 
-    fn text_of(plan: Vec<(u64, u32)>, texts: &[Option<&str>]) -> String {
-        merge_chunks(&run(TranscriptionModel::Cohere, plan, texts)).text
-    }
-
-    const OVERLAPPING: [(u64, u32); 2] = [(0, 16), (8, 16)];
-
     #[test]
-    fn the_overlap_is_written_once_whatever_its_case_and_punctuation() {
-        // Two chunks of a real meeting, as Cohere wrote them.
-        let text = text_of(
-            OVERLAPPING.to_vec(),
+    fn texts_are_joined_in_order_without_the_chunks_left_empty() {
+        let state = run(
+            TranscriptionModel::Cohere,
+            vec![(0, 8), (8, 8), (16, 8), (24, 8)],
             &[
-                Some("e poi tu con quella mail ti interfacci con l'ufficio."),
-                Some("Tu con quella mail ti interfacci con l'ufficio acquisti e"),
+                Some(" Va bene. "),
+                None,
+                Some(""),
+                Some("Passiamo al resto."),
             ],
         );
-
-        assert_eq!(
-            text,
-            "e poi tu con quella mail ti interfacci con l'ufficio acquisti e"
-        );
+        assert_eq!(merge_chunks(&state).text, "Va bene. Passiamo al resto.");
     }
 
     #[test]
-    fn a_word_heard_differently_in_the_overlap_does_not_hide_it() {
-        let text = text_of(
-            OVERLAPPING.to_vec(),
-            &[
-                Some("domani alle dieci la riunione col fornitore"),
-                Some("Riunione con fornitore, poi il resto."),
-            ],
-        );
-
-        assert_eq!(
-            text,
-            "domani alle dieci la riunione con fornitore, poi il resto."
-        );
-    }
-
-    #[test]
-    fn a_single_word_in_common_is_kept_twice() {
-        let text = text_of(
-            OVERLAPPING.to_vec(),
-            &[
-                Some("Allora siamo d'accordo, sì."),
-                Some("Sì. Passiamo al resto."),
-            ],
-        );
-
-        assert_eq!(text, "Allora siamo d'accordo, sì. Sì. Passiamo al resto.");
-    }
-
-    #[test]
-    fn chunks_that_do_not_overlap_or_are_not_adjacent_are_only_joined() {
-        let apart = text_of(
+    fn japanese_and_chinese_are_joined_without_a_space() {
+        let mut state = run(
+            TranscriptionModel::Cohere,
             vec![(0, 8), (8, 8)],
-            &[Some("va bene va bene"), Some("va bene va bene")],
+            &[Some("はい。"), Some("次へ。")],
         );
-        assert_eq!(apart, "va bene va bene va bene va bene");
-
-        let gap = text_of(
-            vec![(0, 16), (8, 16), (16, 16)],
-            &[Some("va bene va bene"), None, Some("va bene va bene")],
-        );
-        assert_eq!(gap, "va bene va bene va bene va bene");
+        state.base_options.language = "ja".into();
+        assert_eq!(merge_chunks(&state).text, "はい。次へ。");
     }
 
     #[test]

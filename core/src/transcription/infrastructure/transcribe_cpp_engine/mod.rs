@@ -4,7 +4,7 @@
 
 mod log_bridge;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -17,7 +17,7 @@ use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::{
     ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest,
 };
-use crate::transcription::domain::{ComputeBackend, Segment, Transcript, TranscriptionOptions};
+use crate::transcription::domain::{Segment, Transcript};
 
 /// How often a running chunk checks whether the job was stopped.
 const CANCEL_POLL: Duration = Duration::from_millis(20);
@@ -26,16 +26,9 @@ pub struct TranscribeCppEngine {
     loaded: Mutex<Option<Loaded>>,
 }
 
-/// What a loaded model depends on: another value loads it again.
-#[derive(Debug, Clone, PartialEq)]
-struct LoadKey {
-    path: PathBuf,
-    backend: ComputeBackend,
-    cpu_threads: u16,
-}
-
 struct Loaded {
-    key: LoadKey,
+    /// The model's file: another file loads in its place.
+    path: PathBuf,
     device: String,
     session: Session,
 }
@@ -54,14 +47,13 @@ impl Default for TranscribeCppEngine {
     }
 }
 
-impl LoadKey {
-    fn new(model: &ResolvedModel, options: &TranscriptionOptions) -> Self {
-        Self {
-            path: model.path.clone(),
-            backend: options.backend,
-            cpu_threads: options.cpu_threads,
-        }
-    }
+/// The CPU threads the engine computes with: half of the CPUs, at most 4,
+/// so that a transcription leaves the rest of the system responsive.
+/// whisper.cpp caps its default at 4 too; transcribe.cpp's own default would
+/// take every CPU up to 8.
+fn cpu_threads() -> i32 {
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    i32::try_from((cpus / 2).clamp(1, 4)).unwrap_or(1)
 }
 
 /// Routes the native logs and registers the compute backends, once per
@@ -77,39 +69,37 @@ fn init_native() -> AppResult<()> {
     .map_err(|message| AppError::infrastructure("init compute backends", message))
 }
 
-/// The loaded model for `key`, loading it in place of any other.
-fn ensure_loaded(slot: &mut Option<Loaded>, key: LoadKey) -> AppResult<&mut Loaded> {
-    if slot.as_ref().is_some_and(|loaded| loaded.key == key) {
+/// The loaded model of `path`, loading it in place of any other.
+fn ensure_loaded<'a>(slot: &'a mut Option<Loaded>, path: &Path) -> AppResult<&'a mut Loaded> {
+    if slot.as_ref().is_some_and(|loaded| loaded.path == path) {
         return Ok(slot.as_mut().expect("checked above"));
     }
     init_native()?;
     // Frees the previous model before loading the next.
     *slot = None;
+    // The GPU when there is one, else the CPU.
     let options = ModelOptions {
-        backend: match key.backend {
-            ComputeBackend::Auto => Backend::Auto,
-            ComputeBackend::CpuOnly => Backend::Cpu,
-        },
+        backend: Backend::Auto,
         ..ModelOptions::default()
     };
-    let model = Model::load_with(&key.path, &options).map_err(|e| native("load model", e))?;
+    let model = Model::load_with(path, &options).map_err(|e| native("load model", e))?;
     let session = model
         .session_with(&SessionOptions {
-            n_threads: i32::from(key.cpu_threads),
+            n_threads: cpu_threads(),
             ..SessionOptions::default()
         })
         .map_err(|e| native("open session", e))?;
     Ok(slot.insert(Loaded {
         device: model.backend(),
-        key,
+        path: path.to_path_buf(),
         session,
     }))
 }
 
 impl TranscriptionEnginePort for TranscribeCppEngine {
-    fn load(&self, model: &ResolvedModel, options: &TranscriptionOptions) -> AppResult<String> {
+    fn load(&self, model: &ResolvedModel) -> AppResult<String> {
         let mut slot = self.loaded.lock().unwrap();
-        let loaded = ensure_loaded(&mut slot, LoadKey::new(model, options))?;
+        let loaded = ensure_loaded(&mut slot, &model.path)?;
         Ok(loaded.device.clone())
     }
 
@@ -121,7 +111,7 @@ impl TranscriptionEnginePort for TranscribeCppEngine {
             return Err(AppError::cancelled("transcription cancelled"));
         }
         let mut slot = self.loaded.lock().unwrap();
-        let loaded = ensure_loaded(&mut slot, LoadKey::new(req.model, req.options))?;
+        let loaded = ensure_loaded(&mut slot, &req.model.path)?;
         let with_words = req.options.model.has_word_timestamps();
         let run = RunOptions {
             language: req.options.language_hint().map(str::to_owned),

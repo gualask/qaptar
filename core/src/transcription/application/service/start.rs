@@ -23,7 +23,7 @@ impl TranscriptionService {
     pub fn start(&self, req: StartTranscriptionRequest) -> AppResult<StartOutcome> {
         let StartTranscriptionRequest {
             wav_path,
-            defaults,
+            options: base_options,
             allow_model_download,
             on_started,
             on_progress,
@@ -40,7 +40,6 @@ impl TranscriptionService {
         if self.ports.run_store.exists(&run_state_path) {
             return Ok(StartOutcome::Existing { run_state_path });
         }
-        let base_options = defaults.to_options();
         self.models
             .ensure_available(base_options.model, allow_model_download)?;
 
@@ -54,8 +53,6 @@ impl TranscriptionService {
             wav_path,
             run_state_path: run_state_path.clone(),
             base_options,
-            chunk_len_s: defaults.chunk_len_s,
-            overlap_s: defaults.overlap_s,
         };
         let callbacks = WorkerCallbacks {
             on_started,
@@ -115,7 +112,7 @@ impl TranscriptionService {
             Err(error) => return Err(error),
         }
         self.models
-            .ensure_available(req.defaults.model, req.allow_model_download)?;
+            .ensure_available(req.options.model, req.allow_model_download)?;
         let archive = self.ports.run_store.archive(run_state_path)?;
         self.start(req)?;
         Ok(RestartOutcome::Restarted { archive })

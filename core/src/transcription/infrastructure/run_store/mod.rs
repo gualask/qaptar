@@ -125,8 +125,8 @@ fn save_run_state_atomic(path: &Path, state: &TranscriptionRunState) -> AppResul
 mod tests {
     use super::*;
     use crate::transcription::domain::{
-        ChunkStatus, TranscriptionModel, TranscriptionOptions, TranscriptionRunChunking,
-        TranscriptionRunWavRef, new_run_state,
+        ChunkStatus, TranscriptionModel, TranscriptionOptions, TranscriptionRunWavRef,
+        new_run_state,
     };
 
     fn base_options() -> TranscriptionOptions {
@@ -147,19 +147,14 @@ mod tests {
             size_bytes: 123,
             modified_unix_ms: 456,
         };
-        let chunking = TranscriptionRunChunking {
-            sample_rate_hz: 16_000,
-            chunk_len_s: 30.0,
-            overlap_s: 3.0,
-        };
-        let state = new_run_state(wav, chunking, base_options(), vec![(0, 1600), (1000, 1600)]);
+        let state = new_run_state(wav, 16_000, base_options(), vec![(0, 1600), (1000, 1600)]);
 
         save_run_state_atomic(&path, &state).unwrap();
         let loaded = load_run_state(&path).unwrap();
 
         assert_eq!(loaded.schema_version, state.schema_version);
         assert_eq!(loaded.wav.size_bytes, 123);
-        assert_eq!(loaded.chunking.sample_rate_hz, 16_000);
+        assert_eq!(loaded.sample_rate_hz, 16_000);
         assert_eq!(loaded.chunks.len(), 2);
         assert_eq!(loaded.chunks[0].status, ChunkStatus::Pending);
         assert_eq!(loaded.base_options, base_options());

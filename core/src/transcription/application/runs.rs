@@ -72,7 +72,6 @@ mod tests {
         ModelFilesPort, ModelStorePort, ResolvedModel, RunStorePort, TranscriptionEnginePort,
         TranscriptionEngineRequest, TranscriptionPorts, WavFrames, WavSourcePort,
     };
-    use crate::transcription::application::preferences::TranscriptionDefaults;
     use crate::transcription::application::service::TranscriptionService;
     use crate::transcription::application::types::{
         RestartOutcome, StartOutcome, StartTranscriptionRequest,
@@ -86,11 +85,7 @@ mod tests {
     struct NoEngine;
 
     impl TranscriptionEnginePort for NoEngine {
-        fn load(
-            &self,
-            _model: &ResolvedModel,
-            _options: &TranscriptionOptions,
-        ) -> AppResult<String> {
+        fn load(&self, _model: &ResolvedModel) -> AppResult<String> {
             unreachable!("these tests never load a model")
         }
 
@@ -243,7 +238,7 @@ mod tests {
     fn request(wav: &str) -> StartTranscriptionRequest {
         StartTranscriptionRequest {
             wav_path: PathBuf::from(wav),
-            defaults: TranscriptionDefaults::default(),
+            options: TranscriptionOptions::default(),
             allow_model_download: false,
             on_started: None,
             on_progress: None,

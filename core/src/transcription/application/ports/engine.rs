@@ -13,9 +13,9 @@ pub struct TranscriptionEngineRequest<'a> {
 }
 
 pub trait TranscriptionEnginePort: Send + Sync {
-    /// Loads the model for `options`, unless it is loaded already, and
-    /// names the device it computes on.
-    fn load(&self, model: &ResolvedModel, options: &TranscriptionOptions) -> AppResult<String>;
+    /// Loads the model, unless it is loaded already, and names the device it
+    /// computes on.
+    fn load(&self, model: &ResolvedModel) -> AppResult<String>;
 
     /// Transcribes a chunk, loading the model first if needed. Fails with
     /// `AppError::Cancelled` once `should_cancel` says so, even mid-chunk.

@@ -24,7 +24,7 @@ core/src/
 │       ├── pipeline/ conversione verso il profilo e scrittura del WAV
 │       └── unsupported.rs
 ├── transcription/
-│   ├── domain/       piano e unione dei chunk, stato dei run, filtri dei blocchi, catalogo dei modelli, errori ed eventi tipizzati
+│   ├── domain/       piano e unione dei chunk, stato dei run, filtro dei testi, catalogo dei modelli, errori ed eventi tipizzati
 │   ├── application/  TranscriptionService, run, libreria dei modelli, preferenze, decodifica del WAV
 │   └── infrastructure/  motore transcribe.cpp, cache Hugging Face, ricerca dei file dei modelli, run store su disco
 └── wiring.rs         compone i servizi e sceglie la piattaforma
@@ -51,7 +51,7 @@ Le regole sono verificate da [`core/tests/module_boundaries.rs`](../core/tests/m
 
 ## Profilo e persistenza
 
-La shell risolve la directory di configurazione di `com.andrea.qaptar`, o `QAPTAR_PROFILE_DIR` se impostata. Ogni modulo legge e scrive la propria sezione di `config.json` tramite `PreferencesStore`. I run di trascrizione stanno nella directory `transcriptions/` e si ritrovano da un hash del percorso canonico del WAV (`compute_run_state_path`). Le opzioni dei run e le impostazioni di trascrizione si salvano così come sono i loro tipi ([`TranscriptionOptions`](../core/src/transcription/domain/mod.rs), `TranscriptionDefaults` in [preferences.rs](../core/src/transcription/application/preferences.rs)). Una sezione di `config.json` che non si legge vale come i suoi default; un checkpoint con un'altra `RUN_STATE_SCHEMA_VERSION` è rifiutato.
+La shell risolve la directory di configurazione di `com.andrea.qaptar`, o `QAPTAR_PROFILE_DIR` se impostata. Ogni modulo legge e scrive la propria sezione di `config.json` tramite `PreferencesStore`. I run di trascrizione stanno nella directory `transcriptions/` e si ritrovano da un hash del percorso canonico del WAV (`compute_run_state_path`). Le opzioni dei run e le impostazioni di trascrizione si salvano così come è il loro tipo, [`TranscriptionOptions`](../core/src/transcription/domain/mod.rs): modello e lingua. Una sezione di `config.json` che non si legge vale come i suoi default; un checkpoint con un'altra `RUN_STATE_SCHEMA_VERSION` è rifiutato.
 
 ## Flussi principali
 
@@ -69,9 +69,9 @@ Per i profili PCM16 la quantizzazione applica un soft limiter conservativo e il 
 1. L’utente sceglie un WAV; se ha già un run, `TranscriptionService` lo riapre invece di avviarne uno nuovo.
 2. Prima di avviare o riprendere, il servizio controlla che il modello del run sia sul computer (vedi [Modelli](#modelli)). Se manca e la richiesta non consente il download, non avvia nulla e risponde `ModelError::Missing`; la shell chiede se scaricarlo o cercarlo in una cartella.
 3. Il servizio legge il WAV un secondo alla volta tramite `WavSourcePort`, lo porta a mono e lo ricampiona a 16 kHz mentre legge: in memoria resta solo il risultato, circa 230 MB per ora di registrazione ([wav_decode.rs](../core/src/transcription/application/wav_decode.rs)).
-4. Pianifica i chunk (lunghezza e overlap) e salva lo stato del run tramite `RunStorePort`.
+4. Pianifica i chunk secondo il modello ([`TranscriptionModel::chunk_policy`](../core/src/transcription/domain/run_plan.rs)) e salva lo stato del run tramite `RunStorePort`. Per Cohere fa come la sua trascrizione dei file lunghi (`split_audio_chunks_energy`): chunk di al massimo 35 s, senza sovrapposizione, ciascuno tagliato nella finestra di 0,1 s più silenziosa dei suoi ultimi 5 s, perché Cohere perde la frase che un taglio lascia a metà. Per Parakeet, chunk di 30 s che si sovrappongono di 3 s.
 5. Trova il file del modello, o lo scarica se consentito, con il progresso del download, e lo fa caricare al motore, che dice su quale dispositivo calcola.
-6. Trascrive un chunk alla volta con `TranscriptionEnginePort`, aggiornando lo stato del run. Il primo chunk che fallisce ferma il job; riprendendo, il servizio trascrive i chunk mai raggiunti e di nuovo quelli falliti ([`ChunkStatus::awaits_transcription`](../core/src/transcription/domain/run_state.rs)). I filtri del run valgono per ogni modello e li applica il servizio: un chunk sotto le soglie di livello non arriva al modello, e un testo di sola punteggiatura su almeno 3 s viene scartato. Un testo vuoto o di sola punteggiatura che resta produce l’avviso `SuspiciousTranscript`.
+6. Trascrive un chunk alla volta con `TranscriptionEnginePort`, aggiornando lo stato del run. Il primo chunk che fallisce ferma il job; riprendendo, il servizio trascrive i chunk mai raggiunti e di nuovo quelli falliti ([`ChunkStatus::awaits_transcription`](../core/src/transcription/domain/run_state.rs)). Per ogni modello, un testo di sola punteggiatura su almeno 3 s viene scartato. Un testo vuoto o di sola punteggiatura che resta produce l’avviso `SuspiciousTranscript`.
 7. Unisce i chunk (vedi [Unione dei chunk](#unione-dei-chunk)) e, a run completo, scrive il `.txt` finale.
 
 Gli eventi del job arrivano alla shell come `TranscriptionEvent`. C’è un solo job alla volta (trascrizione, download del modello o ricerca in una cartella), e un run interrotto si riprende dal suo stato.
@@ -92,14 +92,14 @@ Parakeet dà anche i tempi delle parole, Cohere no: decide come si uniscono i ch
 - **Download.** Parte solo con il consenso dell'utente. Scarica nella cache il file mancante, senza mai inviare token, riprende un download interrotto da `blobs/<etag>.incomplete` e confronta il file con il catalogo prima di metterlo nello snapshot. La cache si sposta con `HF_HUB_CACHE` o `HF_HOME`.
 - **Modello dei run.** I nuovi run usano il modello scelto nella lista delle impostazioni.
 
-Il motore ([transcribe_cpp_engine](../core/src/transcription/infrastructure/transcribe_cpp_engine/mod.rs)) tiene caricato il modello tra un chunk e l'altro e tra un job e l'altro, finché non cambiano file, calcolo o thread. Calcola sulla GPU tramite Metal su Apple Silicon; nello zip per Windows tramite Vulkan se il driver video lo offre, altrimenti sulla CPU, con il modulo adatto alle istruzioni del processore ([Windows](../README.md#windows)). L'impostazione **Solo CPU** esclude la GPU. Un job fermato interrompe anche il chunk in corso.
+Il motore ([transcribe_cpp_engine](../core/src/transcription/infrastructure/transcribe_cpp_engine/mod.rs)) tiene caricato il modello tra un chunk e l'altro e tra un job e l'altro, finché non cambia file. Calcola sulla GPU tramite Metal su Apple Silicon; nello zip per Windows tramite Vulkan se il driver video lo offre, altrimenti sulla CPU, con il modulo adatto alle istruzioni del processore ([Windows](../README.md#windows)). Sulla CPU usa metà dei processori logici, al massimo 4, come il default di whisper.cpp, per lasciare il sistema reattivo; transcribe.cpp da solo ne userebbe fino a 8. Un job fermato interrompe anche il chunk in corso.
 
 ## Unione dei chunk
 
-Due chunk vicini condividono la sovrapposizione del piano, che viene trascritta due volte. [merge_chunks.rs](../core/src/transcription/domain/merge_chunks.rs) tiene la prima metà dal chunk precedente e la seconda dal successivo, ciascuna lontana dal taglio del proprio chunk, e unisce tutto in un paragrafo.
+[merge_chunks.rs](../core/src/transcription/domain/merge_chunks.rs) unisce i chunk in un paragrafo.
 
-- **Per tempi**, con un modello che dà i tempi delle parole: ogni parola resta nel chunk in cui cade il suo centro rispetto al punto medio della sovrapposizione.
-- **Per testo**, con gli altri: allinea parola per parola le ultime parole del chunk precedente e le prime del successivo, senza maiuscole né punteggiatura, e taglia a metà della sovrapposizione trovata, come la pipeline di riconoscimento vocale di `transformers` fa con i token. Una sovrapposizione conta se almeno 2 parole e 3 su 5 coincidono; altrimenti i chunk si accostano.
+- **Per tempi**, con un modello che dà i tempi delle parole: due chunk vicini condividono la sovrapposizione del piano, trascritta due volte, e ogni parola resta nel chunk in cui il suo centro cade dalla propria parte del punto medio della sovrapposizione, lontano dal taglio.
+- **Per testo**, con gli altri: i chunk non si sovrappongono e i testi si accostano, separati da uno spazio, o senza in giapponese e cinese, come `join_chunk_texts` di Cohere.
 
 La stessa unione dà il testo che il job restituisce, anche fermato a metà, e quello del `.txt` finale.
 

@@ -10,16 +10,13 @@ use crate::transcription::application::types::{
     OnTranscriptionProgress, OnTranscriptionStarted, TranscriptionState,
 };
 use crate::transcription::domain::{
-    RunError, Transcript, TranscriptionEvent, TranscriptionOptions, TranscriptionRunChunking,
-    TranscriptionRunWavRef,
+    RunError, Transcript, TranscriptionEvent, TranscriptionOptions, TranscriptionRunWavRef,
 };
 
 use super::chunk_runner::{ProcessUnfinishedChunksArgs, process_unfinished_chunks};
 use super::decode::{decode_wav, report_decoded};
 use super::models::JobModel;
 
-const DEFAULT_CHUNK_LEN_S: f32 = 30.0;
-const DEFAULT_OVERLAP_S: f32 = 3.0;
 const TRANSCRIPTION_DEBUG_COMPONENT: &str = "transcription";
 
 pub(super) struct WorkerCallbacks {
@@ -34,8 +31,6 @@ struct RunStartNewArgs<'a> {
     wav_path: PathBuf,
     run_state_path: PathBuf,
     base_options: TranscriptionOptions,
-    chunk_len_s: f32,
-    overlap_s: f32,
     env: WorkerEnv,
     stop: &'a Arc<AtomicBool>,
     stop_honored: &'a Arc<AtomicBool>,
@@ -53,8 +48,6 @@ pub(super) enum RunWorkerMode {
         wav_path: PathBuf,
         run_state_path: PathBuf,
         base_options: TranscriptionOptions,
-        chunk_len_s: f32,
-        overlap_s: f32,
     },
     Resume {
         run_state_path: PathBuf,
@@ -120,14 +113,10 @@ pub(super) fn run_worker(
             wav_path,
             run_state_path,
             base_options,
-            chunk_len_s,
-            overlap_s,
         } => run_start_new(RunStartNewArgs {
             wav_path,
             run_state_path,
             base_options,
-            chunk_len_s,
-            overlap_s,
             env,
             stop,
             stop_honored,
@@ -203,8 +192,6 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         wav_path,
         run_state_path,
         base_options,
-        chunk_len_s,
-        overlap_s,
         env: WorkerEnv {
             callbacks,
             ports,
@@ -231,15 +218,17 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
     }
 
     let wav_meta = ports.wav_source.fingerprint(&wav_path)?;
-    let chunking = chunking_of(chunk_len_s, overlap_s);
     let plan = crate::transcription::domain::compute_chunk_plan(
-        audio.len(),
+        &audio,
         ENGINE_SAMPLE_RATE_HZ,
-        chunking.chunk_len_s,
-        chunking.overlap_s,
-    )?;
-    let mut run_state =
-        crate::transcription::domain::new_run_state(wav_meta, chunking, base_options.clone(), plan);
+        base_options.model.chunk_policy(),
+    );
+    let mut run_state = crate::transcription::domain::new_run_state(
+        wav_meta,
+        ENGINE_SAMPLE_RATE_HZ,
+        base_options.clone(),
+        plan,
+    );
     ports.run_store.save(&run_state_path, &run_state)?;
 
     process_unfinished_chunks(ProcessUnfinishedChunksArgs {
@@ -256,31 +245,6 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         stop,
         stop_honored,
     })
-}
-
-/// The chunking a run uses: a length or overlap that is not a usable number
-/// falls back to the default, and the overlap stays shorter than a chunk.
-fn chunking_of(chunk_len_s: f32, overlap_s: f32) -> TranscriptionRunChunking {
-    let chunk_len_s = if chunk_len_s.is_finite() && chunk_len_s > 0.0 {
-        chunk_len_s
-    } else {
-        DEFAULT_CHUNK_LEN_S
-    };
-    let overlap_s = if overlap_s.is_finite() && overlap_s >= 0.0 {
-        overlap_s
-    } else {
-        DEFAULT_OVERLAP_S
-    };
-    let overlap_s = if overlap_s < chunk_len_s {
-        overlap_s
-    } else {
-        DEFAULT_OVERLAP_S.min((chunk_len_s - 0.1).max(0.0))
-    };
-    TranscriptionRunChunking {
-        sample_rate_hz: ENGINE_SAMPLE_RATE_HZ,
-        chunk_len_s,
-        overlap_s,
-    }
 }
 
 fn run_resume(
