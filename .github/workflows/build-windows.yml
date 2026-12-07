@@ -49,6 +49,11 @@ jobs:
           $prefix = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows" -replace '\\','/'
           Add-Content $env:GITHUB_ENV "CMAKE_PREFIX_PATH=$prefix"
       - run: cargo build --locked --release -p qaptar --features vulkan
+      # The licenses of what the exe contains go into the zip with it
+      # (about.toml).
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-about@0.9.3
       # transcribe.cpp's build copies its DLLs and backend modules next to
       # the exe. The Visual C++ runtime goes there too, from the same Visual
       # Studio that compiled them, so Qaptar starts on a computer without the
@@ -70,6 +75,9 @@ jobs:
             Sort-Object Name | Select-Object -Last 1
           if (-not $crt) { throw "no Visual C++ runtime under $vs" }
           Copy-Item "$($crt.FullName)\*.dll" $out
+          Copy-Item LICENSE $out
+          cargo about generate --locked --fail -m src-rune/Cargo.toml --features vulkan -o "$out/THIRD-PARTY-LICENSES.html" about.hbs
+          if ($LASTEXITCODE -ne 0) { throw "cargo about generate failed" }
           Get-ChildItem $out | Format-Table Name, Length
           Compress-Archive -Path "$out/*" -DestinationPath "dist/${{ inputs.archive }}.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

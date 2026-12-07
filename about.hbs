@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="utf-8">
+    <title>Qaptar: licenze di terze parti</title>
+    <style>
+        body { font-family: sans-serif; max-width: 800px; margin: 0 auto; padding: 16px; }
+        pre { white-space: pre-wrap; background: #f4f4f4; padding: 8px; }
+        @media (prefers-color-scheme: dark) {
+            body { background: #222; color: #eee; }
+            pre { background: #333; }
+            a { color: skyblue; }
+        }
+    </style>
+</head>
+<body>
+    <h1>Licenze di terze parti</h1>
+    <p>Qaptar include il software elencato qui, ciascuno con la propria licenza. Ogni nome porta al suo sorgente.</p>
+
+    <h2>Licenze</h2>
+    <ul>
+        {{#each overview}}
+        <li><a href="#{{id}}">{{name}}</a> ({{count}})</li>
+        {{/each}}
+    </ul>
+
+    <h2>Testi</h2>
+    {{#each licenses}}
+    {{#if first_of_kind}}<h3 id="{{id}}">{{name}}</h3>{{/if}}
+    <p>Usata da:
+        {{#each used_by}}
+        <a href="{{#if crate.repository}}{{crate.repository}}{{else}}https://crates.io/crates/{{crate.name}}{{/if}}">{{crate.name}} {{crate.version}}</a>{{#unless @last}},{{/unless}}
+        {{/each}}
+    </p>
+    <pre>{{text}}</pre>
+    {{/each}}
+</body>
+</html>

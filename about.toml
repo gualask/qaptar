@@ -1,0 +1,273 @@
+# cargo-about: the licenses of the crates in the Windows zip, written to
+# THIRD-PARTY-LICENSES.html by the Windows build. A crate under a license not
+# listed here fails the build. Order is preference, for crates that offer a
+# choice. A clarified file whose checksum no longer matches, after a
+# dependency update, only warns and falls back to the generic text: refresh
+# its checksum.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "BSL-1.0",
+    "MPL-2.0",
+    "0BSD",
+    "MIT-0",
+    "CC0-1.0",
+    "Unlicense",
+]
+targets = ["x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Qaptar's own license is LICENSE, next to this list in the zip.
+private = { ignore = true }
+
+# transcribe.cpp compiles ggml, miniz and code translated from Silero VAD into
+# its library, each under its own license file.
+[transcribe-cpp-sys.clarify]
+license = "MIT"
+
+[[transcribe-cpp-sys.clarify.files]]
+path = "LICENSE"
+checksum = "86a53633b56f6b029d3cb42158bcc7aac0cdff898aceb13e83b93e368bbc4ac6"
+
+[[transcribe-cpp-sys.clarify.files]]
+path = "ggml/LICENSE"
+checksum = "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+
+[[transcribe-cpp-sys.clarify.files]]
+path = "src/third_party/miniz/LICENSE"
+checksum = "6f20fa7672b00e2e975c291df737cf227addf3ad32e36fef3fe0f416e4664d3d"
+
+[[transcribe-cpp-sys.clarify.files]]
+path = "src/third_party/silero_vad/LICENSE"
+checksum = "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"
+
+# Microsoft's windows crates name their license files license-mit and
+# license-apache-2.0, which cargo-about does not look for.
+
+[windows.clarify]
+license = "MIT"
+
+[[windows.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-collections.clarify]
+license = "MIT"
+
+[[windows-collections.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-core.clarify]
+license = "MIT"
+
+[[windows-core.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-future.clarify]
+license = "MIT"
+
+[[windows-future.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-implement.clarify]
+license = "MIT"
+
+[[windows-implement.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-interface.clarify]
+license = "MIT"
+
+[[windows-interface.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-link.clarify]
+license = "MIT"
+
+[[windows-link.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-numerics.clarify]
+license = "MIT"
+
+[[windows-numerics.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-reference.clarify]
+license = "MIT"
+
+[[windows-reference.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-registry.clarify]
+license = "MIT"
+
+[[windows-registry.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-result.clarify]
+license = "MIT"
+
+[[windows-result.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-strings.clarify]
+license = "MIT"
+
+[[windows-strings.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-sys.clarify]
+license = "MIT"
+
+[[windows-sys.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-targets.clarify]
+license = "MIT"
+
+[[windows-targets.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-threading.clarify]
+license = "MIT"
+
+[[windows-threading.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-time.clarify]
+license = "MIT"
+
+[[windows-time.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows_x86_64_msvc.clarify]
+license = "MIT"
+
+[[windows_x86_64_msvc.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+# Rune's crates are covered by the LICENSE at the root of its repository.
+# The rune crate also ships cursor images derived from Chromium's, under
+# Chromium's BSD license, quoted in Rune's THIRD_PARTY_NOTICES.md.
+
+[rune.clarify]
+license = "MIT AND BSD-3-Clause"
+
+[[rune.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[[rune.clarify.files]]
+path = "../../THIRD_PARTY_NOTICES.md"
+license = "BSD-3-Clause"
+checksum = "525a85b210be6085ab248148d214d4a94b692d37a140c0a13d2f5bb939471be4"
+start = "Copyright 2015 The Chromium Authors"
+end = "SUCH DAMAGE."
+
+[rune-core.clarify]
+license = "MIT"
+
+[[rune-core.clarify.files]]
+path = "../../LICENSE"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-edit.clarify]
+license = "MIT"
+
+[[rune-edit.clarify.files]]
+path = "../../LICENSE"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-gpu.clarify]
+license = "MIT"
+
+[[rune-gpu.clarify.files]]
+path = "../../LICENSE"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-image.clarify]
+license = "MIT"
+
+[[rune-image.clarify.files]]
+path = "../../LICENSE"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-justify.clarify]
+license = "MIT"
+
+[[rune-justify.clarify.files]]
+path = "../../LICENSE"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-kit.clarify]
+license = "MIT"
+
+[[rune-kit.clarify.files]]
+path = "../../LICENSE"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-media.clarify]
+license = "MIT"
+
+[[rune-media.clarify.files]]
+path = "../../LICENSE"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-motion.clarify]
+license = "MIT"
+
+[[rune-motion.clarify.files]]
+path = "../../LICENSE"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-spell.clarify]
+license = "MIT"
+
+[[rune-spell.clarify.files]]
+path = "../../LICENSE"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-staging.clarify]
+license = "MIT"
+
+[[rune-staging.clarify.files]]
+path = "../../LICENSE"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-taffy.clarify]
+license = "MIT"
+
+[[rune-taffy.clarify.files]]
+path = "../../LICENSE"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-text.clarify]
+license = "MIT"
+
+[[rune-text.clarify.files]]
+path = "../../LICENSE"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"

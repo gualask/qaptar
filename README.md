@@ -16,7 +16,7 @@ Il profilo `com.andrea.qaptar` contiene preferenze e checkpoint. Per una prova i
 
 Serve Rust con la toolchain MSVC (`x86_64-pc-windows-msvc`). Una build locale trascrive solo con la CPU.
 
-Lo zip con l’eseguibile lo produce GitHub Actions ([build-windows.yml](.github/workflows/build-windows.yml)). Contiene `qaptar.exe`, le DLL di transcribe.cpp e il runtime Visual C++: si estrae e si avvia, senza installare nulla. Trascrive con la GPU tramite Vulkan quando il driver video lo offre, altrimenti con la CPU.
+Lo zip con l’eseguibile lo produce GitHub Actions ([build-windows.yml](.github/workflows/build-windows.yml)). Contiene `qaptar.exe`, le DLL di transcribe.cpp e il runtime Visual C++: si estrae e si avvia, senza installare nulla. Accanto ci sono la licenza di Qaptar e `THIRD-PARTY-LICENSES.html`, con le licenze del codice incluso, generato da [cargo-about](https://github.com/EmbarkStudios/cargo-about) secondo [about.toml](about.toml). Trascrive con la GPU tramite Vulkan quando il driver video lo offre, altrimenti con la CPU.
 
 - **Release**: il push di un tag `v*` esegue i controlli e pubblica una release con lo zip e il suo SHA-256 ([release.yml](.github/workflows/release.yml)). Un tag con suffisso, come `v1.2.0-rc.1`, diventa una pre-release.
 - **Alpha**: da Actions → Alpha → Run workflow, sul branch scelto. Lo zip sostituisce quello della pre-release `alpha`, il cui tag si sposta sul commit costruito ([alpha.yml](.github/workflows/alpha.yml)).
@@ -37,3 +37,7 @@ Per la cattura concedi a Qaptar il permesso di registrare l’audio di sistema. 
 - [Prodotto](PRODUCT.md)
 - [Architettura](docs/architecture.md)
 - [Roadmap](refactor.md)
+
+## Licenza
+
+Qaptar è distribuito con licenza [MIT](LICENSE).
