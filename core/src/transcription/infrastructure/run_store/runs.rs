@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use crate::shared::fs::copy_to_disk;
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::domain::{TranscriptionRunListItem, final_text_path};
 
@@ -112,10 +113,8 @@ pub(super) fn archive_run_files(run_state_path: &Path) -> AppResult<PathBuf> {
             .file_name()
             .ok_or_else(|| AppError::invalid_input("invalid run filename"))?;
         let target = archive.join(filename);
-        match std::fs::copy(&path, &target) {
-            Ok(_) => std::fs::File::open(&target)
-                .and_then(|file| file.sync_all())
-                .map_err(|error| AppError::io_path("sync archived run file", &target, error))?,
+        match copy_to_disk(&path, &target) {
+            Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(AppError::io_path("archive run file", path, error)),
         }
