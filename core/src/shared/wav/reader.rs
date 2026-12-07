@@ -113,11 +113,6 @@ impl WavReader {
 
         decode_samples_f32_interleaved(&raw, self.spec)
     }
-
-    pub fn read_all_f32_interleaved(&mut self) -> Result<Vec<f32>> {
-        let frames = usize::try_from(self.total_frames()).map_err(|_| WavError::FileTooLarge)?;
-        self.read_frames_f32_interleaved(0, frames)
-    }
 }
 
 /// Reads `RIFF`, `RF64` or `BW64`, its size and `WAVE`; whether the sizes

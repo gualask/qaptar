@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::{
-    ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionPorts,
+    ENGINE_SAMPLE_RATE_HZ, ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest,
+    TranscriptionPorts,
 };
 use crate::transcription::application::types::{
     OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionProgress,
@@ -17,7 +18,6 @@ use crate::transcription::domain::{
 };
 
 use super::TranscriptionService;
-use super::job_runner::SAMPLE_RATE_HZ;
 use super::models::JobModel;
 
 pub(super) struct ProcessUnfinishedChunksArgs<'a> {
@@ -240,7 +240,7 @@ fn transcribe_chunk(
         return Ok((empty(), None));
     }
     let transcript = engine.transcribe(req)?;
-    let audio_s = audio.len() as f32 / SAMPLE_RATE_HZ as f32;
+    let audio_s = audio.len() as f32 / ENGINE_SAMPLE_RATE_HZ as f32;
     if options.filters.drops(&transcript.text, audio_s) {
         return Ok((empty(), None));
     }

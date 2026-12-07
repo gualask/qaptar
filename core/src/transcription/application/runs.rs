@@ -69,8 +69,8 @@ mod tests {
 
     use crate::shared::kernel::error::{AppError, AppResult};
     use crate::transcription::application::ports::{
-        DecodedWav, ModelFilesPort, ModelStorePort, ResolvedModel, RunStorePort,
-        TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionPorts, WavSourcePort,
+        ModelFilesPort, ModelStorePort, ResolvedModel, RunStorePort, TranscriptionEnginePort,
+        TranscriptionEngineRequest, TranscriptionPorts, WavFrames, WavSourcePort,
     };
     use crate::transcription::application::preferences::TranscriptionDefaults;
     use crate::transcription::application::service::TranscriptionService;
@@ -140,7 +140,7 @@ mod tests {
             true
         }
 
-        fn read_f32_interleaved(&self, _path: &Path) -> AppResult<DecodedWav> {
+        fn open_frames(&self, _path: &Path) -> AppResult<Box<dyn WavFrames>> {
             // A started job ends here, before reaching the engine.
             Err(AppError::invalid_input("no audio in these tests"))
         }

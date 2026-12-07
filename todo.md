@@ -34,14 +34,6 @@ Oggi `Segment` in qaptar è word-level. Regole utili in `backend/services/segmen
 - merge dei frammenti col vicino dello stesso speaker;
 - mai unire speaker diversi.
 
-## Questioni aperte su registrazione e trascrizione (2026-11-29)
-
-### Memoria della trascrizione di registrazioni lunghe (priorità media)
-
-Per avviare o riprendere una trascrizione, anche quando restano pochi chunk, Qaptar carica l’intero WAV, lo converte in mono e, se necessario, lo ricampiona. Per un’ora stereo a 48 kHz, il solo vettore iniziale di campioni `f32` occupa 1,29 GiB; con l’RF64 una registrazione può durare molte ore. Nel ricampionamento, ogni `drain` iniziale sposta i campioni rimanenti. [Decodifica per il job](core/src/transcription/application/service/decode.rs) · [Conversione WAV](core/src/transcription/application/wav_decode.rs)
-
-Quanto si guadagna su una riunione di un’ora? Misurare tempo e picco di memoria per l’intera trascrizione e per riprendere l’ultimo chunk. Confrontare prima lo scorrimento tramite indice, poi la lettura a blocchi limitata all’intervallo richiesto con margine per il ricampionatore. Confrontare i campioni ai bordi con quelli ottenuti dalla conversione integrale.
-
 ## Build Windows con transcribe.cpp (2026-12-06)
 
 La build Windows non è ancora stata avviata su Windows. [Build Windows](.github/workflows/build-windows.yml) · [Motore](core/src/transcription/infrastructure/transcribe_cpp_engine/mod.rs)

@@ -163,7 +163,7 @@ fn frames_read(bytes: &[u8]) -> Result<Vec<f32>, WavError> {
     let dir = TempDir::new("qaptar-wav-reader-test");
     let path = dir.path.join("in.wav");
     std::fs::write(&path, bytes).unwrap();
-    WavReader::open(&path)?.read_all_f32_interleaved()
+    WavReader::open(&path)?.read_frames_f32_interleaved(0, usize::MAX)
 }
 
 const SAMPLES: [i16; 6] = [100, 200, 300, 400, 500, 600];
@@ -258,7 +258,7 @@ fn reader_opens_and_reads_pcm16_samples_as_f32() {
 
     let mut r = WavReader::open(&path).unwrap();
     assert_eq!(r.spec(), spec);
-    let samples = r.read_all_f32_interleaved().unwrap();
+    let samples = r.read_frames_f32_interleaved(0, usize::MAX).unwrap();
     assert_eq!(samples.len(), 4);
     assert!((samples[0] - 0.0).abs() < 1e-6);
     assert!((samples[1] - 0.5).abs() < 1e-3);
@@ -276,7 +276,10 @@ fn each_written_format_reads_back_and_another_is_refused() {
     w.finalize().unwrap();
     let mut r = WavReader::open(&path).unwrap();
     assert_eq!(r.spec(), spec);
-    assert_eq!(r.read_all_f32_interleaved().unwrap(), [0.25, -0.5]);
+    assert_eq!(
+        r.read_frames_f32_interleaved(0, usize::MAX).unwrap(),
+        [0.25, -0.5]
+    );
 
     // PCM at 24 bits: the format tag of PCM16 with another sample size.
     let mut bytes = wav_bytes(0, &SAMPLES, &[]);

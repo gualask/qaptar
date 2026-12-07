@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::DEBUG_LOG;
-use crate::transcription::application::ports::TranscriptionPorts;
+use crate::transcription::application::ports::{ENGINE_SAMPLE_RATE_HZ, TranscriptionPorts};
 use crate::transcription::application::types::{
     OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionFinished,
     OnTranscriptionProgress, OnTranscriptionStarted, TranscriptionState,
@@ -18,7 +18,6 @@ use super::chunk_runner::{ProcessUnfinishedChunksArgs, process_unfinished_chunks
 use super::decode::{decode_wav, report_decoded};
 use super::models::JobModel;
 
-pub(super) const SAMPLE_RATE_HZ: u32 = 16_000;
 const DEFAULT_CHUNK_LEN_S: f32 = 30.0;
 const DEFAULT_OVERLAP_S: f32 = 3.0;
 const TRANSCRIPTION_DEBUG_COMPONENT: &str = "transcription";
@@ -235,7 +234,7 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
     let chunking = chunking_of(chunk_len_s, overlap_s);
     let plan = crate::transcription::domain::compute_chunk_plan(
         audio.len(),
-        SAMPLE_RATE_HZ,
+        ENGINE_SAMPLE_RATE_HZ,
         chunking.chunk_len_s,
         chunking.overlap_s,
     )?;
@@ -278,7 +277,7 @@ fn chunking_of(chunk_len_s: f32, overlap_s: f32) -> TranscriptionRunChunking {
         DEFAULT_OVERLAP_S.min((chunk_len_s - 0.1).max(0.0))
     };
     TranscriptionRunChunking {
-        sample_rate_hz: SAMPLE_RATE_HZ,
+        sample_rate_hz: ENGINE_SAMPLE_RATE_HZ,
         chunk_len_s,
         overlap_s,
     }

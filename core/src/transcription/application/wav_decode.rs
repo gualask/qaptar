@@ -1,74 +1,81 @@
 use std::path::Path;
 
-use rubato::Resampler;
-use rubato::audioadapter_buffers::direct::InterleavedSlice;
-
-use crate::shared::audio::dsp::channel_map;
-use crate::shared::audio::dsp::resampler::create_optional_f32_resampler;
+use crate::shared::audio::dsp::FrameConverter;
 use crate::shared::audio::{AudioSpec, SampleFormat};
 use crate::shared::kernel::error::{AppError, AppResult};
-use crate::transcription::application::ports::{DecodedWav, WavSourcePort};
+use crate::transcription::application::ports::{ENGINE_SAMPLE_RATE_HZ, WavSourcePort};
 
+/// The WAV as the mono audio the engine transcribes, read and converted a
+/// second at a time: only the result is held whole, never the WAV as it is
+/// on disk. The result is the one-pass conversion of the whole WAV.
 pub fn load_wav_as_mono_16khz_f32(
     wav_source: &dyn WavSourcePort,
     path: &Path,
 ) -> AppResult<Vec<f32>> {
-    let DecodedWav {
-        spec,
-        interleaved_f32: interleaved,
-    } = wav_source.read_f32_interleaved(path)?;
+    let mut wav = wav_source.open_frames(path)?;
+    let spec = wav.spec();
+    let engine_spec = AudioSpec::new(ENGINE_SAMPLE_RATE_HZ, 1, SampleFormat::Float32);
+    let mut converter =
+        FrameConverter::create_for_clip(spec, engine_spec).map_err(AppError::invalid_input)?;
+    let frames_out = converter.clip_output_frames(wav.total_frames());
+    let mut out = Vec::with_capacity(usize::try_from(frames_out).unwrap_or(0));
 
-    let mut mono = Vec::new();
-    channel_map::append_mapped(&mut mono, &interleaved, spec.channels.into(), 1);
-
-    let in_spec = AudioSpec {
-        sample_rate_hz: spec.sample_rate_hz,
-        channels: 1,
-        sample_format: SampleFormat::Float32,
-    };
-    let out_spec = AudioSpec {
-        sample_rate_hz: 16_000,
-        channels: 1,
-        sample_format: SampleFormat::Float32,
-    };
-
-    let Some(mut resampler) =
-        create_optional_f32_resampler(in_spec, out_spec).map_err(AppError::invalid_input)?
-    else {
-        return Ok(mono);
-    };
-
-    resample_mono_f32(&mut resampler, &mono).map_err(AppError::invalid_input)
-}
-
-/// The whole clip in one pass, with the resampler's startup delay trimmed and
-/// no padding after it: the output lines up with the input sample for sample.
-fn resample_mono_f32(resampler: &mut rubato::Async<f32>, mono: &[f32]) -> Result<Vec<f32>, String> {
-    let input =
-        InterleavedSlice::new(mono, 1, mono.len()).map_err(|e| format!("resampler input: {e}"))?;
-    let output = resampler
-        .process_all(&input, mono.len(), None)
-        .map_err(|e| format!("resampler process failed: {e:?}"))?;
-    Ok(output.take_data())
+    let block_frames = spec.sample_rate_hz.max(1) as usize;
+    loop {
+        let block = wav.read_next(block_frames)?;
+        if block.is_empty() {
+            break;
+        }
+        converter
+            .push(&block, &mut out)
+            .map_err(AppError::invalid_input)?;
+    }
+    converter
+        .finish(&mut out)
+        .map_err(AppError::invalid_input)?;
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transcription::application::ports::WavFrames;
     use crate::transcription::domain::TranscriptionRunWavRef;
 
     /// A WAV source that returns the same audio for any path.
-    struct Tone(DecodedWav);
+    struct Tone {
+        spec: AudioSpec,
+        interleaved: Vec<f32>,
+    }
+
+    /// `Tone`'s audio, read from the start.
+    struct Clip {
+        spec: AudioSpec,
+        rest: std::vec::IntoIter<f32>,
+    }
+
+    impl WavFrames for Clip {
+        fn spec(&self) -> AudioSpec {
+            self.spec
+        }
+        fn total_frames(&self) -> u64 {
+            (self.rest.len() / usize::from(self.spec.channels)) as u64
+        }
+        fn read_next(&mut self, frames: usize) -> AppResult<Vec<f32>> {
+            let samples = frames * usize::from(self.spec.channels);
+            Ok(self.rest.by_ref().take(samples).collect())
+        }
+    }
 
     impl WavSourcePort for Tone {
         fn is_file(&self, _: &Path) -> bool {
             true
         }
-        fn read_f32_interleaved(&self, _: &Path) -> AppResult<DecodedWav> {
-            Ok(DecodedWav {
-                spec: self.0.spec,
-                interleaved_f32: self.0.interleaved_f32.clone(),
-            })
+        fn open_frames(&self, _: &Path) -> AppResult<Box<dyn WavFrames>> {
+            Ok(Box::new(Clip {
+                spec: self.spec,
+                rest: self.interleaved.clone().into_iter(),
+            }))
         }
         fn fingerprint(&self, _: &Path) -> AppResult<TranscriptionRunWavRef> {
             unimplemented!()
@@ -80,14 +87,14 @@ mod tests {
     }
 
     fn decode(rate: u32, channels: u16, interleaved: Vec<f32>) -> Vec<f32> {
-        let source = Tone(DecodedWav {
+        let source = Tone {
             spec: AudioSpec {
                 sample_rate_hz: rate,
                 channels,
                 sample_format: SampleFormat::Float32,
             },
-            interleaved_f32: interleaved,
-        });
+            interleaved,
+        };
         load_wav_as_mono_16khz_f32(&source, Path::new("tone.wav")).unwrap()
     }
 

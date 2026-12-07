@@ -2,6 +2,9 @@ use crate::shared::kernel::error::AppResult;
 use crate::transcription::application::ports::ResolvedModel;
 use crate::transcription::domain::{Transcript, TranscriptionOptions};
 
+/// The rate of the mono audio the engine transcribes.
+pub const ENGINE_SAMPLE_RATE_HZ: u32 = 16_000;
+
 pub struct TranscriptionEngineRequest<'a> {
     pub audio_16khz_mono_f32: &'a [f32],
     pub model: &'a ResolvedModel,

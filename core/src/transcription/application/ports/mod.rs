@@ -5,12 +5,12 @@ mod preferences;
 mod run_store;
 mod wav_source;
 
-pub use engine::{TranscriptionEnginePort, TranscriptionEngineRequest};
+pub use engine::{ENGINE_SAMPLE_RATE_HZ, TranscriptionEnginePort, TranscriptionEngineRequest};
 pub use model_files::ModelFilesPort;
 pub use model_store::{ModelStorePort, ResolvedModel};
 pub use preferences::{ModelLocations, ModelLocationsPort, TranscriptionPreferencesPort};
 pub use run_store::RunStorePort;
-pub use wav_source::{DecodedWav, WavSourcePort};
+pub use wav_source::{WavFrames, WavSourcePort};
 
 use std::sync::Arc;
 

@@ -1,8 +1,9 @@
-//! Converts a stream's interleaved float frames to another rate and channel
-//! count, one block at a time, as they arrive.
+//! Converts interleaved float frames to another rate and channel count, one
+//! block at a time, as they arrive: a live stream, or a whole clip read in
+//! blocks.
 
-use rubato::Resampler;
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
+use rubato::{Indexing, Resampler};
 
 use super::channel_map;
 use super::resampler::{RESAMPLER_CHUNK_IN_FRAMES, create_optional_f32_resampler};
@@ -17,9 +18,16 @@ pub struct FrameConverter {
     pending: Vec<f32>,
     pending_read: usize,
     resampled: Vec<f32>,
+    /// Output frames still to drop: a clip's share of the resampler's
+    /// startup delay; none for a live stream.
+    delay_left: usize,
+    frames_in: u64,
+    frames_out: u64,
 }
 
 impl FrameConverter {
+    /// For a live stream: the output keeps the resampler's startup delay, and
+    /// `flush` ends it.
     pub fn create(in_spec: AudioSpec, out_spec: AudioSpec) -> Result<Self, String> {
         if in_spec.channels == 0 || out_spec.channels == 0 {
             return Err("invalid channel count".to_string());
@@ -31,7 +39,30 @@ impl FrameConverter {
             pending: Vec::new(),
             pending_read: 0,
             resampled: Vec::new(),
+            delay_left: 0,
+            frames_in: 0,
+            frames_out: 0,
         })
+    }
+
+    /// For a whole clip read in blocks, and ended by `finish`: the output is
+    /// what rubato's `process_all` gives for the clip in one pass, without the
+    /// startup delay and `clip_output_frames` long.
+    pub fn create_for_clip(in_spec: AudioSpec, out_spec: AudioSpec) -> Result<Self, String> {
+        let mut converter = Self::create(in_spec, out_spec)?;
+        converter.delay_left = converter
+            .resampler
+            .as_ref()
+            .map_or(0, |resampler| resampler.output_delay());
+        Ok(converter)
+    }
+
+    /// The frames a clip of `input_frames` frames becomes.
+    pub fn clip_output_frames(&self, input_frames: u64) -> u64 {
+        match self.resampler.as_ref() {
+            None => input_frames,
+            Some(resampler) => (resampler.resample_ratio() * input_frames as f64).ceil() as u64,
+        }
     }
 
     /// Appends to `out` the converted frames of `input` that are ready; the
@@ -44,6 +75,7 @@ impl FrameConverter {
             channel_map::append_mapped(out, input, self.in_channels, self.out_channels);
             return Ok(());
         }
+        self.frames_in += (input.len() / self.in_channels) as u64;
         channel_map::append_mapped(
             &mut self.pending,
             input,
@@ -53,13 +85,13 @@ impl FrameConverter {
         self.resample_pending(out)
     }
 
-    /// Appends to `out` what the resampler still holds, padded with silence
-    /// to a whole chunk: the end of the stream.
+    /// Ends a live stream: appends to `out` what the resampler still holds,
+    /// padded with silence to a whole chunk.
     pub fn flush(&mut self, out: &mut Vec<f32>) -> Result<(), String> {
         let Some(resampler) = self.resampler.as_ref() else {
             return Ok(());
         };
-        let available_frames = (self.pending.len() - self.pending_read) / self.out_channels;
+        let available_frames = self.pending_frames();
         if available_frames == 0 {
             return Ok(());
         }
@@ -71,40 +103,81 @@ impl FrameConverter {
         self.resample_pending(out)
     }
 
-    fn resample_pending(&mut self, out: &mut Vec<f32>) -> Result<(), String> {
-        let Some(resampler) = self.resampler.as_mut() else {
+    /// Ends a clip as `process_all` does: the last partial chunk, then
+    /// silence until the delayed tail is out, cut to `clip_output_frames`.
+    pub fn finish(&mut self, out: &mut Vec<f32>) -> Result<(), String> {
+        if self.resampler.is_none() {
             return Ok(());
-        };
-        let channels = self.out_channels;
-        loop {
-            let input_frames = resampler.input_frames_next();
-            let output_frames = resampler.output_frames_next();
-            let start = self.pending_read;
-            if (self.pending.len() - start) / channels < input_frames {
-                break;
-            }
-            let chunk = &self.pending[start..start + input_frames * channels];
-
-            self.resampled.clear();
-            self.resampled.resize(output_frames * channels, 0.0);
-            let input = InterleavedSlice::new(chunk, channels, input_frames)
-                .map_err(|e| format!("resampler input: {e}"))?;
-            let mut output =
-                InterleavedSlice::new_mut(&mut self.resampled, channels, output_frames)
-                    .map_err(|e| format!("resampler output: {e}"))?;
-            let (consumed_frames, produced_frames) = resampler
-                .process_into_buffer(&input, &mut output, None)
-                .map_err(|e| format!("resampler process failed: {e:?}"))?;
-
-            out.extend_from_slice(&self.resampled[..produced_frames * channels]);
-            self.pending_read = start + consumed_frames * channels;
         }
+        let expected = self.clip_output_frames(self.frames_in);
+        let last = self.pending_frames();
+        if last > 0 {
+            self.resample_chunk(last, Some(last), out)?;
+        }
+        while self.frames_out < expected {
+            self.resample_chunk(0, Some(0), out)?;
+        }
+        let extra = (self.frames_out - expected) as usize * self.out_channels;
+        out.truncate(out.len() - extra);
+        self.frames_out = expected;
+        Ok(())
+    }
 
+    fn pending_frames(&self) -> usize {
+        (self.pending.len() - self.pending_read) / self.out_channels
+    }
+
+    fn resample_pending(&mut self, out: &mut Vec<f32>) -> Result<(), String> {
+        while let Some(chunk) = self.resampler.as_ref().map(|r| r.input_frames_next())
+            && self.pending_frames() >= chunk
+        {
+            self.resample_chunk(chunk, None, out)?;
+        }
         // Drop the consumed head now and then, not on every chunk.
         if self.pending_read >= RESAMPLER_CHUNK_IN_FRAMES * 32 {
             self.pending.drain(..self.pending_read);
             self.pending_read = 0;
         }
+        Ok(())
+    }
+
+    /// Resamples the next `frames` pending frames, as a whole chunk, or with
+    /// `partial` set, padded with silence to one; appends the output that
+    /// follows the startup delay still to drop.
+    fn resample_chunk(
+        &mut self,
+        frames: usize,
+        partial: Option<usize>,
+        out: &mut Vec<f32>,
+    ) -> Result<(), String> {
+        let Some(resampler) = self.resampler.as_mut() else {
+            return Ok(());
+        };
+        let channels = self.out_channels;
+        let start = self.pending_read;
+        let chunk = &self.pending[start..start + frames * channels];
+        let output_frames = resampler.output_frames_max();
+        self.resampled.resize(output_frames * channels, 0.0);
+
+        let input = InterleavedSlice::new(chunk, channels, frames)
+            .map_err(|e| format!("resampler input: {e}"))?;
+        let mut output = InterleavedSlice::new_mut(&mut self.resampled, channels, output_frames)
+            .map_err(|e| format!("resampler output: {e}"))?;
+        let indexing = Indexing {
+            input_offset: 0,
+            output_offset: 0,
+            active_channels_mask: None,
+            partial_len: partial,
+        };
+        let (_, produced) = resampler
+            .process_into_buffer(&input, &mut output, Some(&indexing))
+            .map_err(|e| format!("resampler process failed: {e:?}"))?;
+
+        let dropped = self.delay_left.min(produced);
+        self.delay_left -= dropped;
+        self.frames_out += (produced - dropped) as u64;
+        out.extend_from_slice(&self.resampled[dropped * channels..produced * channels]);
+        self.pending_read = start + frames * channels;
         Ok(())
     }
 }
@@ -113,6 +186,7 @@ impl FrameConverter {
 mod tests {
     use super::*;
     use crate::shared::audio::SampleFormat;
+    use rubato::audioadapter_buffers::direct::InterleavedSlice;
 
     fn float(sample_rate_hz: u32, channels: u16) -> AudioSpec {
         AudioSpec {
@@ -185,5 +259,59 @@ mod tests {
         assert!(out.is_empty());
         converter.flush(&mut out).unwrap();
         assert!(!out.is_empty());
+    }
+
+    /// The whole clip downmixed and resampled in one pass.
+    fn in_one_pass(in_spec: AudioSpec, out_spec: AudioSpec, interleaved: &[f32]) -> Vec<f32> {
+        let mut mapped = Vec::new();
+        let (in_channels, out_channels) = (in_spec.channels.into(), out_spec.channels.into());
+        channel_map::append_mapped(&mut mapped, interleaved, in_channels, out_channels);
+        let frames = mapped.len() / out_channels;
+        let mut resampler = create_optional_f32_resampler(in_spec, out_spec)
+            .unwrap()
+            .unwrap();
+        let input = InterleavedSlice::new(&mapped, out_channels, frames).unwrap();
+        resampler
+            .process_all(&input, frames, None)
+            .unwrap()
+            .take_data()
+    }
+
+    /// Pushed in blocks that never line up with the resampler's chunks, a
+    /// clip comes out as the one-pass conversion, sample for sample, whether
+    /// it is longer or shorter than a chunk, or empty.
+    #[test]
+    fn a_clip_converted_in_blocks_is_the_one_pass_conversion() {
+        for (rate, channels, frames) in [
+            (48_000, 2, 120_000),
+            (44_100, 1, 57_330),
+            (48_000, 2, 3_072),
+            (22_050, 1, 500),
+            (48_000, 2, 0),
+        ] {
+            let (in_spec, out_spec) = (float(rate, channels), float(16_000, 1));
+            let interleaved: Vec<f32> = (0..frames)
+                .map(|n| 0.5 * (std::f32::consts::TAU * 440. * n as f32 / rate as f32).sin())
+                .flat_map(|sample| std::iter::repeat_n(sample, channels.into()))
+                .collect();
+
+            let mut converter = FrameConverter::create_for_clip(in_spec, out_spec).unwrap();
+            let mut out = Vec::new();
+            for block in interleaved.chunks(777 * usize::from(channels)) {
+                converter.push(block, &mut out).unwrap();
+            }
+            converter.finish(&mut out).unwrap();
+
+            assert_eq!(
+                out.len() as u64,
+                converter.clip_output_frames(frames as u64),
+                "{rate} Hz, {channels} channels, {frames} frames"
+            );
+            assert_eq!(
+                out,
+                in_one_pass(in_spec, out_spec, &interleaved),
+                "{rate} Hz, {channels} channels, {frames} frames"
+            );
+        }
     }
 }

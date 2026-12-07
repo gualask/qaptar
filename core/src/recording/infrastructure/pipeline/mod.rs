@@ -98,7 +98,7 @@ mod tests {
         pipeline.finalize().unwrap();
         let samples = WavReader::open(&path)
             .unwrap()
-            .read_all_f32_interleaved()
+            .read_frames_f32_interleaved(0, usize::MAX)
             .unwrap();
         std::fs::remove_file(&path).unwrap();
         samples
