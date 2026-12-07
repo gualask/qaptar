@@ -56,7 +56,6 @@ pub fn core_error_text(error: &AppError) -> String {
             format!("Funzione non disponibile su questo sistema ({feature}).")
         }
         AppError::InvalidInput { message } => format!("Richiesta non valida: {message}."),
-        AppError::NotFound { what } => format!("Non trovato: {what}."),
         AppError::Busy { .. } => "Un'altra operazione è già in corso.".into(),
         AppError::Infrastructure { op, message } => {
             format!("Errore interno ({op}): {message}.")

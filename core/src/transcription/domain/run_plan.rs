@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn empty_audio_has_one_empty_chunk() {
-        for model in TranscriptionModel::ALL {
+        for model in [TranscriptionModel::Cohere, TranscriptionModel::Parakeet] {
             assert_eq!(
                 compute_chunk_plan(&[], RATE, model.chunk_policy()),
                 [(0, 0)]

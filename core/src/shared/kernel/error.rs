@@ -15,9 +15,6 @@ pub enum AppError {
     #[error("invalid input: {message}")]
     InvalidInput { message: String },
 
-    #[error("not found: {what}")]
-    NotFound { what: String },
-
     #[error("busy: {what}")]
     Busy { what: &'static str },
 
@@ -58,10 +55,6 @@ impl AppError {
         Self::InvalidInput {
             message: message.into(),
         }
-    }
-
-    pub fn not_found(what: impl Into<String>) -> Self {
-        Self::NotFound { what: what.into() }
     }
 
     pub fn busy(what: &'static str) -> Self {

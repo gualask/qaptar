@@ -13,7 +13,6 @@ Parakeet unisce i blocchi con il [taglio al centro della sovrapposizione](core/s
 - [x] Verificare il merge con timestamp su WAV parlati e applicare il taglio al punto medio dell’overlap.
 - [x] Verificare sul parlato le giunzioni senza timestamp, includendo frase continua, pausa e ripetizione intenzionale.
 - [x] Usare gli indici temporali dei token per costruire e conservare i tempi delle parole anche quando l’utente richiede solo testo. Usarli per il merge e riservare `return_timestamps` alla presentazione. Preservare il testo delle trascrizioni già salvate senza tempi. [Unione dei chunk](core/src/transcription/domain/merge_chunks.rs)
-- Riferimento difensivo in VoiceStudio: `backend/services/segmentation.py` → `deduplicate_chunk_segments` (rimuove parole solo se coincidono testo + tempo entro 0,35 s, con almeno 3 match consecutivi).
 
 ### 2. Diarizzazione (se/quando la si aggiunge)
 Pattern in `backend/services/segmentation.py:608-860`:

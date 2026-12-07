@@ -176,7 +176,11 @@ mod tests {
         fn load(&self, run_state_path: &Path) -> AppResult<TranscriptionRunState> {
             match self.checkpoints.lock().unwrap().get(run_state_path) {
                 Some(error) => Err(error()),
-                None => Err(AppError::not_found("run")),
+                None => Err(AppError::io_path(
+                    "read run state",
+                    run_state_path,
+                    std::io::ErrorKind::NotFound.into(),
+                )),
             }
         }
         fn save(&self, _: &Path, _: &TranscriptionRunState) -> AppResult<()> {

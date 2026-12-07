@@ -40,8 +40,6 @@ pub enum TranscriptionModel {
 }
 
 impl TranscriptionModel {
-    pub const ALL: [Self; 2] = [Self::Cohere, Self::Parakeet];
-
     /// Whether the model tells the language itself, and so takes no hint.
     pub fn detects_language(self) -> bool {
         matches!(self, Self::Parakeet)

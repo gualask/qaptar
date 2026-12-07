@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn every_model_has_one_entry_with_its_own_size_and_hash() {
-        for model in TranscriptionModel::ALL {
+        for model in [TranscriptionModel::Cohere, TranscriptionModel::Parakeet] {
             assert_eq!(catalog_model(model).model, model);
         }
         assert_eq!(catalog_sizes().len(), CATALOG.len());
