@@ -44,7 +44,7 @@ pub fn render<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
         .gap(16.)
         .child(toolbar::<S>(state, layer));
     if let Some(outcome) = outcome::<S>(state) {
-        page = page.child(outcome);
+        page = page.child(outcome.key("outcome"));
     }
     page.child(
         row()

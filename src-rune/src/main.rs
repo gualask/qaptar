@@ -1,3 +1,8 @@
+// A release build opens no console window behind Qaptar on Windows; a
+// debug build keeps it for Rune's warnings. The attribute does nothing on
+// other platforms.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app;
 mod recording;
 mod transcription;
@@ -17,7 +22,7 @@ fn main() {
     // The top bar is the window's titlebar: the system's window buttons sit
     // over it, on the left on macOS and on the right on Windows.
     let app = App::new(spec)
-        .titlebar(Titlebar::new(app::view::TOP_BAR_HEIGHT))
+        .titlebar(Titlebar::new(app::top_bar::TOP_BAR_HEIGHT))
         .on_quit_request(|state, _| {
             if state.busy() {
                 state.message = Some("Ferma le operazioni prima di uscire da Qaptar.".into());

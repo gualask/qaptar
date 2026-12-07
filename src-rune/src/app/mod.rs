@@ -3,6 +3,7 @@
 
 pub mod maintenance;
 pub mod state;
+pub mod top_bar;
 pub mod view;
 
 use qaptar_core::shared::kernel::error::AppError;
