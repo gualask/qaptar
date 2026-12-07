@@ -1,18 +1,17 @@
 use std::fs::File;
-use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::shared::audio::{AudioSpec, SampleFormat};
 
 use super::error::{Result, WavError};
-use super::header::{patch_sizes, validate_spec, write_header_placeholder};
+use super::header::{patch_sizes, validate_spec, write_header};
 
 pub struct WavWriter {
     spec: AudioSpec,
     file: BufWriter<File>,
-    data_bytes_written: u32,
-    data_size_pos: u64,
+    data_bytes_written: u64,
     finalized: bool,
     last_data_flush: Instant,
     last_header_patch: Instant,
@@ -24,13 +23,12 @@ impl WavWriter {
         let file = File::create(path)?;
         let mut file = BufWriter::new(file);
 
-        let data_size_pos = write_header_placeholder(&mut file, spec)?;
+        write_header(&mut file, spec)?;
 
         Ok(Self {
             spec,
             file,
             data_bytes_written: 0,
-            data_size_pos,
             finalized: false,
             last_data_flush: Instant::now(),
             last_header_patch: Instant::now(),
@@ -50,17 +48,7 @@ impl WavWriter {
             });
         }
 
-        let bytes_to_write = samples
-            .len()
-            .checked_mul(2)
-            .and_then(|n| u32::try_from(n).ok())
-            .ok_or(WavError::InvalidSpec("data too large"))?;
-
-        self.file.write_all(bytemuck::cast_slice(samples))?;
-        self.data_bytes_written = self
-            .data_bytes_written
-            .checked_add(bytes_to_write)
-            .ok_or(WavError::InvalidSpec("data too large"))?;
+        self.write_samples(bytemuck::cast_slice(samples))?;
         self.flush_if_needed()?;
         Ok(())
     }
@@ -74,18 +62,29 @@ impl WavWriter {
             });
         }
 
-        let bytes_to_write = samples
-            .len()
-            .checked_mul(4)
-            .and_then(|n| u32::try_from(n).ok())
-            .ok_or(WavError::InvalidSpec("data too large"))?;
-
-        self.file.write_all(bytemuck::cast_slice(samples))?;
-        self.data_bytes_written = self
-            .data_bytes_written
-            .checked_add(bytes_to_write)
-            .ok_or(WavError::InvalidSpec("data too large"))?;
+        self.write_samples(bytemuck::cast_slice(samples))?;
         self.flush_if_needed()?;
+        Ok(())
+    }
+
+    /// Counts the bytes before writing them, so the header never declares
+    /// less than what is on disk because the count failed.
+    fn write_samples(&mut self, bytes: &[u8]) -> Result<()> {
+        self.data_bytes_written = u64::try_from(bytes.len())
+            .ok()
+            .and_then(|len| self.data_bytes_written.checked_add(len))
+            .ok_or(WavError::FileTooLarge)?;
+        self.file.write_all(bytes)?;
+        Ok(())
+    }
+
+    /// Writes the current sizes into the header, once the buffered samples
+    /// have reached the file, and flushes them.
+    fn patch_header(&mut self) -> Result<()> {
+        self.file.flush()?;
+        let frames = self.data_bytes_written / u64::from(self.spec.bytes_per_frame().max(1));
+        patch_sizes(self.file.get_mut(), self.data_bytes_written, frames)?;
+        self.file.flush()?;
         Ok(())
     }
 
@@ -97,13 +96,7 @@ impl WavWriter {
     fn finalize_in_place(&mut self) -> Result<()> {
         self.ensure_not_finalized()?;
         self.finalized = true;
-
-        self.file.flush()?;
-
-        let file = self.file.get_mut();
-        patch_sizes(file, self.data_size_pos, self.data_bytes_written)?;
-        file.flush()?;
-        Ok(())
+        self.patch_header()
     }
 
     fn ensure_not_finalized(&self) -> Result<()> {
@@ -130,11 +123,7 @@ impl WavWriter {
             // Patch sizes in the header so the file is closer to valid if we crash/are killed.
             // Do this much less frequently than regular data flushing to avoid disrupting
             // sequential writes.
-            self.file.flush()?;
-            let end = self.file.seek(SeekFrom::End(0))?;
-            patch_sizes(&mut self.file, self.data_size_pos, self.data_bytes_written)?;
-            self.file.seek(SeekFrom::Start(end))?;
-            self.file.flush()?;
+            self.patch_header()?;
             self.last_header_patch = now;
             self.last_data_flush = now;
         }

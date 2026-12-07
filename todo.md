@@ -36,12 +36,6 @@ Oggi `Segment` in qaptar è word-level. Regole utili in `backend/services/segmen
 
 ## Questioni aperte su registrazione e trascrizione (2026-11-29)
 
-### Registrazioni lunghe e limite RIFF (priorità alta)
-
-Il writer scrive i campioni prima di controllare l’overflow del contatore a 32 bit. Anche la chiusura calcola `44 + data_bytes` a 32 bit. Vicino a 4 GiB, i dati su disco possono superare la dimensione dichiarata nell’intestazione. A 48 kHz stereo la soglia calcolata è circa 3 h 06 min in Studio (Float32) e 6 h 13 min in Standard (PCM16). [Writer WAV](core/src/shared/wav/writer.rs) · [Intestazione RIFF](core/src/shared/wav/header.rs) · [Profili audio](core/src/recording/domain/audio_profile.rs)
-
-Quale comportamento adottare alla soglia? Valutare il controllo prima di ogni scrittura e la rotazione su un nuovo WAV al confine di un frame. Verificare che entrambi i file si riaprano e che la somma dei frame corrisponda a quelli inviati. Se serve un file unico, valutare RF64 anche nel lettore. [Specifica EBU RF64](https://tech.ebu.ch/publications/tech3306)
-
 ### Memoria e costo del comando Rifai (priorità media)
 
 Anche per rifare un singolo chunk, Qaptar carica l’intero WAV, lo converte in mono e, se necessario, lo ricampiona. Per un’ora stereo a 48 kHz, il solo vettore iniziale di campioni `f32` occupa 1,29 GiB. Nel ricampionamento, ogni `drain` iniziale sposta i campioni rimanenti. [Percorso Rifai](core/src/transcription/application/service/job_runner.rs) · [Conversione WAV](core/src/transcription/application/wav_decode.rs)
@@ -55,6 +49,7 @@ La build Windows non è ancora stata avviata su Windows. [Build Windows](.github
 - I workflow partono da GitHub Actions? Serve un primo avvio manuale di Alpha: controlli su macOS e Windows, compilazione con Vulkan, pubblicazione della pre-release `alpha`.
 - Su Windows, lo zip si avvia e trascrive? Serve una prova con GPU Vulkan e una su un computer o una VM senza driver Vulkan, leggendo nel log `Modello pronto su …` e confrontando i tempi con la CPU.
 - La cattura per app si apre già nel formato del WAV con `AUTOCONVERTPCM`, come nell'esempio Microsoft ApplicationLoopback; audio di sistema e microfono si aprono nel formato del dispositivo e li converte Qaptar. Funziona su Windows? Serve una prova con audio di sistema e con cattura per app, entrambe con il microfono acceso, anche con un microfono a più canali o un'uscita 5.1, che prima interrompevano la registrazione. La cattura per app non riprova più sull'uscita per le comunicazioni quando l'audio arriva tutto a zero: se registra silenzio, la causa va cercata qui. [Apertura dei flussi](core/src/recording/infrastructure/windows/capture/wasapi/recording/client_init.rs)
+- Windows apre i WAV oltre 4 GiB, che Qaptar scrive come RF64? La pagina Microsoft dei formati di Media Foundation non nomina RF64. Serve aprire con le app di sistema un RF64 scritto da Qaptar, ad esempio una registrazione Studio oltre 3 h 06 min. [Intestazione WAV](core/src/shared/wav/header.rs)
 - Lo zip deve includere le licenze delle dipendenze (ggml, transcribe.cpp, crate Rust)? Serve decidere se generarle in CI, per esempio con `cargo-about`.
 
 ## Valutazioni correlate (2026-10-10)

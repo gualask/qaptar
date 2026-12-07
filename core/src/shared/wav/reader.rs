@@ -5,101 +5,72 @@ use std::path::Path;
 use crate::shared::audio::{AudioSpec, SampleFormat};
 
 use super::error::{Result, WavError};
+use super::header::sample_format_of;
 
 pub struct WavReader {
     file: File,
     spec: AudioSpec,
     data_offset: u64,
-    data_bytes: u32,
+    data_bytes: u64,
 }
 
 impl WavReader {
+    /// Opens a RIFF WAV, or an RF64 or BW64 one (EBU Tech 3306, ITU-R
+    /// BS.2088), whose `ds64` chunk holds the sizes past 4 GiB.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let mut file = File::open(path)?;
-
-        let mut riff = [0u8; 4];
-        file.read_exact(&mut riff)?;
-        if &riff != b"RIFF" {
-            return Err(WavError::InvalidWav("missing RIFF header"));
-        }
-
-        let _riff_size = read_u32_le(&mut file)?;
-
-        let mut wave = [0u8; 4];
-        file.read_exact(&mut wave)?;
-        if &wave != b"WAVE" {
-            return Err(WavError::InvalidWav("missing WAVE header"));
-        }
-
+        let sizes_in_ds64 = read_form(&mut file)?;
         let file_len = file.metadata()?.len();
-        if file_len < 12 {
-            return Err(WavError::InvalidWav("file too small"));
-        }
-        if file_len > (u32::MAX as u64) + 8 {
-            return Err(WavError::FileTooLarge);
-        }
 
+        let mut ds64_data_bytes: Option<u64> = None;
         let mut fmt: Option<FmtChunk> = None;
-        let mut data_offset: Option<u64> = None;
-        let mut data_bytes: Option<u32> = None;
+        let mut data: Option<DataChunk> = None;
 
         let mut pos: u64 = 12;
         while pos + 8 <= file_len {
             file.seek(SeekFrom::Start(pos))?;
             let mut id = [0u8; 4];
             file.read_exact(&mut id)?;
-            let chunk_size = read_u32_le(&mut file)? as u64;
+            let declared = u64::from(read_u32_le(&mut file)?);
             let payload_pos = pos + 8;
 
-            if payload_pos > file_len {
-                return Err(WavError::InvalidWav("invalid chunk offset"));
-            }
-
-            if &id == b"fmt " {
-                let fmt_chunk = read_fmt_chunk(&mut file, chunk_size)?;
-                fmt = Some(fmt_chunk);
-            } else if &id == b"data" {
-                let on_disk = file_len - payload_pos;
-                if left_unfinalized(&mut file, chunk_size, payload_pos, file_len)? {
-                    // A capture that stopped without finalizing: its audio
-                    // runs to the end of the file, whatever the header says.
-                    data_offset = Some(payload_pos);
-                    data_bytes = Some(u32::try_from(on_disk).map_err(|_| WavError::FileTooLarge)?);
-                    break;
+            let chunk_size = match &id {
+                b"ds64" if sizes_in_ds64 => {
+                    ds64_data_bytes = Some(read_ds64_data_bytes(&mut file, declared)?);
+                    declared
                 }
-                if chunk_size > u32::MAX as u64 {
-                    return Err(WavError::FileTooLarge);
+                b"fmt " => {
+                    fmt = Some(read_fmt_chunk(&mut file, declared)?);
+                    declared
                 }
-                data_offset = Some(payload_pos);
-                data_bytes = Some(chunk_size as u32);
+                b"data" => {
+                    let size = data_size(declared, sizes_in_ds64, ds64_data_bytes)?;
+                    let chunk = read_data_chunk(&mut file, size, payload_pos, file_len)?;
+                    data = Some(chunk);
+                    chunk.bytes
+                }
+                _ => declared,
+            };
+            if data.is_some_and(|data| data.runs_to_end) {
+                break;
             }
-
-            let mut next = payload_pos.saturating_add(chunk_size);
-            if (next & 1) == 1 {
-                next = next.saturating_add(1);
-            }
-            if next <= pos {
-                return Err(WavError::InvalidWav("invalid chunk layout"));
-            }
-            pos = next;
+            pos = next_chunk_pos(pos, payload_pos, chunk_size)?;
         }
 
         let fmt = fmt.ok_or(WavError::InvalidWav("missing fmt chunk"))?;
-        let data_offset = data_offset.ok_or(WavError::DataChunkNotFound)?;
-        let data_bytes = data_bytes.ok_or(WavError::DataChunkNotFound)?;
-
+        let data = data.ok_or(WavError::DataChunkNotFound)?;
         let spec = AudioSpec {
             sample_rate_hz: fmt.sample_rate_hz,
             channels: fmt.channels,
             sample_format: fmt.sample_format,
         };
         // Whole frames only: an interrupted write can end mid-frame.
-        let data_bytes = data_bytes - data_bytes % u32::from(spec.bytes_per_frame().max(1));
+        let data_bytes = data.bytes - data.bytes % u64::from(spec.bytes_per_frame().max(1));
 
         Ok(Self {
             file,
             spec,
-            data_offset,
+            data_offset: data.offset,
             data_bytes,
         })
     }
@@ -108,13 +79,9 @@ impl WavReader {
         self.spec
     }
 
-    pub fn data_bytes(&self) -> u32 {
-        self.data_bytes
-    }
-
     pub fn total_frames(&self) -> u64 {
         let bytes_per_frame = self.spec.bytes_per_frame().max(1) as u64;
-        (self.data_bytes as u64) / bytes_per_frame
+        self.data_bytes / bytes_per_frame
     }
 
     pub fn read_frames_f32_interleaved(
@@ -131,11 +98,11 @@ impl WavReader {
         let start_byte = start_frame.saturating_mul(bytes_per_frame);
         let frames_u64 = u64::try_from(frames).unwrap_or(u64::MAX);
         let bytes_to_read = frames_u64.saturating_mul(bytes_per_frame);
-        if start_byte >= self.data_bytes as u64 {
+        if start_byte >= self.data_bytes {
             return Ok(Vec::new());
         }
 
-        let available = (self.data_bytes as u64).saturating_sub(start_byte);
+        let available = self.data_bytes.saturating_sub(start_byte);
         let to_read = bytes_to_read.min(available);
         let to_read_usize = usize::try_from(to_read).map_err(|_| WavError::FileTooLarge)?;
         let offset = self.data_offset + start_byte;
@@ -151,6 +118,74 @@ impl WavReader {
         let frames = usize::try_from(self.total_frames()).map_err(|_| WavError::FileTooLarge)?;
         self.read_frames_f32_interleaved(0, frames)
     }
+}
+
+/// Reads `RIFF`, `RF64` or `BW64`, its size and `WAVE`; whether the sizes
+/// are in a `ds64` chunk.
+fn read_form(file: &mut File) -> Result<bool> {
+    let mut form = [0u8; 4];
+    file.read_exact(&mut form)?;
+    let sizes_in_ds64 = match &form {
+        b"RIFF" => false,
+        b"RF64" | b"BW64" => true,
+        _ => return Err(WavError::InvalidWav("missing RIFF header")),
+    };
+    let _riff_size = read_u32_le(file)?;
+    let mut wave = [0u8; 4];
+    file.read_exact(&mut wave)?;
+    if &wave != b"WAVE" {
+        return Err(WavError::InvalidWav("missing WAVE header"));
+    }
+    Ok(sizes_in_ds64)
+}
+
+/// Where the next chunk starts: chunks are padded to an even size.
+fn next_chunk_pos(pos: u64, payload_pos: u64, chunk_size: u64) -> Result<u64> {
+    let mut next = payload_pos.saturating_add(chunk_size);
+    if (next & 1) == 1 {
+        next = next.saturating_add(1);
+    }
+    if next <= pos {
+        return Err(WavError::InvalidWav("invalid chunk layout"));
+    }
+    Ok(next)
+}
+
+/// The data chunk's size: past 4 GiB its 32-bit field holds `u32::MAX` and
+/// the size is in the `ds64` chunk.
+fn data_size(declared: u64, sizes_in_ds64: bool, ds64_data_bytes: Option<u64>) -> Result<u64> {
+    if !sizes_in_ds64 || declared != u64::from(u32::MAX) {
+        return Ok(declared);
+    }
+    ds64_data_bytes.ok_or(WavError::InvalidWav("RF64 without a ds64 chunk"))
+}
+
+#[derive(Debug, Clone, Copy)]
+struct DataChunk {
+    offset: u64,
+    bytes: u64,
+    /// The capture stopped without finalizing: its audio runs to the end of
+    /// the file, whatever the header says.
+    runs_to_end: bool,
+}
+
+/// The audio of a data chunk at `payload_pos` that declares `declared` bytes.
+fn read_data_chunk(
+    file: &mut File,
+    declared: u64,
+    payload_pos: u64,
+    file_len: u64,
+) -> Result<DataChunk> {
+    let runs_to_end = left_unfinalized(file, declared, payload_pos, file_len)?;
+    Ok(DataChunk {
+        offset: payload_pos,
+        bytes: if runs_to_end {
+            file_len - payload_pos
+        } else {
+            declared
+        },
+        runs_to_end,
+    })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -172,15 +207,9 @@ fn read_fmt_chunk(file: &mut File, chunk_size: u64) -> Result<FmtChunk> {
     let _block_align = read_u16_le(file)?;
     let bits_per_sample = read_u16_le(file)?;
 
-    let sample_format = match (audio_format_tag, bits_per_sample) {
-        (0x0001, 16) => SampleFormat::Pcm16,
-        (0x0003, 32) => SampleFormat::Float32,
-        _ => {
-            return Err(WavError::InvalidWav(
-                "unsupported WAV format (expected PCM16 or float32)",
-            ));
-        }
-    };
+    let sample_format = sample_format_of(audio_format_tag, bits_per_sample).ok_or(
+        WavError::InvalidWav("unsupported WAV format (expected PCM16 or float32)"),
+    )?;
 
     if channels == 0 {
         return Err(WavError::InvalidWav("channels must be > 0"));
@@ -203,41 +232,46 @@ fn read_fmt_chunk(file: &mut File, chunk_size: u64) -> Result<FmtChunk> {
 }
 
 fn decode_samples_f32_interleaved(raw: &[u8], spec: AudioSpec) -> Result<Vec<f32>> {
-    let bytes_per_sample = (spec.bits_per_sample() / 8) as usize;
+    let bytes_per_sample = usize::from(spec.bits_per_sample() / 8);
     if bytes_per_sample == 0 {
         return Err(WavError::InvalidWav("invalid bits per sample"));
     }
-
     if !raw.len().is_multiple_of(bytes_per_sample) {
         return Err(WavError::InvalidWav("data size is not sample-aligned"));
     }
 
-    let mut out = Vec::with_capacity(raw.len() / bytes_per_sample);
-    match spec.sample_format {
-        SampleFormat::Pcm16 => {
-            if bytes_per_sample != 2 {
-                return Err(WavError::InvalidWav("invalid pcm16 sample size"));
-            }
-            for chunk in raw.as_chunks::<2>().0 {
-                let v = i16::from_le_bytes([chunk[0], chunk[1]]);
-                out.push((v as f32) / 32768.0);
-            }
-        }
-        SampleFormat::Float32 => {
-            if bytes_per_sample != 4 {
-                return Err(WavError::InvalidWav("invalid f32 sample size"));
-            }
-            for chunk in raw.as_chunks::<4>().0 {
-                let v = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-                out.push(if v.is_finite() {
-                    v.clamp(-1.0, 1.0)
-                } else {
-                    0.0
-                });
-            }
-        }
+    Ok(match spec.sample_format {
+        SampleFormat::Pcm16 => raw
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|bytes| f32::from(i16::from_le_bytes(*bytes)) / 32768.0)
+            .collect(),
+        SampleFormat::Float32 => raw
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|bytes| full_scale(f32::from_le_bytes(*bytes)))
+            .collect(),
+    })
+}
+
+/// A float sample kept within full scale; NaN and infinities become silence.
+fn full_scale(sample: f32) -> f32 {
+    if sample.is_finite() {
+        sample.clamp(-1.0, 1.0)
+    } else {
+        0.0
     }
-    Ok(out)
+}
+
+/// The data size a `ds64` chunk holds: it follows the 64-bit RIFF size.
+fn read_ds64_data_bytes(file: &mut File, chunk_size: u64) -> Result<u64> {
+    if chunk_size < 24 {
+        return Err(WavError::InvalidWav("ds64 chunk too small"));
+    }
+    let _riff_size = read_u64_le(file)?;
+    read_u64_le(file)
 }
 
 fn read_u16_le(file: &mut File) -> Result<u16> {
@@ -250,6 +284,12 @@ fn read_u32_le(file: &mut File) -> Result<u32> {
     let mut buf = [0u8; 4];
     file.read_exact(&mut buf)?;
     Ok(u32::from_le_bytes(buf))
+}
+
+fn read_u64_le(file: &mut File) -> Result<u64> {
+    let mut buf = [0u8; 8];
+    file.read_exact(&mut buf)?;
+    Ok(u64::from_le_bytes(buf))
 }
 
 /// Whether the data chunk's size is the one a capture leaves when it stops
@@ -268,7 +308,8 @@ fn left_unfinalized(
     }
     let end = payload_pos + declared + (declared & 1);
     if end + 8 > file_len {
-        return Ok(false);
+        // Too few bytes for a chunk header: what follows is audio.
+        return Ok(end < file_len);
     }
     file.seek(SeekFrom::Start(end))?;
     let mut id = [0u8; 4];

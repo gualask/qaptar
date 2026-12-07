@@ -39,11 +39,4 @@ impl AudioSpec {
     pub fn bits_per_sample(self) -> u16 {
         self.sample_format.bits_per_sample()
     }
-
-    pub fn wav_audio_format_tag(self) -> u16 {
-        match self.sample_format {
-            SampleFormat::Pcm16 => 0x0001,
-            SampleFormat::Float32 => 0x0003,
-        }
-    }
 }
