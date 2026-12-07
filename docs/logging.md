@@ -13,7 +13,7 @@ Questo documento descrive come qaptar gestisce i messaggi verso la GUI e come (o
 ### 1) UI log (user-facing)
 
 - Scopo: feedback chiaro per l’utente, in italiano.
-- Dove appare: pannello **Mostra log** della GUI, una lista per workspace.
+- Dove appare: pannello **Log** della GUI, una lista per workspace.
 - Dove vive nel codice:
   - vista dei log: `logs` in [app/view.rs](../src-rune/src/app/view.rs)
   - storage in memoria: `RecordingService` / `TranscriptionService` (`core/src/<modulo>/application/service/mod.rs`), lista di `LogEntry` ([logging.rs](../core/src/shared/kernel/logging.rs)) limitata a `MAX_UI_LOG_ENTRIES`
@@ -24,7 +24,7 @@ Questo documento descrive come qaptar gestisce i messaggi verso la GUI e come (o
 
 - Scopo: diagnosi tecnica (WASAPI, activation, per-app PID resolve, ecc.).
 - Dove viene scritto: **stesso path del WAV**, con estensione `.log` (es: `.../qaptar-xyz.wav` → `.../qaptar-xyz.log`).
-- Toggle: runtime-only (non persistito in config), attivabile in **Mostra log → Attiva file di log**.
+- Toggle: runtime-only (non persistito in config), attivabile in **Log → Attiva file di log**.
 - Sessione: ogni modulo ha il proprio `DEBUG_LOG` (`recording::application` e `transcription::application`). `RecordingService` apre la sessione quando sceglie il path del WAV, `TranscriptionService` quando il job lo carica, e ciascuno la chiude a fine job. Il file si apre in append: una trascrizione aggiunge le sue righe al log della registrazione dello stesso WAV.
 - Sovrapposizioni: registrazione e trascrizione possono girare insieme, ciascuna nel file del proprio WAV. Ogni riga va nel log del modulo che la scrive.
 - Attivato a metà di un job, il log apre subito il file di ogni sessione in corso; la sessione ricorda il suo WAV anche a log spento.
@@ -117,7 +117,7 @@ Nota: questo non è un “Windows minidump”. È un report testuale con backtra
 ## Performance / I/O policy
 
 - DebugLog è **disabilitato di default**.
-- Quando è abilitato, fa `flush()` ad ogni riga per minimizzare perdita di informazioni in caso di crash.
+- Quando è abilitato, scrive ogni riga direttamente sul file, senza buffer, per minimizzare perdita di informazioni in caso di crash.
 - Impatto: trascurabile rispetto al valore diagnostico, e non esiste quando il toggle è Off.
 
 ## Sonda nativa macOS: `record_probe`
@@ -151,7 +151,7 @@ L'app bundled non ha questo problema: `src-rune/macos/Info.plist` contiene la ch
 | WAV con audio reale | nativo OK; se l'app fallisce, guardare la shell e il suo collegamento al core |
 | WAV di solo silenzio (dimensione corretta) | permesso TCC mancante per il processo responsabile |
 | `Err(... produced no audio frames ...)` | il tap non consegna callback (device/aggregate); nessun file residuo su disco |
-| sonda che non termina (WAV resta a 40 byte) | thread appeso all'avvio degli stream (deadlock HAL); campionare con `sample <pid>` |
+| sonda che non termina (il WAV resta della sola intestazione, 80 byte) | thread appeso all'avvio degli stream (deadlock HAL); campionare con `sample <pid>` |
 
 ## Sonda di trascrizione: `transcribe_probe`
 

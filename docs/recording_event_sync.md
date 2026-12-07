@@ -22,8 +22,8 @@ Questo documento descrive la pipeline di registrazione audio su Windows, event-d
 1. Inizializzazione client render + mic in shared mode con `AUDCLNT_STREAMFLAGS_EVENTCALLBACK`. Il mic si apre nel formato del dispositivo; se canali o frequenza differiscono da quelli del render, li converte un `FrameConverter` ([frame_converter.rs](../core/src/shared/audio/dsp/frame_converter.rs)) prima dell’allineamento.
 2. Creazione event handle dedicati (`render_event`, `mic_event`).
 3. Loop principale:
-   - attesa su `render_event` (timeout breve),
-   - check non bloccante su `mic_event`,
+   - attesa sul primo tra `render_event` e `mic_event` (timeout breve),
+   - check non bloccante sull’altro,
    - drain pacchetti con timestamp QPC.
 4. Conversione timestamp QPC -> sample index.
 5. Allineamento mic/render tramite `SyncController`:
