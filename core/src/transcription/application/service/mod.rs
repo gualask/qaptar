@@ -10,6 +10,8 @@ use crate::transcription::application::ports::{ModelLocationsPort, Transcription
 use crate::transcription::application::service::state::Inner;
 use crate::transcription::application::types::{TranscriptionProgress, TranscriptionState};
 
+mod chunk_runner;
+mod decode;
 mod job_runner;
 mod models;
 mod start;

@@ -6,8 +6,8 @@ use std::thread;
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::service::state::TranscriptionJob;
 use crate::transcription::application::types::{
-    OnTranscriptionFinished, RedoChunkTranscriptionRequest, RestartOutcome,
-    ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest, TranscriptionState,
+    OnTranscriptionFinished, RestartOutcome, ResumeTranscriptionRequest, StartOutcome,
+    StartTranscriptionRequest, TranscriptionState,
 };
 use crate::transcription::domain::{RunError, Transcript, checkpoint_is_recoverable};
 
@@ -124,7 +124,6 @@ impl TranscriptionService {
     pub fn resume(&self, req: ResumeTranscriptionRequest) -> AppResult<()> {
         let ResumeTranscriptionRequest {
             run_state_path,
-            start_from_chunk,
             allow_model_download,
             on_started,
             on_progress,
@@ -142,7 +141,6 @@ impl TranscriptionService {
 
         let mode = RunWorkerMode::Resume {
             run_state_path: run_state_path.clone(),
-            start_from_chunk,
         };
         let callbacks = WorkerCallbacks {
             on_started,
@@ -185,72 +183,6 @@ impl TranscriptionService {
         Ok(())
     }
 
-    pub fn redo_chunk(&self, req: RedoChunkTranscriptionRequest) -> AppResult<()> {
-        let RedoChunkTranscriptionRequest {
-            run_state_path,
-            chunk_index,
-            allow_model_download,
-            on_started,
-            on_progress,
-            on_model_download,
-            on_event,
-            on_chunk,
-            on_finished,
-        } = req;
-
-        let wav_path = self.checked_run(&run_state_path, allow_model_download)?;
-        let job_id = self.ensure_idle()?;
-
-        let (stop, stop_requested_by_user) = self.init_running_job(job_id, wav_path.clone());
-        let stop_honored = Arc::new(AtomicBool::new(false));
-
-        let mode = RunWorkerMode::RedoOne {
-            run_state_path: run_state_path.clone(),
-            chunk_index,
-        };
-        let callbacks = WorkerCallbacks {
-            on_started,
-            on_progress,
-            on_model_download,
-            on_event,
-            on_chunk,
-        };
-        let ports = self.ports.clone();
-        let model = JobModel {
-            library: Arc::clone(&self.models),
-            allow_download: allow_model_download,
-        };
-        let stop_for_worker = Arc::clone(&stop);
-        let stop_honored_for_worker = Arc::clone(&stop_honored);
-        let worker = thread::spawn(move || {
-            run_worker(
-                mode,
-                WorkerEnv {
-                    callbacks,
-                    ports,
-                    model,
-                },
-                &stop_for_worker,
-                &stop_honored_for_worker,
-            )
-        });
-
-        self.spawn_joiner_with_finalize(
-            worker,
-            FinalizeJobCtx {
-                job_id,
-                stop_requested_by_user,
-                stop_honored,
-                run_state_path,
-                wav_path,
-            },
-            on_finished,
-        );
-        Ok(())
-    }
-
-    /// The WAV of a run to go on with, once its model is known to be there
-    /// or allowed to download.
     fn checked_run(&self, run_state_path: &Path, allow_model_download: bool) -> AppResult<String> {
         let run = self.ports.run_store.load(run_state_path)?;
         self.models

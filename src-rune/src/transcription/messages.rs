@@ -35,7 +35,6 @@ pub fn rule_text(error: &AppError) -> Option<String> {
         RunError::RunNotInProfile => {
             "Il lavoro selezionato non appartiene a questo profilo.".into()
         }
-        RunError::ChunkNotFound(index) => format!("Blocco {index} non trovato nel lavoro."),
         RunError::NoProfile => "Cartella dei lavori non disponibile.".into(),
     })
 }

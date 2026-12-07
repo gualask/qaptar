@@ -2,6 +2,8 @@
 
 pub mod handlers;
 mod host;
+mod job_events;
+mod job_view;
 pub mod messages;
 pub mod model_handlers;
 mod models_view;

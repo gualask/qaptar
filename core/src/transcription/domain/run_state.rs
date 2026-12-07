@@ -34,6 +34,14 @@ pub enum ChunkStatus {
     Error,
 }
 
+impl ChunkStatus {
+    /// Whether the chunk still needs a transcript: one that failed is
+    /// transcribed again when the run resumes, like one never reached.
+    pub fn awaits_transcription(self) -> bool {
+        self != ChunkStatus::Done
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TranscriptionChunkResult {
     pub text: String,
@@ -60,4 +68,16 @@ pub struct ChunkRunState {
     pub result: Option<TranscriptionChunkResult>,
     #[serde(default)]
     pub error: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ChunkStatus;
+
+    #[test]
+    fn a_failed_chunk_is_transcribed_again_like_one_never_reached() {
+        assert!(ChunkStatus::Pending.awaits_transcription());
+        assert!(ChunkStatus::Error.awaits_transcription());
+        assert!(!ChunkStatus::Done.awaits_transcription());
+    }
 }

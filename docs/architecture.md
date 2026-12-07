@@ -67,11 +67,11 @@ Per i profili PCM16 la quantizzazione applica un soft limiter conservativo e il 
 ### Trascrizione
 
 1. L’utente sceglie un WAV; se ha già un run, `TranscriptionService` lo riapre invece di avviarne uno nuovo.
-2. Prima di avviare, riprendere o rifare un blocco, il servizio controlla che il modello del run sia sul computer (vedi [Modelli](#modelli)). Se manca e la richiesta non consente il download, non avvia nulla e risponde `ModelError::Missing`; la shell chiede se scaricarlo o cercarlo in una cartella.
+2. Prima di avviare o riprendere, il servizio controlla che il modello del run sia sul computer (vedi [Modelli](#modelli)). Se manca e la richiesta non consente il download, non avvia nulla e risponde `ModelError::Missing`; la shell chiede se scaricarlo o cercarlo in una cartella.
 3. Il servizio decodifica il WAV in mono 16 kHz tramite `WavSourcePort`.
 4. Pianifica i chunk (lunghezza e overlap) e salva lo stato del run tramite `RunStorePort`.
 5. Trova il file del modello, o lo scarica se consentito, con il progresso del download, e lo fa caricare al motore, che dice su quale dispositivo calcola.
-6. Trascrive un chunk alla volta con `TranscriptionEnginePort`, aggiornando lo stato del run. I filtri del run valgono per ogni modello e li applica il servizio: un chunk sotto le soglie di livello non arriva al modello, e un testo di sola punteggiatura su almeno 3 s viene scartato. Un testo vuoto o di sola punteggiatura che resta produce l’avviso `SuspiciousTranscript`.
+6. Trascrive un chunk alla volta con `TranscriptionEnginePort`, aggiornando lo stato del run. Il primo chunk che fallisce ferma il job; riprendendo, il servizio trascrive i chunk mai raggiunti e di nuovo quelli falliti ([`ChunkStatus::awaits_transcription`](../core/src/transcription/domain/run_state.rs)). I filtri del run valgono per ogni modello e li applica il servizio: un chunk sotto le soglie di livello non arriva al modello, e un testo di sola punteggiatura su almeno 3 s viene scartato. Un testo vuoto o di sola punteggiatura che resta produce l’avviso `SuspiciousTranscript`.
 7. Unisce i chunk (vedi [Unione dei chunk](#unione-dei-chunk)) e, a run completo, scrive il `.txt` finale.
 
 Gli eventi del job arrivano alla shell come `TranscriptionEvent`. C’è un solo job alla volta (trascrizione, download del modello o ricerca in una cartella), e un run interrotto si riprende dal suo stato.

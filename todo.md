@@ -36,11 +36,11 @@ Oggi `Segment` in qaptar è word-level. Regole utili in `backend/services/segmen
 
 ## Questioni aperte su registrazione e trascrizione (2026-11-29)
 
-### Memoria e costo del comando Rifai (priorità media)
+### Memoria della trascrizione di registrazioni lunghe (priorità media)
 
-Anche per rifare un singolo chunk, Qaptar carica l’intero WAV, lo converte in mono e, se necessario, lo ricampiona. Per un’ora stereo a 48 kHz, il solo vettore iniziale di campioni `f32` occupa 1,29 GiB. Nel ricampionamento, ogni `drain` iniziale sposta i campioni rimanenti. [Percorso Rifai](core/src/transcription/application/service/job_runner.rs) · [Conversione WAV](core/src/transcription/application/wav_decode.rs)
+Per avviare o riprendere una trascrizione, anche quando restano pochi chunk, Qaptar carica l’intero WAV, lo converte in mono e, se necessario, lo ricampiona. Per un’ora stereo a 48 kHz, il solo vettore iniziale di campioni `f32` occupa 1,29 GiB; con l’RF64 una registrazione può durare molte ore. Nel ricampionamento, ogni `drain` iniziale sposta i campioni rimanenti. [Decodifica per il job](core/src/transcription/application/service/decode.rs) · [Conversione WAV](core/src/transcription/application/wav_decode.rs)
 
-Quanto si guadagna su una riunione di un’ora? Misurare tempo e picco di memoria per rifare 30 s. Confrontare prima lo scorrimento tramite indice, poi la lettura a blocchi limitata all’intervallo richiesto con margine per il ricampionatore. Confrontare i campioni ai bordi con quelli ottenuti dalla conversione integrale.
+Quanto si guadagna su una riunione di un’ora? Misurare tempo e picco di memoria per l’intera trascrizione e per riprendere l’ultimo chunk. Confrontare prima lo scorrimento tramite indice, poi la lettura a blocchi limitata all’intervallo richiesto con margine per il ricampionatore. Confrontare i campioni ai bordi con quelli ottenuti dalla conversione integrale.
 
 ## Build Windows con transcribe.cpp (2026-12-06)
 

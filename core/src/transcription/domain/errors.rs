@@ -18,8 +18,6 @@ pub enum RunError {
     CheckpointOfAnotherWav,
     #[error("the run does not belong to this profile")]
     RunNotInProfile,
-    #[error("chunk index not found: {0}")]
-    ChunkNotFound(u32),
     #[error("no profile folder to keep the runs in")]
     NoProfile,
 }

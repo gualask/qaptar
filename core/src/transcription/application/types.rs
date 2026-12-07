@@ -99,21 +99,6 @@ pub struct StartTranscriptionRequest {
 
 pub struct ResumeTranscriptionRequest {
     pub run_state_path: PathBuf,
-    pub start_from_chunk: Option<u32>,
-    pub on_started: Option<OnTranscriptionStarted>,
-    pub on_progress: Option<OnTranscriptionProgress>,
-    /// Whether the job may download the model it needs and lacks; without
-    /// that consent it fails with `ModelError::Missing` before starting.
-    pub allow_model_download: bool,
-    pub on_model_download: Option<OnModelProgress>,
-    pub on_event: Option<OnTranscriptionEvent>,
-    pub on_chunk: Option<OnTranscriptionChunk>,
-    pub on_finished: Option<OnTranscriptionFinished>,
-}
-
-pub struct RedoChunkTranscriptionRequest {
-    pub run_state_path: PathBuf,
-    pub chunk_index: u32,
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
     /// Whether the job may download the model it needs and lacks; without

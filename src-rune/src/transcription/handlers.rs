@@ -1,25 +1,14 @@
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::path::{Path, PathBuf};
 
-use qaptar_core::shared::kernel::{
-    error::{AppError, AppResult},
-    logging::AppLogStore,
-};
+use qaptar_core::shared::kernel::error::{AppError, AppResult};
 use qaptar_core::transcription::{
-    ModelProgress, OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent,
-    OnTranscriptionFinished, OnTranscriptionProgress, RedoChunkTranscriptionRequest,
     RestartOutcome, ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest,
-    TranscriptionProgress, TranscriptionState,
     domain::{KEEP_RECENT_RUNS, final_text_path},
 };
-use rune::{AppHandle, FileDialogOptions, Tx};
+use rune::{FileDialogOptions, Tx};
 
-use super::{
-    ChunkPreview, Progress, TranscriptionHost, TranscriptionScreen, messages, model_handlers,
-};
-use crate::ui::{Confirmation, errors::UserText};
+use super::{Progress, TranscriptionHost, TranscriptionScreen, job_events, model_handlers};
+use crate::ui::Confirmation;
 
 pub fn choose_wav<S: TranscriptionHost>(_: &mut S, tx: &mut Tx) {
     tx.open_file(
@@ -108,7 +97,7 @@ fn start_request<S: TranscriptionHost>(
     else {
         return None;
     };
-    let (progress, download, chunk, finished) = callbacks(&window);
+    let (progress, download, chunk, finished) = job_events::callbacks(&window);
     Some(StartTranscriptionRequest {
         wav_path: wav,
         defaults,
@@ -116,7 +105,7 @@ fn start_request<S: TranscriptionHost>(
         on_started: None,
         on_progress: Some(progress),
         on_model_download: Some(download),
-        on_event: Some(event_callback(&window)),
+        on_event: Some(job_events::event_callback(&window)),
         on_chunk: Some(chunk),
         on_finished: Some(finished),
     })
@@ -175,54 +164,21 @@ fn resume_with<S: TranscriptionHost>(state: &mut S, allow_model_download: bool) 
     let (Some(path), Some(window)) = (screen.run.clone(), state.handle()) else {
         return;
     };
-    let (progress, download, chunk, finished) = callbacks(&window);
+    let (progress, download, chunk, finished) = job_events::callbacks(&window);
     let result = state
         .transcription()
         .asr
         .resume(ResumeTranscriptionRequest {
             run_state_path: path.clone(),
-            start_from_chunk: None,
             allow_model_download,
             on_started: None,
             on_progress: Some(progress),
             on_model_download: Some(download),
-            on_event: Some(event_callback(&window)),
+            on_event: Some(job_events::event_callback(&window)),
             on_chunk: Some(chunk),
             on_finished: Some(finished),
         });
     job_requested(state, result, path, |state, _| resume_with(state, true));
-}
-
-pub fn redo<S: TranscriptionHost>(state: &mut S, index: u32) {
-    redo_with(state, index, false);
-}
-
-fn redo_with<S: TranscriptionHost>(state: &mut S, index: u32, allow_model_download: bool) {
-    let screen = state.transcription();
-    if screen.busy() {
-        return;
-    }
-    let (Some(path), Some(window)) = (screen.run.clone(), state.handle()) else {
-        return;
-    };
-    let (progress, download, chunk, finished) = callbacks(&window);
-    let result = state
-        .transcription()
-        .asr
-        .redo_chunk(RedoChunkTranscriptionRequest {
-            run_state_path: path.clone(),
-            chunk_index: index,
-            allow_model_download,
-            on_started: None,
-            on_progress: Some(progress),
-            on_model_download: Some(download),
-            on_event: Some(event_callback(&window)),
-            on_chunk: Some(chunk),
-            on_finished: Some(finished),
-        });
-    job_requested(state, result, path, move |state, _| {
-        redo_with(state, index, true)
-    });
 }
 
 pub fn export_txt<S: TranscriptionHost>(state: &mut S, tx: &mut Tx) {
@@ -348,89 +304,4 @@ fn job_requested<S: TranscriptionHost>(
 fn job_started(screen: &mut TranscriptionScreen, run_state_path: PathBuf) {
     screen.progress = Some(Progress::Preparing);
     screen.run = Some(run_state_path);
-}
-
-fn job_finished<S: TranscriptionHost>(state: &mut S, result: TranscriptionState, path: PathBuf) {
-    let message = match result {
-        TranscriptionState::Cancelled { .. } => {
-            Some("Trascrizione interrotta. Puoi riprendere dal checkpoint.".to_string())
-        }
-        TranscriptionState::Error { error, .. } => Some(error.as_ref().user_text()),
-        _ => None,
-    };
-    let screen = state.transcription_mut();
-    screen.progress = None;
-    let refreshed = screen.refresh_runs();
-    let selected = if screen.asr.run_exists(&path) {
-        Some(screen.select_run(path))
-    } else {
-        screen.run = None;
-        screen.run_needs_recovery = false;
-        screen.chunks.clear();
-        None
-    };
-    if let Err(error) = refreshed {
-        state.fail(error);
-    }
-    if let Some(selected) = selected {
-        state.report(selected);
-    }
-    if let Some(message) = message {
-        state.say(message);
-    }
-}
-
-fn callbacks<S: TranscriptionHost>(
-    window: &AppHandle<S>,
-) -> (
-    OnTranscriptionProgress,
-    OnModelProgress,
-    OnTranscriptionChunk,
-    OnTranscriptionFinished,
-) {
-    let handle = window.clone();
-    let progress = Arc::new(move |progress: TranscriptionProgress| {
-        handle.update(move |state: &mut S, _| {
-            let screen = state.transcription_mut();
-            if screen.transcribing() {
-                screen.progress = Some(Progress::Chunks(progress));
-            }
-        });
-    });
-    let handle = window.clone();
-    let download = Arc::new(move |progress: ModelProgress| {
-        handle.update(move |state: &mut S, _| {
-            let screen = state.transcription_mut();
-            if screen.transcribing() {
-                screen.progress = Some(Progress::Download(progress));
-            }
-        });
-    });
-    let handle = window.clone();
-    let chunk = Arc::new(move |index, status, text| {
-        handle.update(move |state: &mut S, _| {
-            let screen = state.transcription_mut();
-            if screen.transcribing() {
-                screen.chunks.insert(index, ChunkPreview { status, text });
-            }
-        });
-    });
-    let handle = window.clone();
-    let finished = Arc::new(move |result, path: PathBuf| {
-        handle.update(move |state: &mut S, _| job_finished(state, result, path));
-    });
-    (progress, download, chunk, finished)
-}
-
-fn event_callback<S: TranscriptionHost>(window: &AppHandle<S>) -> OnTranscriptionEvent {
-    let handle = window.clone();
-    Arc::new(move |event| {
-        handle.update(move |state: &mut S, _| {
-            state.transcription().asr.append_log_entry(
-                event.level(),
-                messages::event_text(&event),
-                messages::event_path(&event),
-            );
-        });
-    })
 }

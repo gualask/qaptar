@@ -84,7 +84,7 @@ pub fn new_run_state(
 
 /// The final transcript, once every chunk is done; `None` while any is pending or failed.
 pub fn final_text_if_complete(state: &TranscriptionRunState) -> Option<String> {
-    if state.chunks.is_empty() || state.chunks.iter().any(|c| c.status != ChunkStatus::Done) {
+    if state.chunks.is_empty() || state.chunks.iter().any(|c| c.status.awaits_transcription()) {
         return None;
     }
     Some(merge_chunks(state).text)
