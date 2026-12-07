@@ -19,7 +19,7 @@ Questo documento descrive la pipeline di registrazione audio su Windows, event-d
 
 ## Pipeline (with_mic)
 
-1. Inizializzazione client render + mic in shared mode con `AUDCLNT_STREAMFLAGS_EVENTCALLBACK`.
+1. Inizializzazione client render + mic in shared mode con `AUDCLNT_STREAMFLAGS_EVENTCALLBACK`. Il mic si apre nel formato del dispositivo; se canali o frequenza differiscono da quelli del render, li converte un `FrameConverter` ([frame_converter.rs](../core/src/shared/audio/dsp/frame_converter.rs)) prima dell’allineamento.
 2. Creazione event handle dedicati (`render_event`, `mic_event`).
 3. Loop principale:
    - attesa su `render_event` (timeout breve),
@@ -84,7 +84,7 @@ Gli eventi `mic_sync_*` e `mic_mix_diagnostics`, con le metriche e la loro lettu
   - `auto` (gated): supportato
   - `off`: usa path `render_only` (event-driven)
 - Profili output:
-  - `speech`: supportato (con downsample tramite pipeline DSP)
+  - `speech`: supportato. Per un’app, il flusso si apre già a 16 kHz mono e converte Windows; il mix di sistema si apre nel formato del dispositivo e lo converte la pipeline DSP ([client_init.rs](../core/src/recording/infrastructure/windows/capture/wasapi/recording/client_init.rs))
   - `standard`: supportato
   - `studio`: supportato
 

@@ -54,6 +54,7 @@ La build Windows non è ancora stata avviata su Windows. [Build Windows](.github
 
 - I workflow partono da GitHub Actions? Serve un primo avvio manuale di Alpha: controlli su macOS e Windows, compilazione con Vulkan, pubblicazione della pre-release `alpha`.
 - Su Windows, lo zip si avvia e trascrive? Serve una prova con GPU Vulkan e una su un computer o una VM senza driver Vulkan, leggendo nel log `Modello pronto su …` e confrontando i tempi con la CPU.
+- La cattura per app si apre già nel formato del WAV con `AUTOCONVERTPCM`, come nell'esempio Microsoft ApplicationLoopback; audio di sistema e microfono si aprono nel formato del dispositivo e li converte Qaptar. Funziona su Windows? Serve una prova con audio di sistema e con cattura per app, entrambe con il microfono acceso, anche con un microfono a più canali o un'uscita 5.1, che prima interrompevano la registrazione. La cattura per app non riprova più sull'uscita per le comunicazioni quando l'audio arriva tutto a zero: se registra silenzio, la causa va cercata qui. [Apertura dei flussi](core/src/recording/infrastructure/windows/capture/wasapi/recording/client_init.rs)
 - Lo zip deve includere le licenze delle dipendenze (ggml, transcribe.cpp, crate Rust)? Serve decidere se generarle in CI, per esempio con `cargo-about`.
 
 ## Valutazioni correlate (2026-10-10)
