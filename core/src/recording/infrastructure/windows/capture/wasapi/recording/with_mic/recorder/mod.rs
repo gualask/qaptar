@@ -23,8 +23,6 @@ const COMPONENT: &str = "wasapi";
 const WAIT_TIMEOUT_MS: u32 = 50;
 const QPC_100NS_PER_SECOND: i128 = 10_000_000;
 const DIAG_LOG_INTERVAL: Duration = Duration::from_secs(2);
-const RENDER_SILENCE_DETECT_SECONDS: usize = 2;
-const RENDER_STREAM_ALL_ZERO_TAG: &str = "render_stream_all_zero";
 
 /// Stateful mic+render recorder loop.
 ///
@@ -60,8 +58,6 @@ pub(super) struct Recorder<'a> {
     diagnostics: MixDiagnostics,
     mic_meter: Meter,
     render_meter: Meter,
-    total_render_samples: usize,
-    total_render_non_silent_samples: usize,
 }
 
 impl<'a> Recorder<'a> {
@@ -140,8 +136,6 @@ impl<'a> Recorder<'a> {
             diagnostics: MixDiagnostics::new(DIAG_LOG_INTERVAL),
             mic_meter: Meter::new(Duration::from_millis(100)),
             render_meter: Meter::new(Duration::from_millis(100)),
-            total_render_samples: 0,
-            total_render_non_silent_samples: 0,
         })
     }
 
@@ -182,33 +176,6 @@ impl<'a> Recorder<'a> {
                 &mut self.mic_timeline,
                 self.mic_gate_mix_gain,
             );
-
-            let silence_threshold_samples =
-                self.master_spec
-                    .sample_rate_hz
-                    .saturating_mul(self.out_channels as u32) as usize
-                    * RENDER_SILENCE_DETECT_SECONDS;
-            if self.total_render_samples >= silence_threshold_samples
-                && self.total_render_non_silent_samples == 0
-                && !self
-                    .controls
-                    .stop
-                    .load(std::sync::atomic::Ordering::Relaxed)
-            {
-                let total_s = self.total_render_samples.to_string();
-                let threshold_s = silence_threshold_samples.to_string();
-                crate::recording::application::DEBUG_LOG.event(
-                    "debug",
-                    COMPONENT,
-                    "render_stream_all_zero_detected",
-                    &[
-                        ("total_render_samples", total_s.as_str()),
-                        ("threshold_samples", threshold_s.as_str()),
-                    ],
-                );
-                self.stop_clients(client);
-                return Err(RENDER_STREAM_ALL_ZERO_TAG.to_string());
-            }
         }
 
         self.stop_clients(client);

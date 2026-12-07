@@ -3,6 +3,7 @@ use std::path::Path;
 use rubato::Resampler;
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 
+use crate::shared::audio::dsp::channel_map;
 use crate::shared::audio::dsp::resampler::create_optional_f32_resampler;
 use crate::shared::audio::{AudioSpec, SampleFormat};
 use crate::shared::kernel::error::{AppError, AppResult};
@@ -17,8 +18,8 @@ pub fn load_wav_as_mono_16khz_f32(
         interleaved_f32: interleaved,
     } = wav_source.read_f32_interleaved(path)?;
 
-    let frames = interleaved.len() / (spec.channels as usize).max(1);
-    let mono = downmix_to_mono(&interleaved, spec.channels as usize, frames);
+    let mut mono = Vec::new();
+    channel_map::append_mapped(&mut mono, &interleaved, spec.channels.into(), 1);
 
     let in_spec = AudioSpec {
         sample_rate_hz: spec.sample_rate_hz,
@@ -38,24 +39,6 @@ pub fn load_wav_as_mono_16khz_f32(
     };
 
     resample_mono_f32(&mut resampler, &mono).map_err(AppError::invalid_input)
-}
-
-fn downmix_to_mono(samples: &[f32], channels: usize, frames: usize) -> Vec<f32> {
-    if channels <= 1 {
-        return samples.to_vec();
-    }
-
-    let mut out = Vec::with_capacity(frames);
-    for frame in 0..frames {
-        let start = frame * channels;
-        let end = start + channels;
-        let mut sum = 0.0f32;
-        for &s in &samples[start..end] {
-            sum += s;
-        }
-        out.push(sum / channels as f32);
-    }
-    out
 }
 
 /// The whole clip in one pass, with the resampler's startup delay trimmed and

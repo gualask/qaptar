@@ -1,4 +1,9 @@
-use windows::Win32::Media::Audio::WAVEFORMATEX;
+use windows::Win32::Media::Audio::{
+    IAudioClient, WAVE_FORMAT_PCM, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+};
+use windows::Win32::Media::KernelStreaming::{KSDATAFORMAT_SUBTYPE_PCM, WAVE_FORMAT_EXTENSIBLE};
+use windows::Win32::Media::Multimedia::{KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, WAVE_FORMAT_IEEE_FLOAT};
+use windows::Win32::System::Com::CoTaskMemFree;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum CaptureSampleFormat {
@@ -17,20 +22,39 @@ pub(crate) struct CaptureFormat {
     pub(crate) valid_bits_per_sample: u16,
 }
 
-pub(crate) unsafe fn parse_waveformatex_to_capture_format(
+/// An endpoint's mix format, which WASAPI allocates and this frees.
+pub(crate) struct MixFormat(*mut WAVEFORMATEX);
+
+impl MixFormat {
+    pub(crate) fn of(client: &IAudioClient) -> Result<Self, String> {
+        let ptr =
+            unsafe { client.GetMixFormat() }.map_err(|e| format!("GetMixFormat failed: {e:?}"))?;
+        if ptr.is_null() {
+            return Err("GetMixFormat returned null".to_string());
+        }
+        Ok(Self(ptr))
+    }
+
+    pub(crate) fn as_ptr(&self) -> *const WAVEFORMATEX {
+        self.0
+    }
+
+    /// The format, if the recording can read its samples.
+    pub(crate) fn capture_format(&self) -> Result<CaptureFormat, String> {
+        // SAFETY: WASAPI allocated the format, and it lives until `self` drops.
+        unsafe { parse_waveformatex_to_capture_format(self.0) }
+    }
+}
+
+impl Drop for MixFormat {
+    fn drop(&mut self) {
+        unsafe { CoTaskMemFree(Some(self.0.cast())) };
+    }
+}
+
+unsafe fn parse_waveformatex_to_capture_format(
     ptr: *const WAVEFORMATEX,
 ) -> Result<CaptureFormat, String> {
-    use windows::Win32::Media::Audio::WAVEFORMATEXTENSIBLE;
-    use windows::Win32::Media::KernelStreaming::KSDATAFORMAT_SUBTYPE_PCM;
-    use windows::core::GUID;
-
-    const WAVE_FORMAT_PCM: u16 = 0x0001;
-    const WAVE_FORMAT_IEEE_FLOAT: u16 = 0x0003;
-    const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
-
-    const KSDATAFORMAT_SUBTYPE_IEEE_FLOAT: GUID =
-        GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
-
     // SAFETY: the caller passes a mix format that WASAPI allocated, at least
     // a `WAVEFORMATEX`, and a `WAVEFORMATEXTENSIBLE` when the tag says so.
     let fmt: WAVEFORMATEX = unsafe { std::ptr::read_unaligned(ptr) };
@@ -43,20 +67,20 @@ pub(crate) unsafe fn parse_waveformatex_to_capture_format(
     let format_tag = fmt.wFormatTag;
     let bytes_per_sample = (fmt.nBlockAlign / channels).max(1);
 
-    let (sample_format, valid_bits_per_sample) = match format_tag {
-        t if t == WAVE_FORMAT_IEEE_FLOAT => {
+    let (sample_format, valid_bits_per_sample) = match u32::from(format_tag) {
+        WAVE_FORMAT_IEEE_FLOAT => {
             if bits_per_sample != 32 {
                 return Err(format!("unsupported float format: {bits_per_sample} bits"));
             }
             (CaptureSampleFormat::Float32, 32)
         }
-        t if t == WAVE_FORMAT_PCM => match bits_per_sample {
+        WAVE_FORMAT_PCM => match bits_per_sample {
             16 => (CaptureSampleFormat::Pcm16, 16),
             24 => (CaptureSampleFormat::Pcm24, 24),
             32 => (CaptureSampleFormat::Pcm32, 32),
             _ => return Err(format!("unsupported pcm format: {bits_per_sample} bits")),
         },
-        t if t == WAVE_FORMAT_EXTENSIBLE => {
+        WAVE_FORMAT_EXTENSIBLE => {
             // SAFETY: the tag says the format is a `WAVEFORMATEXTENSIBLE`.
             let ext: WAVEFORMATEXTENSIBLE =
                 unsafe { std::ptr::read_unaligned(ptr.cast::<WAVEFORMATEXTENSIBLE>()) };

@@ -23,15 +23,19 @@ impl SystemQueryService {
         self.ports.processes.list_processes()
     }
 
-    pub fn list_active_audio_session_pids(&self) -> AppResult<Vec<u32>> {
-        self.ports.audio_sessions.list_active_audio_session_pids()
-    }
-
-    /// The running apps, or only those playing audio now.
-    pub fn list_apps(&self, playing_audio_only: bool) -> AppResult<Vec<AppEntry>> {
+    /// The running apps, or only those playing audio now on the output
+    /// device (`None`: the default one).
+    pub fn list_apps(
+        &self,
+        playing_audio_only: bool,
+        render_device_id: Option<&str>,
+    ) -> AppResult<Vec<AppEntry>> {
         let mut processes = self.ports.processes.list_processes()?;
         if playing_audio_only {
-            let playing = self.ports.audio_sessions.list_active_audio_session_pids()?;
+            let playing = self
+                .ports
+                .audio_sessions
+                .list_active_audio_session_pids(render_device_id)?;
             processes.retain(|process| playing.contains(&process.pid));
         }
         Ok(app_entries(&processes))

@@ -38,7 +38,10 @@ impl ProcessesPort for UnsupportedProcessesPort {
 pub struct UnsupportedAudioSessionsPort;
 
 impl AudioSessionsPort for UnsupportedAudioSessionsPort {
-    fn list_active_audio_session_pids(&self) -> AppResult<Vec<u32>> {
+    fn list_active_audio_session_pids(
+        &self,
+        _render_device_id: Option<&str>,
+    ) -> AppResult<Vec<u32>> {
         Err(AppError::unsupported_platform("audio session inspection"))
     }
 

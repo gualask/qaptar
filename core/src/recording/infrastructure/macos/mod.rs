@@ -1,5 +1,6 @@
 mod capture_ring;
 mod core_audio_tap;
+mod microphone;
 pub mod recorder_port;
 pub mod startup_probe;
 mod system_mix;

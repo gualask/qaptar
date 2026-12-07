@@ -1,7 +1,9 @@
 use crate::shared::kernel::error::AppResult;
 
 pub trait AudioSessionsPort: Send + Sync {
-    fn list_active_audio_session_pids(&self) -> AppResult<Vec<u32>>;
+    /// The processes playing audio on the output device (`None`: the default one).
+    fn list_active_audio_session_pids(&self, render_device_id: Option<&str>)
+    -> AppResult<Vec<u32>>;
 
     fn best_session_peak_pid(
         &self,

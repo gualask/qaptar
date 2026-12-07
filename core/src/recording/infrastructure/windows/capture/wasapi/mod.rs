@@ -7,11 +7,9 @@ mod capture_reader;
 mod format;
 mod recording;
 
-pub(crate) use format::{CaptureFormat, CaptureSampleFormat, parse_waveformatex_to_capture_format};
+pub(crate) use format::{CaptureFormat, CaptureSampleFormat, MixFormat};
 
 /// Captures process/system loopback and optionally mixes microphone input.
-pub use recording::record_shared_loopback_client_to_wav;
-
-pub(crate) use recording::{RecordingRequest, record_initialized_shared_client_to_wav};
-
-pub(crate) use recording::mix_format::{get_mix_format_ptr, initialize_shared_client};
+pub(crate) use recording::{
+    RecordingRequest, record_endpoint_loopback_to_wav, record_process_loopback_to_wav,
+};

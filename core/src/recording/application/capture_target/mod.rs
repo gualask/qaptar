@@ -4,7 +4,9 @@ mod wait_for_audio;
 use std::sync::atomic::AtomicBool;
 
 use crate::recording::application::ports::RecorderPort;
-use crate::recording::domain::{CaptureError, CaptureMode, validate_app_selector_for_capture};
+use crate::recording::domain::{
+    AppSelector, CaptureError, CaptureMode, validate_app_selector_for_capture,
+};
 use crate::shared::kernel::error::{AppError, AppResult};
 
 const COMPONENT: &str = "recording_start";
@@ -41,56 +43,77 @@ pub fn resolve_target_for_recording(
             mode: CaptureMode::SystemMix,
             resolved_app_pid: None,
         })),
-        CaptureMode::App { selected_app } => {
-            if !recorder.supports_app_capture() {
-                return Err(AppError::unsupported_platform("per-app recording"));
-            }
-            let selection =
-                selected_app.ok_or_else(|| AppError::from_rule(CaptureError::NoAppSelected))?;
-            validate_app_selector_for_capture(&selection)?;
-
-            let pid = if wait_for_audio {
-                crate::recording::application::DEBUG_LOG.event(
-                    "debug",
-                    COMPONENT_PER_APP,
-                    "resolve_pid",
-                    &[("mode", "wait_for_audio")],
-                );
-                per_app::resolve_per_app_pid_wait_for_audio(
-                    per_app_deps,
-                    &selection,
-                    render_device_id,
-                    stop,
-                )?
-            } else {
-                crate::recording::application::DEBUG_LOG.event(
-                    "debug",
-                    COMPONENT_PER_APP,
-                    "resolve_pid",
-                    &[("mode", "no_wait")],
-                );
-                Some(per_app::resolve_per_app_pid(per_app_deps, &selection)?)
-            };
-
-            let Some(pid) = pid else {
-                return Ok(None);
-            };
-            let pid_s = pid.to_string();
-            crate::recording::application::DEBUG_LOG.event(
-                "debug",
-                COMPONENT_PER_APP,
-                "resolved_pid",
-                &[("pid", pid_s.as_str())],
-            );
-
-            Ok(Some(ResolvedCaptureTarget {
-                mode: CaptureMode::App {
-                    selected_app: Some(selection),
-                },
-                resolved_app_pid: Some(pid),
-            }))
-        }
+        CaptureMode::App { selected_app } => resolve_app_target(
+            selected_app,
+            render_device_id,
+            wait_for_audio,
+            stop,
+            recorder,
+            per_app_deps,
+        ),
     }
+}
+
+/// The process to capture for the selected app; `None` when the recording
+/// stopped while waiting for the app's audio.
+fn resolve_app_target(
+    selected_app: Option<AppSelector>,
+    render_device_id: Option<&str>,
+    wait_for_audio: bool,
+    stop: &AtomicBool,
+    recorder: &dyn RecorderPort,
+    per_app_deps: &per_app::Deps<'_>,
+) -> AppResult<Option<ResolvedCaptureTarget>> {
+    if !recorder.supports_app_capture() {
+        return Err(AppError::unsupported_platform("per-app recording"));
+    }
+    let selection = selected_app.ok_or_else(|| AppError::from_rule(CaptureError::NoAppSelected))?;
+    validate_app_selector_for_capture(&selection)?;
+
+    crate::recording::application::DEBUG_LOG.event(
+        "debug",
+        COMPONENT_PER_APP,
+        "resolve_pid",
+        &[(
+            "mode",
+            if wait_for_audio {
+                "wait_for_audio"
+            } else {
+                "no_wait"
+            },
+        )],
+    );
+    let pid = if wait_for_audio {
+        per_app::resolve_per_app_pid_wait_for_audio(
+            per_app_deps,
+            &selection,
+            render_device_id,
+            stop,
+        )?
+    } else {
+        Some(per_app::resolve_per_app_pid(
+            per_app_deps,
+            &selection,
+            render_device_id,
+        )?)
+    };
+    let Some(pid) = pid else {
+        return Ok(None);
+    };
+    let pid_s = pid.to_string();
+    crate::recording::application::DEBUG_LOG.event(
+        "debug",
+        COMPONENT_PER_APP,
+        "resolved_pid",
+        &[("pid", pid_s.as_str())],
+    );
+
+    Ok(Some(ResolvedCaptureTarget {
+        mode: CaptureMode::App {
+            selected_app: Some(selection),
+        },
+        resolved_app_pid: Some(pid),
+    }))
 }
 
 #[cfg(test)]
@@ -136,7 +159,10 @@ mod tests {
     struct Sessions(Vec<u32>);
 
     impl AudioSessionsPort for Sessions {
-        fn list_active_audio_session_pids(&self) -> AppResult<Vec<u32>> {
+        fn list_active_audio_session_pids(
+            &self,
+            _render_device_id: Option<&str>,
+        ) -> AppResult<Vec<u32>> {
             Ok(self.0.clone())
         }
 

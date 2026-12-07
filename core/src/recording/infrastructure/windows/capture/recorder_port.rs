@@ -54,16 +54,14 @@ impl RecorderPort for WindowsRecorder {
                             req.path,
                             out_spec,
                             req.mic_mode,
-                            req.render_device_id,
                             req.controls,
                         ),
                     )
                     .with_context(|| {
                         format!(
-                            "record_process_loopback_to_wav failed (pid={pid}, path={}, mic_mode={:?}, render_device_id={:?})",
+                            "record_process_loopback_to_wav failed (pid={pid}, path={}, mic_mode={:?})",
                             req.path.display(),
-                            req.mic_mode,
-                            req.render_device_id
+                            req.mic_mode
                         )
                     })
                 })

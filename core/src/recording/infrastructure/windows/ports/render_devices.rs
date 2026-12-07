@@ -9,7 +9,7 @@ impl RenderDevicesPort for WindowsRenderDevicesPort {
     fn list_render_devices(&self) -> AppResult<Vec<RenderDeviceInfo>> {
         let devices = anyhow_map::run("list render devices", || {
             anyhow_map::str_result(
-                crate::recording::infrastructure::windows::render_devices::list_render_devices(),
+                crate::recording::infrastructure::windows::endpoints::list_render_devices(),
             )
         })?;
         Ok(devices

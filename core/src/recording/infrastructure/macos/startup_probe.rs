@@ -67,7 +67,7 @@ fn probe_mic_format(host: &cpal::Host, output_sample_rate: Option<u32>) -> Strin
 
     // Match the recording path: the mic is opened at the system output rate.
     let target_sample_rate = output_sample_rate.unwrap_or(48_000);
-    match super::system_mix::choose_mic_config(&device, target_sample_rate) {
+    match super::microphone::choose_mic_config(&device, target_sample_rate) {
         Ok(supported) => {
             let config = supported.config();
             format!(

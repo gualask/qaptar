@@ -356,7 +356,10 @@ mod tests {
     }
 
     impl AudioSessionsPort for NoProcesses {
-        fn list_active_audio_session_pids(&self) -> AppResult<Vec<u32>> {
+        fn list_active_audio_session_pids(
+            &self,
+            _render_device_id: Option<&str>,
+        ) -> AppResult<Vec<u32>> {
             Ok(Vec::new())
         }
 

@@ -275,7 +275,11 @@ pub fn close_app_picker<S: RecordingHost>(state: &mut S) {
 
 pub fn refresh_apps<S: RecordingHost>(state: &mut S) {
     let screen = state.recording_mut();
-    match screen.system.list_apps(screen.apps_playing_only) {
+    let render_device_id = screen.render_device_id();
+    match screen
+        .system
+        .list_apps(screen.apps_playing_only, render_device_id.as_deref())
+    {
         Ok(apps) => screen.apps = apps,
         Err(error) => state.fail(error),
     }

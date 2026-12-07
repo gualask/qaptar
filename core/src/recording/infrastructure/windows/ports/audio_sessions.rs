@@ -7,10 +7,15 @@ use crate::shared::kernel::error::AppResult;
 pub struct WindowsAudioSessionsPort;
 
 impl AudioSessionsPort for WindowsAudioSessionsPort {
-    fn list_active_audio_session_pids(&self) -> AppResult<Vec<u32>> {
+    fn list_active_audio_session_pids(
+        &self,
+        render_device_id: Option<&str>,
+    ) -> AppResult<Vec<u32>> {
         anyhow_map::run("list active audio sessions", || {
             anyhow_map::str_result(
-                crate::recording::infrastructure::windows::audio_sessions::list_active_audio_session_pids(),
+                crate::recording::infrastructure::windows::audio_sessions::list_active_audio_session_pids(
+                    render_device_id,
+                ),
             )
             .context("list_active_audio_session_pids failed")
         })

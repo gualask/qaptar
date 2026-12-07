@@ -1,55 +1,42 @@
-use crate::shared::audio::{AudioSpec, SampleFormat};
+use crate::shared::audio::AudioSpec;
 
-use super::super::super::format::{CaptureFormat, parse_waveformatex_to_capture_format};
+use super::super::super::format::CaptureFormat;
+use super::super::client_init::initialize_in_mix_format;
 use super::super::event_handle::AutoResetEvent;
-use super::super::mix_format::get_and_prepare_mix_format;
+use crate::recording::infrastructure::windows::endpoints::{default_microphone, device_enumerator};
+use crate::shared::audio::dsp::FrameConverter;
 
 pub(super) struct MicInputChain {
     pub(super) client: windows::Win32::Media::Audio::IAudioClient,
     pub(super) capture: windows::Win32::Media::Audio::IAudioCaptureClient,
     pub(super) in_spec: CaptureFormat,
-    pub(super) processor: Option<crate::shared::audio::dsp::F32Processor>,
+    /// From the microphone's format to the render stream's; `None` when
+    /// they already match.
+    pub(super) converter: Option<FrameConverter>,
     pub(super) event: AutoResetEvent,
 }
 
 pub(super) fn create(master_spec: &AudioSpec) -> Result<MicInputChain, String> {
-    use windows::Win32::Media::Audio::{
-        IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture,
-        eConsole,
-    };
-    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+    use windows::Win32::Media::Audio::{IAudioCaptureClient, IAudioClient};
+    use windows::Win32::System::Com::CLSCTX_ALL;
 
-    let enumerator: IMMDeviceEnumerator =
-        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-            .map_err(|e| format!("CoCreateInstance(MMDeviceEnumerator) failed: {e:?}"))?;
-
-    let device = unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eConsole) }
-        .map_err(|e| format!("GetDefaultAudioEndpoint(eCapture) failed: {e:?}"))?;
+    let device = default_microphone(&device_enumerator()?)?;
     let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
         .map_err(|e| format!("Activate(IAudioClient) failed: {e:?}"))?;
 
-    let mic_mix = get_and_prepare_mix_format(&client, false, true)?;
-    let in_spec = unsafe { parse_waveformatex_to_capture_format(mic_mix.ptr)? };
+    let in_spec = initialize_in_mix_format(&client, false)?;
+    let mic_spec = AudioSpec {
+        sample_rate_hz: in_spec.sample_rate_hz,
+        channels: in_spec.channels,
+        sample_format: master_spec.sample_format,
+    };
+    let converter = if mic_spec == *master_spec {
+        None
+    } else {
+        Some(FrameConverter::create(mic_spec, *master_spec)?)
+    };
     let capture: IAudioCaptureClient = unsafe { client.GetService() }
         .map_err(|e| format!("mic IAudioClient.GetService(IAudioCaptureClient) failed: {e:?}"))?;
-
-    let processor = {
-        let mic_f32_spec = AudioSpec {
-            sample_rate_hz: in_spec.sample_rate_hz,
-            channels: in_spec.channels,
-            sample_format: SampleFormat::Float32,
-        };
-        if mic_f32_spec.sample_rate_hz == master_spec.sample_rate_hz
-            && mic_f32_spec.channels == master_spec.channels
-        {
-            None
-        } else {
-            Some(crate::shared::audio::dsp::F32Processor::create(
-                mic_f32_spec,
-                *master_spec,
-            )?)
-        }
-    };
 
     let event = AutoResetEvent::create()?;
     unsafe { client.SetEventHandle(event.raw()) }
@@ -59,7 +46,7 @@ pub(super) fn create(master_spec: &AudioSpec) -> Result<MicInputChain, String> {
         client,
         capture,
         in_spec,
-        processor,
+        converter,
         event,
     })
 }

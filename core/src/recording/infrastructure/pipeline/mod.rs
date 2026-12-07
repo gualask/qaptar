@@ -1,22 +1,19 @@
 use std::path::Path;
 
-use crate::shared::audio::dsp::{TpdfDither, seed_from_time};
+use crate::shared::audio::dsp::{FrameConverter, TpdfDither, seed_from_time};
 use crate::shared::audio::{AudioSpec, SampleFormat};
 use crate::shared::wav::WavWriter;
 
-mod mapping;
 mod output;
-mod resample;
 
+/// A capture stream on its way to the WAV: converted to the WAV's rate and
+/// channels, then encoded.
 pub struct AudioPipeline {
-    in_spec: AudioSpec,
     out_spec: AudioSpec,
+    converter: FrameConverter,
     writer: WavWriter,
-    resampler: Option<rubato::Async<f32>>,
     dither: Option<TpdfDither>,
-    pending: Vec<f32>,
-    pending_read: usize,
-    tmp_interleaved: Vec<f32>,
+    converted: Vec<f32>,
     tmp_pcm16: Vec<i16>,
 }
 
@@ -27,69 +24,100 @@ impl AudioPipeline {
             SampleFormat::Float32 => None,
         };
 
-        // Create the resampler before the writer so a resampler failure doesn't
+        // Create the converter before the writer so its failure doesn't
         // leave an empty WAV file on disk.
-        let resampler = resample::create_resampler(in_spec, out_spec)?;
-
+        let converter = FrameConverter::create(in_spec, out_spec)?;
         let writer =
             WavWriter::create(path, out_spec).map_err(|e| format!("wav create failed: {e:?}"))?;
 
         Ok(Self {
-            in_spec,
             out_spec,
+            converter,
             writer,
-            resampler,
             dither,
-            pending: Vec::new(),
-            pending_read: 0,
-            tmp_interleaved: Vec::new(),
+            converted: Vec::new(),
             tmp_pcm16: Vec::new(),
         })
     }
 
     pub fn push_interleaved_f32(&mut self, input: &[f32]) -> Result<(), String> {
-        let in_channels = self.in_spec.channels as usize;
-        let out_channels = self.out_spec.channels as usize;
-        if in_channels == 0 || out_channels == 0 {
-            return Err("invalid channel count".to_string());
-        }
-        if !input.len().is_multiple_of(in_channels) {
-            return Err("input buffer is not aligned to whole frames".to_string());
-        }
-
-        if self.resampler.is_none() {
-            self.tmp_interleaved.clear();
-            mapping::append_channel_mapped_interleaved(
-                &mut self.tmp_interleaved,
-                input,
-                in_channels,
-                out_channels,
-            );
-            return output::write_output_f32_interleaved(
-                &mut self.writer,
-                self.out_spec,
-                &mut self.tmp_pcm16,
-                &mut self.dither,
-                &self.tmp_interleaved,
-            );
-        }
-
-        mapping::append_channel_mapped_interleaved(
-            &mut self.pending,
-            input,
-            in_channels,
-            out_channels,
-        );
-        resample::process_pending_resample(self)
+        self.converted.clear();
+        self.converter.push(input, &mut self.converted)?;
+        self.write_converted()
     }
 
     pub fn finalize(mut self) -> Result<(), String> {
-        if self.resampler.is_some() {
-            resample::flush_pending_resample(&mut self)?;
-        }
+        self.converted.clear();
+        self.converter.flush(&mut self.converted)?;
+        self.write_converted()?;
         self.writer
             .finalize()
-            .map_err(|e| format!("wav finalize failed: {e:?}"))?;
-        Ok(())
+            .map_err(|e| format!("wav finalize failed: {e:?}"))
+    }
+
+    fn write_converted(&mut self) -> Result<(), String> {
+        if self.converted.is_empty() {
+            return Ok(());
+        }
+        output::write_output_f32_interleaved(
+            &mut self.writer,
+            self.out_spec,
+            &mut self.tmp_pcm16,
+            &mut self.dither,
+            &self.converted,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::wav::WavReader;
+
+    fn float(sample_rate_hz: u32, channels: u16) -> AudioSpec {
+        AudioSpec {
+            sample_rate_hz,
+            channels,
+            sample_format: SampleFormat::Float32,
+        }
+    }
+
+    /// Pushes `callbacks` through a pipeline into a WAV and reads it back.
+    fn written(
+        name: &str,
+        in_spec: AudioSpec,
+        out_spec: AudioSpec,
+        callbacks: &[&[f32]],
+    ) -> Vec<f32> {
+        let path =
+            std::env::temp_dir().join(format!("qaptar-pipeline-{name}-{}.wav", std::process::id()));
+        let mut pipeline = AudioPipeline::create(&path, in_spec, out_spec).unwrap();
+        for callback in callbacks {
+            pipeline.push_interleaved_f32(callback).unwrap();
+        }
+        pipeline.finalize().unwrap();
+        let samples = WavReader::open(&path)
+            .unwrap()
+            .read_all_f32_interleaved()
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        samples
+    }
+
+    #[test]
+    fn a_surround_capture_is_written_as_its_stereo_downmix() {
+        // FL FR FC LFE SL SR, with speech on the centre only.
+        let samples = written(
+            "downmix",
+            float(48_000, 6),
+            float(48_000, 2),
+            &[&[0., 0., 1., 0., 0., 0.]],
+        );
+        let side = std::f32::consts::FRAC_1_SQRT_2 / (1. + std::f32::consts::SQRT_2);
+        assert_eq!(samples.len(), 2);
+        assert!(
+            samples.iter().all(|s| (s - side).abs() < 1e-6),
+            "{samples:?}"
+        );
     }
 }

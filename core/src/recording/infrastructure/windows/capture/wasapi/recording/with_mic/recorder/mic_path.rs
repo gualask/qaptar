@@ -1,9 +1,13 @@
 use crate::recording::domain::LevelMeterSource;
 use crate::recording::domain::RecordingControls;
 
+use super::super::diagnostics::MixDiagnostics;
 use super::super::meter;
+use super::super::sync_controller::PacketSyncStats;
 use super::{Recorder, log_mic_sync_offset_established, qpc_to_sample_index};
-use crate::recording::infrastructure::windows::capture::wasapi::capture_reader::drain_capture_packets_into_f32;
+use crate::recording::infrastructure::windows::capture::wasapi::capture_reader::{
+    TimestampedCapturePacket, drain_capture_packets_into_f32,
+};
 
 /// Emits mic meter updates using post-gate mic samples.
 fn emit_mic_meter(
@@ -41,88 +45,121 @@ impl<'a> Recorder<'a> {
         let Some(mic_chain) = self.mic_chain.as_ref() else {
             return Ok(());
         };
-        if let Err(e) = drain_capture_packets_into_f32(
+        match drain_capture_packets_into_f32(
             &mic_chain.capture,
             mic_chain.in_spec,
             &mut self.mic_packets,
         ) {
-            if self
-                .controls
-                .stop
-                .load(std::sync::atomic::Ordering::Relaxed)
+            Ok(()) => {}
+            Err(_)
+                if self
+                    .controls
+                    .stop
+                    .load(std::sync::atomic::Ordering::Relaxed) =>
             {
                 return Ok(());
             }
-            return Err(e);
+            Err(e) => return Err(e),
         }
 
-        for packet in self.mic_packets.iter() {
-            let raw_packet_index = qpc_to_sample_index(
-                packet.qpc_position_100ns,
-                self.master_spec.sample_rate_hz,
-                self.out_channels,
-            );
-            // Offset is established once when we have enough render timeline context.
-            if let Some(offset) = self.sync_controller.establish_offset_from_mic(
-                self.last_render_sample_index,
-                raw_packet_index,
-                &mut self.mic_timeline,
-            ) {
-                log_mic_sync_offset_established(offset);
-            }
-            let packet_index = self.sync_controller.apply_offset(raw_packet_index);
+        let packets = std::mem::take(&mut self.mic_packets);
+        let queued = packets
+            .iter()
+            .try_for_each(|packet| self.queue_mic_packet(packet, mic_allowed));
+        self.mic_packets = packets;
+        queued
+    }
 
-            let mut pushed_slice: &[f32] = &packet.samples;
-            if let Some(processor) = self
-                .mic_chain
-                .as_mut()
-                .and_then(|mic_chain| mic_chain.processor.as_mut())
-            {
-                // Optional mic resample/downmix path (profile dependent).
+    /// Converts one mic packet to the master format, reports its level and,
+    /// when the mic is allowed, queues it at its place on the render timeline.
+    fn queue_mic_packet(
+        &mut self,
+        packet: &TimestampedCapturePacket,
+        mic_allowed: bool,
+    ) -> Result<(), String> {
+        let packet_index = self.mic_timeline_index(packet.qpc_position_100ns);
+
+        let converter = self
+            .mic_chain
+            .as_mut()
+            .and_then(|mic_chain| mic_chain.converter.as_mut());
+        let pushed_slice: &[f32] = match converter {
+            Some(converter) => {
                 self.mic_converted.clear();
-                processor.push(&packet.samples, &mut self.mic_converted)?;
-                pushed_slice = &self.mic_converted;
+                converter.push(&packet.samples, &mut self.mic_converted)?;
+                &self.mic_converted
             }
+            None => &packet.samples,
+        };
 
-            if !pushed_slice.is_empty() {
-                self.diagnostics.mic_pushed_samples = self
-                    .diagnostics
-                    .mic_pushed_samples
-                    .saturating_add(pushed_slice.len());
-                if mic_allowed {
-                    let sync = self.sync_controller.push_timed_packet(
-                        &mut self.mic_timeline,
-                        packet_index,
-                        pushed_slice,
-                    );
-                    self.diagnostics.dropped_samples = self
-                        .diagnostics
-                        .dropped_samples
-                        .saturating_add(sync.dropped_samples);
-                    self.diagnostics.sync_gap_samples = self
-                        .diagnostics
-                        .sync_gap_samples
-                        .saturating_add(sync.gap_samples);
-                    self.diagnostics.sync_jitter_absorbed_samples = self
-                        .diagnostics
-                        .sync_jitter_absorbed_samples
-                        .saturating_add(sync.jitter_absorbed_samples);
-                }
-                self.diagnostics.queue_high_water_samples = self
-                    .diagnostics
-                    .queue_high_water_samples
-                    .max(self.mic_timeline.available());
-            }
-
-            emit_mic_meter(
-                self.controls,
-                &mut self.mic_meter,
-                self.gains.mic,
-                mic_allowed,
-                pushed_slice,
-            );
+        emit_mic_meter(
+            self.controls,
+            &mut self.mic_meter,
+            self.gains.mic,
+            mic_allowed,
+            pushed_slice,
+        );
+        if pushed_slice.is_empty() {
+            return Ok(());
         }
 
+        let sync = if mic_allowed {
+            self.sync_controller.push_timed_packet(
+                &mut self.mic_timeline,
+                packet_index,
+                pushed_slice,
+            )
+        } else {
+            PacketSyncStats::default()
+        };
+        count_mic_push(
+            &mut self.diagnostics,
+            pushed_slice.len(),
+            sync,
+            self.mic_timeline.available(),
+        );
         Ok(())
     }
+
+    /// Where a packet captured at `qpc_position_100ns` falls on the render
+    /// timeline. The offset between the two clocks is established once, when
+    /// there is enough render timeline context.
+    fn mic_timeline_index(&mut self, qpc_position_100ns: u64) -> i64 {
+        let raw_packet_index = qpc_to_sample_index(
+            qpc_position_100ns,
+            self.master_spec.sample_rate_hz,
+            self.out_channels,
+        );
+        if let Some(offset) = self.sync_controller.establish_offset_from_mic(
+            self.last_render_sample_index,
+            raw_packet_index,
+            &mut self.mic_timeline,
+        ) {
+            log_mic_sync_offset_established(offset);
+        }
+        self.sync_controller.apply_offset(raw_packet_index)
+    }
+}
+
+/// Counts one converted mic packet in the window diagnostics; `sync` is empty
+/// when the gate kept the packet out of the queue.
+fn count_mic_push(
+    diagnostics: &mut MixDiagnostics,
+    pushed_samples: usize,
+    sync: PacketSyncStats,
+    queued_samples: usize,
+) {
+    diagnostics.mic_pushed_samples = diagnostics
+        .mic_pushed_samples
+        .saturating_add(pushed_samples);
+    diagnostics.dropped_samples = diagnostics
+        .dropped_samples
+        .saturating_add(sync.dropped_samples);
+    diagnostics.sync_gap_samples = diagnostics
+        .sync_gap_samples
+        .saturating_add(sync.gap_samples);
+    diagnostics.sync_jitter_absorbed_samples = diagnostics
+        .sync_jitter_absorbed_samples
+        .saturating_add(sync.jitter_absorbed_samples);
+    diagnostics.queue_high_water_samples = diagnostics.queue_high_water_samples.max(queued_samples);
 }

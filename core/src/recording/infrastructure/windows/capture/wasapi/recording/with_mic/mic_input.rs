@@ -17,7 +17,7 @@ pub(super) fn mic_allowed(
                 (true, None)
             } else if last_gate_check.elapsed() >= gate_interval {
                 *last_gate_check = Instant::now();
-                match crate::recording::infrastructure::windows::mic_gating::find_active_pid_on_default_capture_endpoint(pids) {
+                match crate::recording::infrastructure::windows::audio_sessions::find_active_pid_on_default_capture_endpoint(pids) {
                     Ok(Some(matched_pid)) => {
                         *mic_gate_state = true;
                         (true, Some(matched_pid))

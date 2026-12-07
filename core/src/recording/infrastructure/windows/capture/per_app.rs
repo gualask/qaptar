@@ -4,7 +4,6 @@ use crate::recording::domain::{MicMode, RecordingControls};
 use crate::shared::audio::AudioSpec;
 
 const COMPONENT: &str = "per_app";
-const RENDER_STREAM_ALL_ZERO_TAG: &str = "render_stream_all_zero";
 
 /// Candidate PID set used by mic auto-gate when capturing a process tree.
 struct MicGateCandidates {
@@ -31,97 +30,41 @@ pub fn record_process_loopback_to_wav(
     path: &Path,
     out_spec: AudioSpec,
     mic_mode: MicMode,
-    render_device_id: Option<&str>,
-    controls: &RecordingControls,
-) -> Result<(), String> {
-    record_process_loopback_to_wav_impl(pid, path, out_spec, mic_mode, render_device_id, controls)
-}
-
-/// Windows implementation entry point for per-process loopback recording.
-fn record_process_loopback_to_wav_impl(
-    pid: u32,
-    path: &Path,
-    out_spec: AudioSpec,
-    mic_mode: MicMode,
-    render_device_id: Option<&str>,
     controls: &RecordingControls,
 ) -> Result<(), String> {
     use crate::recording::infrastructure::windows::capture::activation;
     use crate::recording::infrastructure::windows::capture::wasapi;
-    use std::sync::atomic::Ordering;
 
     let _com = crate::recording::infrastructure::windows::com::ComMtaGuard::new()?;
     let pid_s = pid.to_string();
     let mic_gate_candidates = collect_and_log_mic_gate_candidates(pid, mic_mode, pid_s.as_str());
 
-    let mut attempts: Vec<Option<&str>> = vec![render_device_id];
-    if render_device_id.is_none() {
-        attempts.push(Some("communications"));
-    }
+    crate::recording::application::DEBUG_LOG.event(
+        "debug",
+        COMPONENT,
+        "starting_capture",
+        &[("pid", pid_s.as_str())],
+    );
+    let client = activation::activate_process_loopback_audio_client(pid)?;
+    crate::recording::application::DEBUG_LOG.event(
+        "debug",
+        COMPONENT,
+        "activated_process_loopback",
+        &[],
+    );
 
-    let mut first_attempt_error: Option<String> = None;
-
-    for attempt_device_id in attempts {
-        let device_label = attempt_device_id.unwrap_or("<default>");
-        crate::recording::application::DEBUG_LOG.event(
-            "debug",
-            COMPONENT,
-            "starting_capture",
-            &[("pid", pid_s.as_str()), ("render_device_id", device_label)],
-        );
-
-        let client = activation::activate_process_loopback_audio_client(pid)?;
-        crate::recording::application::DEBUG_LOG.event(
-            "debug",
-            COMPONENT,
-            "activated_process_loopback",
-            &[("render_device_id", device_label)],
-        );
-
-        let render_fmt = resolve_render_format_and_init_process_client(&client, attempt_device_id)?;
-
-        let result = run_with_process_liveness_watcher(pid, controls, || {
-            wasapi::record_initialized_shared_client_to_wav(
-                &client,
-                wasapi::RecordingRequest {
-                    path,
-                    out_spec,
-                    mic_mode,
-                    mic_gate_pids: mic_gate_candidates.as_ref().map(|c| c.pids.as_slice()),
-                    controls,
-                },
-                render_fmt,
-            )
-        });
-
-        match result {
-            Ok(()) => return Ok(()),
-            Err(err)
-                if render_device_id.is_none()
-                    && attempt_device_id.is_none()
-                    && is_render_stream_all_zero_error(err.as_str())
-                    && !controls.stop.load(Ordering::Relaxed) =>
-            {
-                crate::recording::application::DEBUG_LOG.event(
-                    "debug",
-                    COMPONENT,
-                    "retry_capture_with_communications_endpoint",
-                    &[("reason", err.as_str())],
-                );
-                first_attempt_error = Some(err);
-            }
-            Err(err) => {
-                if let Some(first_err) = first_attempt_error {
-                    return Err(format!(
-                        "{first_err}; retry on communications endpoint failed: {err}"
-                    ));
-                }
-                return Err(err);
-            }
-        }
-    }
-
-    Err(first_attempt_error.unwrap_or_else(|| "capture attempt failed".to_string()))
+    run_with_process_liveness_watcher(pid, controls, || {
+        wasapi::record_process_loopback_to_wav(
+            &client,
+            wasapi::RecordingRequest {
+                path,
+                out_spec,
+                mic_mode,
+                mic_gate_pids: mic_gate_candidates.as_ref().map(|c| c.pids.as_slice()),
+                controls,
+            },
+        )
+    })
 }
 
 /// Builds and logs PID candidates for mic auto-gate mode.
@@ -158,111 +101,6 @@ fn collect_and_log_mic_gate_candidates(
     Some(candidates)
 }
 
-/// Resolves render mix format from selected endpoint and initializes process loopback client.
-fn resolve_render_format_and_init_process_client(
-    client: &windows::Win32::Media::Audio::IAudioClient,
-    render_device_id: Option<&str>,
-) -> Result<crate::recording::infrastructure::windows::capture::wasapi::CaptureFormat, String> {
-    use crate::recording::infrastructure::windows::capture::wasapi;
-    use windows::Win32::Media::Audio::{IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator};
-    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
-
-    let use_event_callback = true;
-
-    // First preference: process-loopback client's own mix format.
-    // On some systems this is required to avoid silent capture.
-    match wasapi::get_mix_format_ptr(client) {
-        Ok(process_mix) => {
-            let process_fmt =
-                unsafe { wasapi::parse_waveformatex_to_capture_format(process_mix.ptr)? };
-            crate::recording::application::DEBUG_LOG.event(
-                "debug",
-                COMPONENT,
-                "initialize_process_client_with_process_mix_format",
-                &[],
-            );
-            match wasapi::initialize_shared_client(
-                client,
-                process_mix.ptr,
-                false,
-                use_event_callback,
-            ) {
-                Ok(()) => return Ok(process_fmt),
-                Err(process_mix_err) => {
-                    crate::recording::application::DEBUG_LOG.event(
-                        "debug",
-                        COMPONENT,
-                        "initialize_process_client_process_mix_failed",
-                        &[("error", process_mix_err.as_str())],
-                    );
-                }
-            }
-        }
-        Err(_) => {
-            crate::recording::application::DEBUG_LOG.event(
-                "debug",
-                COMPONENT,
-                "process_mix_format_unavailable",
-                &[],
-            );
-        }
-    }
-
-    // Fallback: selected render endpoint mix format.
-    let enumerator: IMMDeviceEnumerator =
-        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-            .map_err(|e| format!("CoCreateInstance(MMDeviceEnumerator) failed: {e:?}"))?;
-
-    let device = crate::recording::infrastructure::windows::render_devices::resolve_render_device(
-        &enumerator,
-        render_device_id,
-    )?;
-
-    let render_client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
-        .map_err(|e| format!("render Activate(IAudioClient) failed: {e:?}"))?;
-
-    crate::recording::application::DEBUG_LOG.event(
-        "debug",
-        COMPONENT,
-        "query_render_device_mix_format",
-        &[("render_device_id", render_device_id.unwrap_or("<default>"))],
-    );
-    let render_mix = wasapi::get_mix_format_ptr(&render_client)?;
-    let render_fmt = unsafe { wasapi::parse_waveformatex_to_capture_format(render_mix.ptr)? };
-    crate::recording::application::DEBUG_LOG.event(
-        "debug",
-        COMPONENT,
-        "initialize_process_client_with_render_mix_format",
-        &[],
-    );
-
-    // Try without LOOPBACK first (process-loopback is already selected at activation time).
-    // Some systems still require LOOPBACK at Initialize; retry with LOOPBACK for compatibility.
-    if let Err(first_err) =
-        wasapi::initialize_shared_client(client, render_mix.ptr, false, use_event_callback)
-    {
-        crate::recording::application::DEBUG_LOG.event(
-            "debug",
-            COMPONENT,
-            "initialize_process_client_retry_with_loopback_flag",
-            &[("first_error", first_err.as_str())],
-        );
-        wasapi::initialize_shared_client(client, render_mix.ptr, true, use_event_callback).map_err(
-            |second_err| {
-                format!(
-                    "process-loopback Initialize failed without LOOPBACK ({first_err}) and with LOOPBACK ({second_err})"
-                )
-            },
-        )?;
-    }
-    Ok(render_fmt)
-}
-
-fn is_render_stream_all_zero_error(err: &str) -> bool {
-    err.contains(RENDER_STREAM_ALL_ZERO_TAG)
-}
-
-/// Runs recording with a best-effort watcher that stops when target PID exits.
 fn run_with_process_liveness_watcher<F>(
     pid: u32,
     controls: &RecordingControls,

@@ -1,13 +1,12 @@
-//! Shared recording entry points for WASAPI loopback clients.
+//! Shared recording entry point for WASAPI loopback clients.
 
 use std::path::Path;
 
-use super::format::{CaptureFormat, parse_waveformatex_to_capture_format};
 use crate::recording::domain::{MicMode, RecordingControls};
-use crate::shared::audio::AudioSpec;
+use crate::shared::audio::{AudioSpec, SampleFormat};
 
+mod client_init;
 mod event_handle;
-pub(crate) mod mix_format;
 mod render_only;
 mod with_mic;
 
@@ -16,7 +15,7 @@ mod with_mic;
 pub struct RecordingRequest<'a> {
     /// Destination WAV path.
     pub path: &'a Path,
-    /// Output file spec after optional DSP/downsampling.
+    /// The WAV's format.
     pub out_spec: AudioSpec,
     /// Microphone policy (`Off`, `On`, `Auto`/gated).
     pub mic_mode: MicMode,
@@ -26,32 +25,39 @@ pub struct RecordingRequest<'a> {
     pub controls: &'a RecordingControls,
 }
 
-/// Records from an already initialized shared loopback client.
-///
-/// `render_fmt` must match the format used when initializing `client`.
-pub fn record_initialized_shared_client_to_wav(
+/// Records the loopback of a render endpoint, opened in its mix format.
+pub fn record_endpoint_loopback_to_wav(
     client: &windows::Win32::Media::Audio::IAudioClient,
     request: RecordingRequest<'_>,
-    render_fmt: CaptureFormat,
+) -> Result<(), String> {
+    let render_fmt = client_init::initialize_in_mix_format(client, true)?;
+    record(client, request, render_fmt)
+}
+
+/// Records an activated process loopback `client`, opened in the WAV's rate
+/// and channels as float, so the recorder only mixes and encodes.
+pub fn record_process_loopback_to_wav(
+    client: &windows::Win32::Media::Audio::IAudioClient,
+    request: RecordingRequest<'_>,
+) -> Result<(), String> {
+    let spec = AudioSpec {
+        sample_format: SampleFormat::Float32,
+        ..request.out_spec
+    };
+    let render_fmt = client_init::initialize_process_loopback(client, spec)?;
+    record(client, request, render_fmt)
+}
+
+/// Records the opened loopback `client`, mixing in the microphone unless it
+/// is off.
+fn record(
+    client: &windows::Win32::Media::Audio::IAudioClient,
+    request: RecordingRequest<'_>,
+    render_fmt: super::format::CaptureFormat,
 ) -> Result<(), String> {
     if request.mic_mode == MicMode::Off {
         return render_only::record_render_only_to_wav(client, request, render_fmt);
     }
 
     with_mic::record_with_mic_to_wav(client, request, render_fmt)
-}
-
-/// Initializes loopback capture format and records to WAV.
-///
-/// This is the high-level entry point for shared-loopback clients.
-pub fn record_shared_loopback_client_to_wav(
-    client: &windows::Win32::Media::Audio::IAudioClient,
-    request: RecordingRequest<'_>,
-    render_loopback: bool,
-) -> Result<(), String> {
-    let use_event_callback = true;
-    let render_mix =
-        mix_format::get_and_prepare_mix_format(client, render_loopback, use_event_callback)?;
-    let render_fmt = unsafe { parse_waveformatex_to_capture_format(render_mix.ptr)? };
-    record_initialized_shared_client_to_wav(client, request, render_fmt)
 }

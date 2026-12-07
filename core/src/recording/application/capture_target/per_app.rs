@@ -14,11 +14,12 @@ pub struct Deps<'a> {
 pub fn resolve_per_app_pid(
     deps: &Deps<'_>,
     selection: &crate::recording::domain::AppSelector,
+    render_device_id: Option<&str>,
 ) -> AppResult<u32> {
     let processes = deps.processes.list_processes()?;
     let active = deps
         .audio_sessions
-        .list_active_audio_session_pids()
+        .list_active_audio_session_pids(render_device_id)
         .unwrap_or_else(|_| Vec::new());
     let active_set: std::collections::HashSet<u32> = active.into_iter().collect();
 

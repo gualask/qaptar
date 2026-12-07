@@ -1,3 +1,23 @@
+//! The audio endpoints a recording uses: the output it captures, which the
+//! user may choose, and the microphone, always the default capture endpoint.
+
+use windows::Win32::Media::Audio::{IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+
+pub(crate) fn device_enumerator() -> Result<IMMDeviceEnumerator, String> {
+    unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+        .map_err(|e| format!("CoCreateInstance(MMDeviceEnumerator) failed: {e:?}"))
+}
+
+/// The microphone a recording mixes in: Qaptar offers no choice of input,
+/// so it is the default capture endpoint for the console role.
+pub(crate) fn default_microphone(enumerator: &IMMDeviceEnumerator) -> Result<IMMDevice, String> {
+    use windows::Win32::Media::Audio::{eCapture, eConsole};
+
+    unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eConsole) }
+        .map_err(|e| format!("GetDefaultAudioEndpoint(eCapture) failed: {e:?}"))
+}
+
 pub fn list_render_devices() -> Result<Vec<(String, String, bool, bool)>, String> {
     let _com = crate::recording::infrastructure::windows::com::ComMtaGuard::new()?;
 
@@ -5,23 +25,15 @@ pub fn list_render_devices() -> Result<Vec<(String, String, bool, bool)>, String
 }
 
 pub fn resolve_render_device(
-    enumerator: &windows::Win32::Media::Audio::IMMDeviceEnumerator,
+    enumerator: &IMMDeviceEnumerator,
     render_device_id: Option<&str>,
-) -> Result<windows::Win32::Media::Audio::IMMDevice, String> {
-    use windows::Win32::Media::Audio::{eCommunications, eConsole, eRender};
+) -> Result<IMMDevice, String> {
+    use windows::Win32::Media::Audio::{eConsole, eRender};
     use windows::core::PCWSTR;
 
-    match render_device_id {
+    match render_device_id.filter(|id| !id.trim().is_empty()) {
         None => unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
             .map_err(|e| format!("GetDefaultAudioEndpoint(eRender,eConsole) failed: {e:?}")),
-        Some(id) if id.trim().is_empty() => {
-            unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
-                .map_err(|e| format!("GetDefaultAudioEndpoint(eRender,eConsole) failed: {e:?}"))
-        }
-        Some("communications") => unsafe {
-            enumerator.GetDefaultAudioEndpoint(eRender, eCommunications)
-        }
-        .map_err(|e| format!("GetDefaultAudioEndpoint(eRender,eCommunications) failed: {e:?}")),
         Some(id) => {
             let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
             unsafe { enumerator.GetDevice(PCWSTR(wide.as_ptr())) }
@@ -34,14 +46,13 @@ unsafe fn list_render_devices_inner() -> Result<Vec<(String, String, bool, bool)
     unsafe {
         use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
         use windows::Win32::Media::Audio::{
-            DEVICE_STATE_ACTIVE, IMMDeviceEnumerator, MMDeviceEnumerator, eCommunications,
-            eConsole, eRender,
+            DEVICE_STATE_ACTIVE, eCommunications, eConsole, eRender,
         };
         use windows::Win32::System::Com::CoTaskMemFree;
+        use windows::Win32::System::Com::STGM_READ;
         use windows::Win32::System::Com::StructuredStorage::{
             PropVariantClear, PropVariantToStringAlloc,
         };
-        use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, STGM_READ};
         use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 
         fn pwstr_to_string_and_free(p: windows::core::PWSTR) -> Option<String> {
@@ -53,9 +64,7 @@ unsafe fn list_render_devices_inner() -> Result<Vec<(String, String, bool, bool)
             s
         }
 
-        let enumerator: IMMDeviceEnumerator =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                .map_err(|e| format!("CoCreateInstance(MMDeviceEnumerator) failed: {e:?}"))?;
+        let enumerator = device_enumerator()?;
 
         let default_console = enumerator
             .GetDefaultAudioEndpoint(eRender, eConsole)

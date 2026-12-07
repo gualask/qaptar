@@ -128,9 +128,6 @@ impl<'a> Recorder<'a> {
             .diagnostics
             .render_samples
             .saturating_add(packet.samples.len());
-        self.total_render_samples = self
-            .total_render_samples
-            .saturating_add(packet.samples.len());
         let packet_peak_abs = packet
             .samples
             .iter()
@@ -146,9 +143,6 @@ impl<'a> Recorder<'a> {
         self.diagnostics.render_non_silent_samples = self
             .diagnostics
             .render_non_silent_samples
-            .saturating_add(packet_non_silent);
-        self.total_render_non_silent_samples = self
-            .total_render_non_silent_samples
             .saturating_add(packet_non_silent);
         self.diagnostics.queue_high_water_samples = self
             .diagnostics

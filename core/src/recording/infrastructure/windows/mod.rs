@@ -2,10 +2,9 @@ pub mod audio_sessions;
 pub mod capture;
 pub mod com;
 pub mod diagnostics;
-pub mod mic_gating;
+pub mod endpoints;
 pub mod ports;
 pub mod processes;
-pub mod render_devices;
 
 use std::sync::Arc;
 
