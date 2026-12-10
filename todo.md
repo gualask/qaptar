@@ -23,7 +23,7 @@ Pattern in `backend/services/segmentation.py:608-860`:
 
 Logica pura, adatta a `domain/` in Rust con unit test.
 
-Runtime: VoiceStudio usa audio.cpp **via CLI come subprocess** (`backend/services/diarization_native.py`), con Sortformer **v1** 4spk Q8_0, pubblico su HF `audio-cpp/audio.cpp-gguf` (la v2.1 invece non è ridistribuibile). Il loro limite è 120 s (`MAX_V1_AUDIO_SECONDS`): da verificare se la v1 regge registrazioni lunghe di riunioni.
+Runtime: VoiceStudio usa audio.cpp **via CLI come subprocess** (`backend/services/diarization_native.py`), con Sortformer **v1** 4spk Q8_0, pubblico su HF `audio-cpp/audio.cpp-gguf`. Il loro limite è 120 s (`MAX_V1_AUDIO_SECONDS`). Letto il 2026-12-10 sulle card NVIDIA: la v1 è CC-BY-NC-4.0, lavora solo a file intero e dichiara un limite di circa 12 minuti su una GPU da 48 GB; la v2.1 è sotto NVIDIA Open Model License, che ne consente la ridistribuzione. Le prove con il diarizzatore della crate sono [più sotto](#trascrizione).
 
 ## Build Windows con transcribe.cpp (2026-12-06)
 
@@ -43,24 +43,28 @@ La build Windows passa su GitHub Actions ed è pubblicata nella pre-release `alp
 
 ## Revisione del codice e confronto con app simili (2026-12-09)
 
-Rilievi non ancora decisi. Ogni prova dice da dove viene: **riprodotto**, eseguito su macOS con `transcribe_probe` o con una misura; **codice**, letto e non eseguibile su macOS; **ricerca**, letto nei sorgenti o nella documentazione di altri progetti e non riverificato.
+Attività decise, con la casella, e rilievi non ancora decisi. Ogni prova dice da dove viene: **riprodotto**, eseguito su macOS con `transcribe_probe` o con una misura; **codice**, letto e non eseguibile su macOS; **ricerca**, letto nei sorgenti o nella documentazione di altri progetti e non riverificato. Sonda, script e riunioni simulate delle misure del 2026-12-10 sono in `.local/prove-2026-12-10/`.
 
 ### Trascrizione
 
-- Un blocco che il motore tronca ferma il run, e la ripresa fallisce di nuovo sullo stesso blocco: tenerne il testo parziale con un avviso?
-  - Riprodotto: 25 s di «La preghiamo di attendere» ripetuto 16 volte, con Cohere 03-2026, danno `status 19` (`OutputRepetition`), blocco in errore e testo parziale perso. L'header di transcribe.cpp dice che l'errore porta il testo parziale, come `OutputTruncated`, e che lo stesso audio dà lo stesso risultato. [Adattatore del motore](core/src/transcription/infrastructure/transcribe_cpp_engine/mod.rs)
-  - Riprodotto: con Cohere 2.0 lo stesso audio non dà errore e il testo ha 14 ripetizioni. Ricerca: Cohere 2 non ferma le ripetizioni e ha un tetto di 512 token per blocco, oltre il quale dà `OutputTruncated` ([documentazione di transcribe.cpp](https://github.com/handy-computer/transcribe.cpp/blob/main/docs/models/cohere-v2.md)); non riprodotto.
-  - Serve decidere che cosa fare del testo parziale: tenerlo con un avviso, o tagliare il blocco in un altro punto e riprovare.
-- Il rilevatore del parlato può saltare un blocco di parlato debole o lontano?
-  - Riprodotto il 2026-12-10 con `transcribe_probe`: sulla riunione vera di 20,5 minuti nessun blocco saltato e testo identico a quello senza rilevatore, con 2.0 e con nano; sul WAV con 80 s di zeri tra due parlati saltati i 2 blocchi di silenzio, e il nano non va più in loop; sui 319 s di parlato sintetico nessun blocco saltato. Non provato su parlato debole, lontano o coperto da rumore.
-  - Codice: un blocco va al modello se Silero, con le sue soglie predefinite, vi trova almeno un tratto di parlato; un blocco saltato resta senza testo e compare solo nel log. [Blocchi al motore](core/src/transcription/application/service/chunk_runner.rs)
-  - Serve una registrazione con parlato debole o lontano, per vedere nel log se salta blocchi con parole udibili.
+- [x] Far ascoltare al rilevatore del parlato ogni blocco a −20 dBFS RMS, lasciando al modello l'audio registrato — fatto quando: su macOS `transcribe_probe` non salta più i blocchi con parole della copia della riunione con riverbero forte e livello basso, e la riunione pulita dà lo stesso testo di prima ([Livello del rilevatore](core/src/transcription/domain/detector_level.rs))
+- [ ] Dividere in due un blocco che il motore tronca e ritrascrivere le metà; se una metà tronca ancora, tenerne il testo parziale con un avviso — fatto quando: su macOS `transcribe_probe` con il modello Veloce trascrive senza fermarsi il parlato sintetico accelerato 2,2 volte, e quello accelerato 3 volte finisce con il testo parziale e un avviso (`.local/prove-2026-12-10/trunc/`, [Blocchi al motore](core/src/transcription/application/service/chunk_runner.rs), [Motore](core/src/transcription/infrastructure/transcribe_cpp_engine/mod.rs))
+- Il rilevatore a livello normalizzato regge una registrazione vera di una persona lontana dal microfono?
+  - Riprodotto il 2026-12-10 con `transcribe_probe`, su copie simulate della riunione vera: con riverbero forte e livello basso (RT60 0,8 s, suono diretto 8 dB sotto il riverbero, −30 dB, SNR 15) i blocchi saltati passano da 10 a 1 su 38, quello rimasto senza parole, e la differenza dal testo pulito dal 34,3% al 16,2%; con il livello abbassato di 60 dB da 11 a 0 su 39. La riunione pulita dà lo stesso testo.
+  - Riprodotto il 2026-12-10 su 50 tipi di rumore reale (ESC-50, 30 s per tipo): abbassati di 30 dB, il rilevatore sente parlato in 5 tipi che prima saltava (cane, insetti, risate, starnuti, colpi alla porta), come già faceva in 4 a livello pieno; i due modelli non ci scrivono nulla, e il blocco riceve l'avviso di trascrizione vuota al posto di «saltato».
+  - Serve una registrazione vera di una persona lontana dal microfono in una stanza.
 - Controlli sul testo che non dipendono dal motore, al posto del filtro della sola punteggiatura?
   - Ricerca: Anarlog confronta per ogni blocco i secondi di parlato rilevati con il testo prodotto (`transcribe-core/src/coverage.rs`); Meetily scarta l'uscita sopra un rapporto di ripetizione di 0,7 (`whisper_engine/whisper_engine.rs`).
+  - Riprodotto il 2026-12-10 con il rilevatore a livello normalizzato: ogni blocco ha da 1,8 a 3,3 parole per secondo di parlato rilevato sulla riunione vera, mediana 2,6, e da 2,0 a 7,3 sulla copia con riverbero forte e livello basso; su questa e sulla copia abbassata di 60 dB un blocco con parlato rilevato resta senza parole.
+  - Riprodotto il 2026-12-10: su audio senza parlato il 2.0 non scrive nulla; il nano scrive in loop, da 272 a 506 parole per blocco, sugli zeri digitali, anche con dentro un solo campione o un clic. Il rilevatore salta quei blocchi.
   - Il rilevatore del parlato ora c'è e dice solo se un blocco ha parlato: serve decidere se usarne anche i secondi di parlato per questo confronto.
 - Diarizzazione con `DiarizeSession` della stessa crate, invece di audio.cpp come sottoprocesso?
   - Codice: la 0.6.0 collegata ha Sortformer e Nemotron-3-Diarization. Ricerca: Nemotron-3-Diarization distingue 8 parlanti, GGUF Q8_0 da 109 MB, licenza OpenMDW-1.1; il GGUF pubblicato da audio.cpp è Sortformer v1, CC-BY-NC-4.0. Vibe assegna ogni parola al turno che la copre di più, altrimenti al più vicino entro 1,5 s (`server/crates/vibe-server/src/server/speakers.rs`).
-  - Servono la lettura delle licenze dei modelli e una prova su una riunione a più voci; i tempi delle parole li dà Cohere 2, ma Qaptar oggi non li chiede.
+  - Ricerca del 2026-12-10, sui testi delle licenze. OpenMDW-1.1 consente uso commerciale e ridistribuzione, anche dei pesi convertiti, e non pone vincoli sull'uscita del modello; chi distribuisce i pesi allega la licenza e gli avvisi di origine; i diritti cessano per chi fa causa per brevetti o copyright sul modello. Sortformer v2.1 è sotto NVIDIA Open Model License: uso commerciale e ridistribuzione consentiti, con manleva a NVIDIA e aggiornamento unilaterale della licenza; distingue 4 parlanti e la sua card lo dice non adatto all'audio non inglese. Nessun dato pubblicato sull'italiano per nessuno dei due.
+  - Riprodotto il 2026-12-10 con Nemotron-3 Q8_0 su tre riunioni simulate con letture italiane di Multilingual LibriSpeech, a turni noti: con 3 parlanti nessuna confusione; con 5 il 4,3% del parlato va al parlante sbagliato e compare un sesto parlante che non c'è; con 8 il 3,0%. I turni sotto i 3 s vanno al parlante giusto 55 volte su 75. La riunione a 8 parlanti ripetuta fino a 3 ore: 8 parlanti, 5,0%. 20 minuti in 7 s su Metal e in 46 s sulla CPU con 4 thread.
+  - Riprodotto il 2026-12-10: `DiarizeSession::run` sull'audio intero occupa 1,7 GB per 1 ora e 4,6 GB per 3 ore; lo stesso audio dato a `stream` dieci secondi alla volta dà gli stessi turni con 0,9 GB per 3 ore, di cui circa 0,7 GB sono l'audio che la sonda tiene in memoria.
+  - Riprodotto il 2026-12-10 sulla riunione vera di 20,5 minuti: 3 parlanti, con 567, 360 e 211 s di parlato, 347 turni di cui 118 sotto il secondo; Metal e CPU danno gli stessi parlanti per il 99,8% del tempo. I parlanti erano tre.
+  - Serve una prova su una riunione vera a turni noti; i tempi delle parole li dà Cohere 2, ma Qaptar oggi non li chiede.
 - Uscita con i tempi: paragrafi, SRT, VTT, Markdown?
   - Codice: il testo finale è un paragrafo unico. [Unione dei chunk](core/src/transcription/domain/merge_chunks.rs)
   - Ricerca: Vibe e Buzz vanno a capo a 2 s di pausa, Vibe anche a 600 caratteri (`desktop/src/lib/transcript-grouping.ts`); Vibe esporta txt, md, html, docx, pdf, srt, vtt, csv e json.
@@ -73,6 +77,7 @@ Rilievi non ancora decisi. Ogni prova dice da dove viene: **riprodotto**, esegui
   - Codice: motore e registrazione stanno nello stesso processo, quindi un crash del driver video chiuderebbe anche una registrazione in corso. Ricerca: Handy esegue il motore in un processo figlio e lo riavvia solo CPU dopo un errore della GPU (`src-tauri/src/engine_supervisor/`).
 - Anteprima live durante la registrazione con un modello streaming dello stesso motore, al posto di Whistle?
   - Ricerca: `nemotron-labs-unified-asr-0.6b` copre 25 lingue tra cui l'italiano, FLEURS italiano 3,28%, licenza OpenMDW-1.1.
+  - Ricerca del 2026-12-10: il 3,28% è la misura di transcribe.cpp sul GGUF Q8_0 a file intero; NVIDIA dichiara 2,30% a file intero e 2,98% con 1,12 s di latenza. Lo streaming ricalcola il contesto a sinistra a ogni passo. Il GGUF Q8_0 pesa 740 MB.
 - Riassunto locale della trascrizione?
   - Ricerca: Vibe e Meetily usano Ollama, dividendo il testo per stare nel contesto e riassumendo di nuovo i riassunti.
 
@@ -80,13 +85,7 @@ Rilievi non ancora decisi. Ogni prova dice da dove viene: **riprodotto**, esegui
 
 Misure su Apple Silicon con Metal.
 
-- Resampling a rapporto fisso con interpolazione `Nearest`?
-  - Riprodotto: da 48 a 16 kHz l'uscita è identica bit per bit e il resampling passa da 6,9 a 1,6 s per ora di audio; la decodifica intera di un'ora a 48 kHz stereo oggi prende 7,3 s. Per gli altri rapporti la documentazione di rubato chiede un `oversampling_factor` pari al numeratore del rapporto: non provato. [Resampler](core/src/shared/audio/dsp/resampler.rs)
-- Checkpoint riscritto per intero a ogni blocco: scriverlo in modo incrementale?
-  - Codice: a ogni blocco tutto il JSON, indentato e con `fsync`, con `options_used` ripetuto in ogni blocco. [Run store](core/src/transcription/infrastructure/run_store/mod.rs)
-  - Serve una misura su un run di tre ore.
-- Più blocchi per chiamata con `run_batch`?
-  - Riprodotto con i modelli precedenti: a gruppi di 8, +14% con Cohere 03-2026 e 0% con Parakeet. Non misurato con Cohere 2, su Vulkan e sulla CPU.
+- [ ] Resampling a rapporto fisso con interpolazione `Nearest` e `oversampling_factor` multiplo del numeratore del rapporto, 128 per i rapporti interi — fatto quando: da 48, 96, 32 e 8 a 16 kHz l'uscita è identica bit per bit a quella di oggi, e da 44,1 a 16 kHz e tra 44,1 e 48 kHz differisce da `Cubic` sulla stessa tabella per meno di −100 dB (`.local/prove-2026-12-10/lab/src/resample.rs`, [Resampler](core/src/shared/audio/dsp/resampler.rs))
 - Audio intero in memoria (230 MB per ora) e ridecodificato per intero a ogni ripresa: leggere dal WAV un blocco alla volta?
   - Ricerca: tra le app guardate solo noScribe decodifica a pacchetti.
 
@@ -97,7 +96,7 @@ Misure su Apple Silicon con Metal.
 - Cambio o scomparsa del dispositivo di uscita durante la registrazione: riaprire il flusso senza chiudere il file?
   - Codice: su Windows l'endpoint si risolve una volta all'avvio e un errore del flusso chiude la registrazione; su macOS il tap è legato all'UID del dispositivo iniziale. [Mix di sistema su Windows](core/src/recording/infrastructure/windows/capture/system_mix.rs) · [Tap su macOS](core/src/recording/infrastructure/macos/core_audio_tap.rs)
   - Ricerca: OBS riparte su `OnDefaultDeviceChanged` e riprova ogni 3 s dopo `AUDCLNT_E_DEVICE_INVALIDATED` (`plugins/win-wasapi/win-wasapi.cpp`); Screenpipe, Anarlog e Meetily riaprono a loro volta.
-  - Serve una prova su Windows e una su macOS cambiando uscita a registrazione avviata.
+  - Serve una prova su Windows e una su macOS cambiando uscita a registrazione avviata; su macOS serve un secondo dispositivo di uscita.
 - Thread di cattura Windows senza margine: priorità MMCSS, scrittura su disco e sonda delle sessioni fuori dal thread, conteggio dei buchi?
   - Codice: buffer WASAPI minimo (`hnsBufferDuration` 0), nessuna priorità, scrittura del WAV e, in modo Auto, enumerazione COM delle sessioni ogni 250 ms sullo stesso thread; `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY` non viene letto. [Apertura dei flussi](core/src/recording/infrastructure/windows/capture/wasapi/recording/client_init.rs) · [Lettura dei pacchetti](core/src/recording/infrastructure/windows/capture/wasapi/capture_reader.rs) · [Sonda del microfono](core/src/recording/infrastructure/windows/capture/wasapi/recording/with_mic/mic_input.rs)
   - Ricerca: OBS registra il thread con MMCSS «Audio».
