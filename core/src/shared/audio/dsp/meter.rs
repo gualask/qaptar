@@ -23,17 +23,7 @@ impl Meter {
     }
 
     pub fn update(&mut self, samples: &[f32]) -> Option<MeterLevels> {
-        if self.last_emit.elapsed() < self.interval {
-            return None;
-        }
-        self.last_emit = Instant::now();
-
-        let (rms_dbfs, peak_dbfs) = levels_dbfs_with_gain(samples, 1.0);
-        Some(MeterLevels {
-            ts_ms: now_ms(),
-            rms_dbfs,
-            peak_dbfs,
-        })
+        self.update_with_gain(samples, 1.0)
     }
 
     pub fn update_with_gain(&mut self, samples: &[f32], gain: f32) -> Option<MeterLevels> {
