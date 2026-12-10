@@ -59,7 +59,9 @@ fn levels_dbfs_with_gain(samples: &[f32], gain: f32) -> (f32, f32) {
     (amp_to_dbfs(rms_amp), amp_to_dbfs(peak_amp))
 }
 
-fn levels_amp(samples: &[f32]) -> (f32, f32) {
+/// The RMS and the peak of the samples, as amplitudes: both 0 when there are
+/// none.
+pub fn levels_amp(samples: &[f32]) -> (f32, f32) {
     if samples.is_empty() {
         return (0.0, 0.0);
     }

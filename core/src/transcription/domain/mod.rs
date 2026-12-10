@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+mod detector_level;
 mod errors;
 mod events;
 mod merge_chunks;
@@ -9,6 +10,7 @@ mod run_state;
 mod runs;
 mod transcript_filters;
 
+pub use detector_level::at_detector_level;
 pub use errors::{ModelError, RunError};
 pub use events::{EngineWarning, TranscriptionEvent};
 pub use merge_chunks::merge_chunks;

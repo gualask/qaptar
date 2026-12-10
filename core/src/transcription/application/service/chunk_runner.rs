@@ -14,8 +14,8 @@ use crate::transcription::application::types::{
 };
 use crate::transcription::domain::{
     CatalogItem, ChunkRunState, ChunkStatus, EngineWarning, Transcript, TranscriptionEvent,
-    TranscriptionOptions, TranscriptionRunState, catalog_file, chunk_number, filter_transcript,
-    final_text_if_complete, final_text_path, merge_chunks,
+    TranscriptionOptions, TranscriptionRunState, at_detector_level, catalog_file, chunk_number,
+    filter_transcript, final_text_if_complete, final_text_path, merge_chunks,
 };
 
 use super::TranscriptionService;
@@ -258,15 +258,16 @@ impl ChunkOutcome {
 }
 
 /// Transcribes a chunk in which the speech detector hears speech: on audio
-/// without speech a model can write words nobody said. The run keeps what
-/// `filter_transcript` leaves of the transcript.
+/// without speech a model can write words nobody said. The detector hears
+/// the chunk at its own level, the model as it was recorded. The run keeps
+/// what `filter_transcript` leaves of the transcript.
 fn transcribe_chunk(
     engine: &dyn TranscriptionEnginePort,
     req: TranscriptionEngineRequest<'_>,
 ) -> AppResult<ChunkOutcome> {
     let audio = req.audio_16khz_mono_f32;
     let audio_s = engine_audio_seconds(audio);
-    if !engine.has_speech(req.model, audio)? {
+    if !engine.has_speech(req.model, &at_detector_level(audio))? {
         return Ok(ChunkOutcome::NoSpeech { audio_s });
     }
     let (transcript, warning) = filter_transcript(engine.transcribe(req)?, audio_s);
@@ -275,6 +276,7 @@ fn transcribe_chunk(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::{ChunkOutcome, transcribe_chunk};
@@ -309,6 +311,50 @@ mod tests {
         }
     }
 
+    /// An engine that hears speech in every chunk, and keeps the audio its
+    /// detector and its model were given.
+    #[derive(Default)]
+    struct Recorder {
+        heard: Mutex<Vec<f32>>,
+        transcribed: Mutex<Vec<f32>>,
+    }
+
+    impl TranscriptionEnginePort for Recorder {
+        fn load(&self, _model: &ResolvedModel) -> AppResult<String> {
+            Ok("test".into())
+        }
+
+        fn has_speech(&self, _model: &ResolvedModel, audio: &[f32]) -> AppResult<bool> {
+            *self.heard.lock().unwrap() = audio.to_vec();
+            Ok(true)
+        }
+
+        fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<Transcript> {
+            *self.transcribed.lock().unwrap() = req.audio_16khz_mono_f32.to_vec();
+            Ok(Transcript {
+                text: "Parole.".into(),
+            })
+        }
+    }
+
+    fn transcribe(engine: &dyn TranscriptionEnginePort, audio: &[f32]) -> ChunkOutcome {
+        let model = ResolvedModel {
+            model: TranscriptionModel::Cohere,
+            path: "model.gguf".into(),
+            speech_detector: "detector.gguf".into(),
+        };
+        transcribe_chunk(
+            engine,
+            TranscriptionEngineRequest {
+                audio_16khz_mono_f32: audio,
+                model: &model,
+                options: &TranscriptionOptions::default(),
+                should_cancel: None,
+            },
+        )
+        .unwrap()
+    }
+
     /// The text kept and whether it came with a warning, or `None` for a
     /// chunk without speech; then the model's calls.
     fn run_chunk(
@@ -321,21 +367,7 @@ mod tests {
             speech,
             calls: AtomicUsize::new(0),
         };
-        let model = ResolvedModel {
-            model: TranscriptionModel::Cohere,
-            path: "model.gguf".into(),
-            speech_detector: "detector.gguf".into(),
-        };
-        let outcome = transcribe_chunk(
-            &engine,
-            TranscriptionEngineRequest {
-                audio_16khz_mono_f32: audio,
-                model: &model,
-                options: &TranscriptionOptions::default(),
-                should_cancel: None,
-            },
-        )
-        .unwrap();
+        let outcome = transcribe(&engine, audio);
         let kept = match outcome {
             ChunkOutcome::NoSpeech { .. } => None,
             ChunkOutcome::Transcribed(transcript, warning) => {
@@ -350,6 +382,23 @@ mod tests {
         let long = [0.0; 3 * 16_000];
 
         assert_eq!(run_chunk("Parole mai dette.", false, &long), (None, 0));
+    }
+
+    #[test]
+    fn the_detector_hears_a_weak_chunk_louder_and_the_model_as_recorded() {
+        let weak: Vec<f32> = [0.001, -0.001].repeat(8_000);
+        let engine = Recorder::default();
+
+        transcribe(&engine, &weak);
+
+        let heard = engine.heard.lock().unwrap();
+        assert_eq!(heard.len(), weak.len());
+        assert!(
+            heard.iter().all(|sample| (sample.abs() - 0.1).abs() < 1e-4),
+            "heard {:?}",
+            &heard[..2]
+        );
+        assert_eq!(*engine.transcribed.lock().unwrap(), weak);
     }
 
     #[test]
