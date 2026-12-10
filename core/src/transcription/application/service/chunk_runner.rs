@@ -16,7 +16,7 @@ use crate::transcription::domain::{
     CatalogItem, ChunkRunState, ChunkStatus, EngineWarning, Transcript, TranscriptionEvent,
     TranscriptionOptions, TranscriptionRunState, at_detector_level, catalog_file, chunk_number,
     filter_transcript, final_text_if_complete, final_text_path, halving_point, join_texts,
-    merge_chunks,
+    merge_chunks, without_loop,
 };
 
 use super::TranscriptionService;
@@ -300,7 +300,7 @@ fn transcribe_speech(
 /// Transcribes the two halves of a chunk the engine cut short as a whole:
 /// each half has for itself all the text the engine writes for a chunk.
 /// Says whether the engine cut a half short too; the transcript then keeps
-/// what the engine had written of that half.
+/// what the engine had written of that half before any loop.
 fn transcribe_halves(
     engine: &dyn TranscriptionEnginePort,
     req: TranscriptionEngineRequest<'_>,
@@ -319,7 +319,7 @@ fn transcribe_halves(
             Some(EngineTranscript::Whole(transcript)) => texts.push(transcript.text),
             Some(EngineTranscript::CutShort(written)) => {
                 partial = true;
-                texts.push(written.text);
+                texts.push(without_loop(written).text);
             }
         }
     }
@@ -432,6 +432,25 @@ mod tests {
         }
     }
 
+    /// An engine cut short on anything, after two words and a loop.
+    struct Looping;
+
+    impl TranscriptionEnginePort for Looping {
+        fn load(&self, _model: &ResolvedModel) -> AppResult<String> {
+            Ok("test".into())
+        }
+
+        fn has_speech(&self, _model: &ResolvedModel, _audio: &[f32]) -> AppResult<bool> {
+            Ok(true)
+        }
+
+        fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript> {
+            Ok(EngineTranscript::CutShort(Transcript {
+                text: format!("Parole dette{}", " e un".repeat(60)),
+            }))
+        }
+    }
+
     /// Thirty seconds of sound, the second half when `second_half` says so,
     /// with a pause of a tenth of a second at the middle.
     fn thirty_seconds(second_half: bool) -> Vec<f32> {
@@ -530,6 +549,21 @@ mod tests {
         let (words, warning, calls) = run_limited(10, &thirty_seconds(true));
 
         assert_eq!((words, calls), (20, 3));
+        assert!(
+            matches!(warning, Some(EngineWarning::PartialTranscript { .. })),
+            "{warning:?}"
+        );
+    }
+
+    #[test]
+    fn a_half_cut_short_in_a_loop_keeps_the_first_copy_of_the_loop() {
+        let ChunkOutcome::Transcribed(transcript, warning) =
+            transcribe(&Looping, &thirty_seconds(true))
+        else {
+            panic!("the chunk has speech");
+        };
+
+        assert_eq!(transcript.text, "Parole dette e un Parole dette e un");
         assert!(
             matches!(warning, Some(EngineWarning::PartialTranscript { .. })),
             "{warning:?}"

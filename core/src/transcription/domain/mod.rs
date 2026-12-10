@@ -30,7 +30,7 @@ pub use runs::{
     KEEP_RECENT_RUNS, RUN_LIST_LIMIT, TranscriptionRunListItem, checkpoint_is_recoverable,
     final_text_path,
 };
-pub use transcript_filters::filter_transcript;
+pub use transcript_filters::{filter_transcript, without_loop};
 
 /// The models Qaptar runs, both Cohere Transcribe 2. `Cohere` is the
 /// default: more accurate, and about three times slower than `CohereNano`.

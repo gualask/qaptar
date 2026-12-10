@@ -55,8 +55,9 @@ pub enum EngineWarning {
     /// audio, for the log.
     SuspiciousTranscript { details: String },
     /// The engine cut short the chunk's transcript, then that of one of
-    /// its halves: the run keeps what the engine had written. `details`
-    /// says how much audio, for the log.
+    /// its halves: the run keeps what the engine had written of the half
+    /// before it began to repeat itself. `details` says how much audio,
+    /// for the log.
     PartialTranscript { details: String },
 }
 

@@ -7,6 +7,68 @@ use super::{EngineWarning, Transcript};
 /// that was said, and an empty transcript is expected.
 const MIN_AUDIO_WITH_WORDS_S: f32 = 3.0;
 
+/// A block the model writes over and over is a loop, and not something said
+/// more than once, from this many copies...
+const MIN_LOOP_COPIES: usize = 3;
+/// ...that span at least this many characters: about the 32 tokens that
+/// transcribe.cpp asks of the loops it drops itself, for other models, from
+/// a decode that ran out of room.
+const MIN_LOOP_SPAN_CHARS: usize = 100;
+
+/// What the run keeps of a transcript the engine cut short: the text up to
+/// the first copy of the block the model began to repeat, when it did. A
+/// model in a loop writes on until the engine stops it, and what it writes
+/// once the loop has begun no longer follows the audio.
+pub fn without_loop(transcript: Transcript) -> Transcript {
+    let chars: Vec<char> = transcript.text.chars().collect();
+    let Some((start, block)) = first_loop(&chars) else {
+        return transcript;
+    };
+    let mut end = start + block;
+    // A copy that ends inside a word keeps the word whole.
+    let next_block = &chars[end..(end + block).min(chars.len())];
+    if !chars[end - 1].is_whitespace()
+        && let Some(rest_of_word) = next_block.iter().position(|c| c.is_whitespace())
+    {
+        end += rest_of_word;
+    }
+    let kept: String = chars[..end].iter().collect();
+    Transcript {
+        text: kept.trim_end().to_string(),
+    }
+}
+
+/// Where the first loop starts and how long its block is, in characters:
+/// the earliest stretch that repeats itself block after block for
+/// `MIN_LOOP_COPIES` copies and `MIN_LOOP_SPAN_CHARS`, with the shortest
+/// block that repeats from there.
+fn first_loop(chars: &[char]) -> Option<(usize, usize)> {
+    let mut first: Option<(usize, usize)> = None;
+    for block in 1..=chars.len() / MIN_LOOP_COPIES {
+        let span = MIN_LOOP_SPAN_CHARS.max(MIN_LOOP_COPIES * block);
+        // The characters in a row, from `at` on, equal to the one a block
+        // later: with the block they repeat, the stretch that loops.
+        let mut repeating = 0;
+        let mut start = None;
+        for at in (0..chars.len() - block).rev() {
+            repeating = if chars[at] == chars[at + block] {
+                repeating + 1
+            } else {
+                0
+            };
+            if repeating + block >= span {
+                start = Some(at);
+            }
+        }
+        if let Some(start) = start
+            && first.is_none_or(|(earliest, _)| start < earliest)
+        {
+            first = Some((start, block));
+        }
+    }
+    first
+}
+
 /// The transcript the run keeps of a chunk in which speech was heard, and
 /// the warning it deserves. On audio long enough to hold words, a
 /// transcript of punctuation alone says nothing and is dropped, without a
@@ -46,6 +108,57 @@ mod tests {
             other => panic!("not the filter's warning: {other}"),
         });
         (kept.text, details)
+    }
+
+    fn kept_without_loop(text: &str) -> String {
+        without_loop(Transcript { text: text.into() }).text
+    }
+
+    /// The model leaves a loop for another, or for scraps of words: the cut
+    /// is where the first one begins. The word the copy ends in stays whole:
+    /// here the loop is found from the last letter of «deve», which the
+    /// block ends with too.
+    #[test]
+    fn a_transcript_is_cut_after_the_first_copy_of_what_it_began_to_repeat() {
+        let said = "Il quadro di formazione è pronto, resta da capire chi deve";
+        let looped = format!(
+            "{said}{} di questo pre di pre di di{}",
+            " di pagare il precoce".repeat(28),
+            " di".repeat(150)
+        );
+
+        assert_eq!(
+            kept_without_loop(&looped),
+            format!("{said} di pagare il precoce")
+        );
+    }
+
+    #[test]
+    fn three_copies_of_a_long_block_are_a_loop() {
+        let said = "A maggio abbiamo sbagliato,";
+        let block = " i due sono già partiti, i due sono in partiti, i due vengono trovati,";
+        let looped = format!("{said}{} i due sono", block.repeat(3));
+
+        assert_eq!(kept_without_loop(&looped), format!("{said}{block}"));
+    }
+
+    #[test]
+    fn a_loop_is_found_in_a_language_written_without_spaces() {
+        let looped = format!("今日はありがとう{}", "ございます".repeat(30));
+
+        assert_eq!(kept_without_loop(&looped), "今日はありがとうございます");
+    }
+
+    #[test]
+    fn what_is_said_a_few_times_is_not_a_loop() {
+        for said in [
+            "No, no, no, no, no. Grazie mille, grazie mille, grazie mille.",
+            "La preghiamo di attendere. La preghiamo di attendere. La preghiamo di attendere.",
+            "il, il, i, i, il conto, il, i, il conto, il, di, marvi, i, il, il, il, con, di",
+            "",
+        ] {
+            assert_eq!(kept_without_loop(said), said);
+        }
     }
 
     #[test]
