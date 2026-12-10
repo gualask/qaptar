@@ -8,21 +8,31 @@ use crate::transcription::domain::{Transcript, TranscriptionRunState};
 const NO_SPACE_LANGUAGES: [&str; 2] = ["ja", "zh"];
 
 /// The run's text so far: the texts of the chunks that have one, in order,
-/// joined as Cohere's long-form transcription joins them.
+/// joined by `join_texts`.
 pub fn merge_chunks(state: &TranscriptionRunState) -> Transcript {
-    let separator = if NO_SPACE_LANGUAGES.contains(&state.base_options.language.as_str()) {
+    let texts = state
+        .chunks
+        .iter()
+        .filter_map(|chunk| Some(chunk.result.as_ref()?.text.as_str()));
+    Transcript {
+        text: join_texts(&state.base_options.language, texts),
+    }
+}
+
+/// The texts that say something, in order, joined as Cohere's long-form
+/// transcription joins them in `language`.
+pub fn join_texts<'a>(language: &str, texts: impl IntoIterator<Item = &'a str>) -> String {
+    let separator = if NO_SPACE_LANGUAGES.contains(&language) {
         ""
     } else {
         " "
     };
-    let text = state
-        .chunks
-        .iter()
-        .filter_map(|chunk| Some(chunk.result.as_ref()?.text.trim()))
+    texts
+        .into_iter()
+        .map(str::trim)
         .filter(|text| !text.is_empty())
         .collect::<Vec<_>>()
-        .join(separator);
-    Transcript { text }
+        .join(separator)
 }
 
 #[cfg(test)]

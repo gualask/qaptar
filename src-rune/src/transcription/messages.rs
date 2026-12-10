@@ -187,6 +187,11 @@ pub fn event_text(event: &TranscriptionEvent) -> String {
              dettagli."
                 .into()
         }
+        TranscriptionEvent::EngineWarning(EngineWarning::PartialTranscript { .. }) => {
+            "Trascrizione parziale per questo blocco: il motore l'ha troncata. Attiva il log \
+             diagnostico per i dettagli."
+                .into()
+        }
     }
 }
 
@@ -307,5 +312,19 @@ mod tests {
         assert!(matches!(event.level(), LogLevel::Warn));
         assert!(event.to_string().contains("kind=empty"));
         assert!(!event_text(&event).contains("kind=empty"));
+    }
+
+    #[test]
+    fn a_partial_transcript_is_a_warning_that_says_the_engine_cut_it() {
+        let event = TranscriptionEvent::EngineWarning(EngineWarning::PartialTranscript {
+            details: "cut short, 34.0 s of audio".into(),
+        });
+        assert!(matches!(event.level(), LogLevel::Warn));
+        assert!(event.to_string().contains("cut short, 34.0 s of audio"));
+        assert_eq!(
+            event_text(&event),
+            "Trascrizione parziale per questo blocco: il motore l'ha troncata. Attiva il log \
+             diagnostico per i dettagli."
+        );
     }
 }

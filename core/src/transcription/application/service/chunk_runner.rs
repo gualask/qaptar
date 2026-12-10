@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::{
-    ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionPorts,
-    engine_audio_seconds,
+    ENGINE_SAMPLE_RATE_HZ, EngineTranscript, ResolvedModel, TranscriptionEnginePort,
+    TranscriptionEngineRequest, TranscriptionPorts, engine_audio_seconds,
 };
 use crate::transcription::application::types::{
     OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionProgress,
@@ -15,7 +15,8 @@ use crate::transcription::application::types::{
 use crate::transcription::domain::{
     CatalogItem, ChunkRunState, ChunkStatus, EngineWarning, Transcript, TranscriptionEvent,
     TranscriptionOptions, TranscriptionRunState, at_detector_level, catalog_file, chunk_number,
-    filter_transcript, final_text_if_complete, final_text_path, merge_chunks,
+    filter_transcript, final_text_if_complete, final_text_path, halving_point, join_texts,
+    merge_chunks,
 };
 
 use super::TranscriptionService;
@@ -257,21 +258,73 @@ impl ChunkOutcome {
     }
 }
 
-/// Transcribes a chunk in which the speech detector hears speech: on audio
-/// without speech a model can write words nobody said. The detector hears
-/// the chunk at its own level, the model as it was recorded. The run keeps
-/// what `filter_transcript` leaves of the transcript.
+/// Transcribes a chunk in which the speech detector hears speech, in two
+/// halves when the engine cuts it short as a whole. The run keeps what
+/// `filter_transcript` leaves of the transcript, with a warning when it is
+/// partial: the engine cut a half short too.
 fn transcribe_chunk(
     engine: &dyn TranscriptionEnginePort,
     req: TranscriptionEngineRequest<'_>,
 ) -> AppResult<ChunkOutcome> {
-    let audio = req.audio_16khz_mono_f32;
-    let audio_s = engine_audio_seconds(audio);
-    if !engine.has_speech(req.model, &at_detector_level(audio))? {
-        return Ok(ChunkOutcome::NoSpeech { audio_s });
-    }
-    let (transcript, warning) = filter_transcript(engine.transcribe(req)?, audio_s);
+    let audio_s = engine_audio_seconds(req.audio_16khz_mono_f32);
+    let (transcript, partial) = match transcribe_speech(engine, req)? {
+        None => return Ok(ChunkOutcome::NoSpeech { audio_s }),
+        Some(EngineTranscript::Whole(transcript)) => (transcript, false),
+        Some(EngineTranscript::CutShort(_)) => transcribe_halves(engine, req)?,
+    };
+    let (transcript, suspicious) = filter_transcript(transcript, audio_s);
+    let warning = if partial {
+        Some(EngineWarning::PartialTranscript {
+            details: format!("cut short, {audio_s:.1} s of audio"),
+        })
+    } else {
+        suspicious
+    };
     Ok(ChunkOutcome::Transcribed(transcript, warning))
+}
+
+/// What the model writes for the request's audio, or `None` when the speech
+/// detector hears no speech in it: on audio without speech a model can
+/// write words nobody said. The detector hears the audio at its own level,
+/// the model as it was recorded.
+fn transcribe_speech(
+    engine: &dyn TranscriptionEnginePort,
+    req: TranscriptionEngineRequest<'_>,
+) -> AppResult<Option<EngineTranscript>> {
+    if !engine.has_speech(req.model, &at_detector_level(req.audio_16khz_mono_f32))? {
+        return Ok(None);
+    }
+    engine.transcribe(req).map(Some)
+}
+
+/// Transcribes the two halves of a chunk the engine cut short as a whole:
+/// each half has for itself all the text the engine writes for a chunk.
+/// Says whether the engine cut a half short too; the transcript then keeps
+/// what the engine had written of that half.
+fn transcribe_halves(
+    engine: &dyn TranscriptionEnginePort,
+    req: TranscriptionEngineRequest<'_>,
+) -> AppResult<(Transcript, bool)> {
+    let audio = req.audio_16khz_mono_f32;
+    let (first, second) = audio.split_at(halving_point(audio, ENGINE_SAMPLE_RATE_HZ));
+    let mut texts = Vec::new();
+    let mut partial = false;
+    for half in [first, second] {
+        let half = TranscriptionEngineRequest {
+            audio_16khz_mono_f32: half,
+            ..req
+        };
+        match transcribe_speech(engine, half)? {
+            None => {}
+            Some(EngineTranscript::Whole(transcript)) => texts.push(transcript.text),
+            Some(EngineTranscript::CutShort(written)) => {
+                partial = true;
+                texts.push(written.text);
+            }
+        }
+    }
+    let text = join_texts(&req.options.language, texts.iter().map(String::as_str));
+    Ok((Transcript { text }, partial))
 }
 
 #[cfg(test)]
@@ -282,9 +335,11 @@ mod tests {
     use super::{ChunkOutcome, transcribe_chunk};
     use crate::shared::kernel::error::AppResult;
     use crate::transcription::application::ports::{
-        ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest,
+        EngineTranscript, ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest,
     };
-    use crate::transcription::domain::{Transcript, TranscriptionModel, TranscriptionOptions};
+    use crate::transcription::domain::{
+        EngineWarning, Transcript, TranscriptionModel, TranscriptionOptions,
+    };
 
     /// An engine that answers every chunk with the same text, and hears
     /// speech in every chunk or in none.
@@ -303,11 +358,11 @@ mod tests {
             Ok(self.speech)
         }
 
-        fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<Transcript> {
+        fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript> {
             self.calls.fetch_add(1, Ordering::Relaxed);
-            Ok(Transcript {
+            Ok(EngineTranscript::Whole(Transcript {
                 text: self.text.into(),
-            })
+            }))
         }
     }
 
@@ -329,12 +384,76 @@ mod tests {
             Ok(true)
         }
 
-        fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<Transcript> {
+        fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript> {
             *self.transcribed.lock().unwrap() = req.audio_16khz_mono_f32.to_vec();
-            Ok(Transcript {
+            Ok(EngineTranscript::Whole(Transcript {
                 text: "Parole.".into(),
+            }))
+        }
+    }
+
+    /// An engine that writes a word for each second of audio, `max_words`
+    /// at most: past them it is cut short. Its detector hears speech in
+    /// anything but silence.
+    struct Limited {
+        max_words: usize,
+        calls: AtomicUsize,
+    }
+
+    impl Limited {
+        fn of(max_words: usize) -> Self {
+            Self {
+                max_words,
+                calls: AtomicUsize::new(0),
+            }
+        }
+    }
+
+    impl TranscriptionEnginePort for Limited {
+        fn load(&self, _model: &ResolvedModel) -> AppResult<String> {
+            Ok("test".into())
+        }
+
+        fn has_speech(&self, _model: &ResolvedModel, audio: &[f32]) -> AppResult<bool> {
+            Ok(audio.iter().any(|&sample| sample != 0.0))
+        }
+
+        fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            let seconds = req.audio_16khz_mono_f32.len() / 16_000;
+            let words = |count: usize| Transcript {
+                text: vec!["sì"; count].join(" "),
+            };
+            Ok(if seconds > self.max_words {
+                EngineTranscript::CutShort(words(self.max_words))
+            } else {
+                EngineTranscript::Whole(words(seconds))
             })
         }
+    }
+
+    /// Thirty seconds of sound, the second half when `second_half` says so,
+    /// with a pause of a tenth of a second at the middle.
+    fn thirty_seconds(second_half: bool) -> Vec<f32> {
+        let mut audio = vec![0.5; 30 * 16_000];
+        let middle = 15 * 16_000;
+        let pause_end = if second_half {
+            middle + 1_600
+        } else {
+            audio.len()
+        };
+        audio[middle..pause_end].fill(0.0);
+        audio
+    }
+
+    /// The words kept, the warning, and the model's calls.
+    fn run_limited(max_words: usize, audio: &[f32]) -> (usize, Option<EngineWarning>, usize) {
+        let engine = Limited::of(max_words);
+        let ChunkOutcome::Transcribed(transcript, warning) = transcribe(&engine, audio) else {
+            panic!("the chunk has speech");
+        };
+        let words = transcript.text.split_whitespace().count();
+        (words, warning, engine.calls.load(Ordering::Relaxed))
     }
 
     fn transcribe(engine: &dyn TranscriptionEnginePort, audio: &[f32]) -> ChunkOutcome {
@@ -399,6 +518,27 @@ mod tests {
             &heard[..2]
         );
         assert_eq!(*engine.transcribed.lock().unwrap(), weak);
+    }
+
+    #[test]
+    fn a_chunk_cut_short_is_transcribed_in_two_halves() {
+        assert_eq!(run_limited(20, &thirty_seconds(true)), (30, None, 3));
+    }
+
+    #[test]
+    fn a_half_cut_short_too_keeps_what_was_written_with_a_warning() {
+        let (words, warning, calls) = run_limited(10, &thirty_seconds(true));
+
+        assert_eq!((words, calls), (20, 3));
+        assert!(
+            matches!(warning, Some(EngineWarning::PartialTranscript { .. })),
+            "{warning:?}"
+        );
+    }
+
+    #[test]
+    fn a_half_without_speech_never_reaches_the_model() {
+        assert_eq!(run_limited(20, &thirty_seconds(false)), (15, None, 2));
     }
 
     #[test]

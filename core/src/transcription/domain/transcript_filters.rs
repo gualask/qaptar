@@ -41,7 +41,10 @@ mod tests {
     /// The text kept, and the warning's details if there is one.
     fn filtered(text: &str, audio_s: f32) -> (String, Option<String>) {
         let (kept, warning) = filter_transcript(Transcript { text: text.into() }, audio_s);
-        let details = warning.map(|EngineWarning::SuspiciousTranscript { details }| details);
+        let details = warning.map(|warning| match warning {
+            EngineWarning::SuspiciousTranscript { details } => details,
+            other => panic!("not the filter's warning: {other}"),
+        });
         (kept.text, details)
     }
 

@@ -10,11 +10,22 @@ pub fn engine_audio_seconds(audio_16khz_mono_f32: &[f32]) -> f32 {
     audio_16khz_mono_f32.len() as f32 / ENGINE_SAMPLE_RATE_HZ as f32
 }
 
+#[derive(Clone, Copy)]
 pub struct TranscriptionEngineRequest<'a> {
     pub audio_16khz_mono_f32: &'a [f32],
     pub model: &'a ResolvedModel,
     pub options: &'a TranscriptionOptions,
     pub should_cancel: Option<&'a (dyn Fn() -> bool + Send + Sync)>,
+}
+
+/// What the engine wrote for a chunk.
+#[derive(Debug, Clone)]
+pub enum EngineTranscript {
+    Whole(Transcript),
+    /// What the engine had written when it stopped before the end of the
+    /// chunk: it writes only so much text for one chunk, and a transcript
+    /// that loops ends there too.
+    CutShort(Transcript),
 }
 
 pub trait TranscriptionEnginePort: Send + Sync {
@@ -27,7 +38,7 @@ pub trait TranscriptionEnginePort: Send + Sync {
 
     /// Transcribes a chunk, loading the model first if needed. Fails with
     /// `AppError::Cancelled` once `should_cancel` says so, even mid-chunk.
-    fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<Transcript>;
+    fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript>;
 
     fn clear_model_cache(&self) {}
 }

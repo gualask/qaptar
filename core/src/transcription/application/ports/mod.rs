@@ -6,7 +6,7 @@ mod run_store;
 mod wav_source;
 
 pub use engine::{
-    ENGINE_SAMPLE_RATE_HZ, TranscriptionEnginePort, TranscriptionEngineRequest,
+    ENGINE_SAMPLE_RATE_HZ, EngineTranscript, TranscriptionEnginePort, TranscriptionEngineRequest,
     engine_audio_seconds,
 };
 pub use model_files::ModelFilesPort;

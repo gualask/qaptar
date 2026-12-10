@@ -18,7 +18,7 @@ use transcribe_cpp::{
 
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::{
-    ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest,
+    EngineTranscript, ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest,
 };
 use crate::transcription::domain::Transcript;
 
@@ -157,7 +157,7 @@ impl TranscriptionEnginePort for TranscribeCppEngine {
         Ok(!heard.segments.is_empty())
     }
 
-    fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<Transcript> {
+    fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript> {
         if req
             .should_cancel
             .is_some_and(|should_cancel| should_cancel())
@@ -177,16 +177,10 @@ impl TranscriptionEnginePort for TranscribeCppEngine {
             &run,
             req.should_cancel,
         );
-        let result = match result {
-            Ok(result) => result,
-            Err(_) if loaded.session.was_aborted() => {
-                return Err(AppError::cancelled("transcription cancelled"));
-            }
-            Err(e) => return Err(native("transcribe chunk", e)),
-        };
-        Ok(Transcript {
-            text: result.text.trim().to_string(),
-        })
+        if result.is_err() && loaded.session.was_aborted() {
+            return Err(AppError::cancelled("transcription cancelled"));
+        }
+        engine_transcript(result)
     }
 
     fn clear_model_cache(&self) {
@@ -227,6 +221,87 @@ fn run_cancellable(
     result
 }
 
+/// What the service gets of a run nobody stopped. A decode that reached the
+/// most text the model writes for one call, or was stopped in a loop, is
+/// not a failure: the error carries what the model had written.
+fn engine_transcript(
+    result: transcribe_cpp::Result<transcribe_cpp::Transcript>,
+) -> AppResult<EngineTranscript> {
+    use transcribe_cpp::Error::{OutputRepetition, OutputTruncated};
+
+    let transcript = |native: &transcribe_cpp::Transcript| Transcript {
+        text: native.text.trim().to_string(),
+    };
+    match result {
+        Ok(whole) => Ok(EngineTranscript::Whole(transcript(&whole))),
+        Err(
+            OutputTruncated {
+                partial: Some(written),
+                ..
+            }
+            | OutputRepetition {
+                partial: Some(written),
+                ..
+            },
+        ) => Ok(EngineTranscript::CutShort(transcript(&written))),
+        Err(e) => Err(native("transcribe chunk", e)),
+    }
+}
+
 fn native(op: &'static str, error: transcribe_cpp::Error) -> AppError {
     AppError::infrastructure(op, error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use transcribe_cpp::Error;
+
+    use super::engine_transcript;
+    use crate::shared::kernel::error::AppError;
+    use crate::transcription::application::ports::EngineTranscript;
+
+    fn written(text: &str) -> Option<Box<transcribe_cpp::Transcript>> {
+        Some(Box::new(transcribe_cpp::Transcript {
+            text: text.into(),
+            ..Default::default()
+        }))
+    }
+
+    #[test]
+    fn a_decode_cut_short_gives_what_the_model_had_written() {
+        let truncated = Error::OutputTruncated {
+            message: "cap".into(),
+            partial: written(" Parole dette, "),
+        };
+        let looping = Error::OutputRepetition {
+            message: "loop".into(),
+            partial: written("Parole dette"),
+        };
+
+        for (error, text) in [(truncated, "Parole dette,"), (looping, "Parole dette")] {
+            let got = engine_transcript(Err(error)).unwrap();
+
+            assert!(
+                matches!(&got, EngineTranscript::CutShort(partial) if partial.text == text),
+                "{got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn any_other_failure_is_the_engine_s() {
+        let no_text = Error::OutputTruncated {
+            message: "cap".into(),
+            partial: None,
+        };
+
+        for error in [Error::Backend("device lost".into()), no_text] {
+            let got = engine_transcript(Err(error));
+
+            assert!(
+                matches!(got, Err(AppError::Infrastructure { .. })),
+                "{got:?}"
+            );
+        }
+    }
 }

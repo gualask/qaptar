@@ -54,6 +54,10 @@ pub enum EngineWarning {
     /// which the speech detector heard speech. `details` says how much
     /// audio, for the log.
     SuspiciousTranscript { details: String },
+    /// The engine cut short the chunk's transcript, then that of one of
+    /// its halves: the run keeps what the engine had written. `details`
+    /// says how much audio, for the log.
+    PartialTranscript { details: String },
 }
 
 impl fmt::Display for EngineWarning {
@@ -61,6 +65,9 @@ impl fmt::Display for EngineWarning {
         match self {
             Self::SuspiciousTranscript { details } => {
                 write!(f, "suspicious transcript for this chunk ({details})")
+            }
+            Self::PartialTranscript { details } => {
+                write!(f, "partial transcript for this chunk ({details})")
             }
         }
     }

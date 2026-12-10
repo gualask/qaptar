@@ -69,17 +69,17 @@ mod tests {
 
     use crate::shared::kernel::error::{AppError, AppResult};
     use crate::transcription::application::ports::{
-        ModelFilesPort, ModelStorePort, ResolvedModel, RunStorePort, TranscriptionEnginePort,
-        TranscriptionEngineRequest, TranscriptionPorts, WavFrames, WavSourcePort,
+        EngineTranscript, ModelFilesPort, ModelStorePort, ResolvedModel, RunStorePort,
+        TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionPorts, WavFrames,
+        WavSourcePort,
     };
     use crate::transcription::application::service::TranscriptionService;
     use crate::transcription::application::types::{
         RestartOutcome, StartOutcome, StartTranscriptionRequest,
     };
     use crate::transcription::domain::{
-        CatalogFile, HashedFile, ModelError, RunError, Transcript, TranscriptionModel,
-        TranscriptionOptions, TranscriptionRunListItem, TranscriptionRunState,
-        TranscriptionRunWavRef,
+        CatalogFile, HashedFile, ModelError, RunError, TranscriptionModel, TranscriptionOptions,
+        TranscriptionRunListItem, TranscriptionRunState, TranscriptionRunWavRef,
     };
 
     struct NoEngine;
@@ -93,7 +93,7 @@ mod tests {
             unreachable!("these tests never listen for speech")
         }
 
-        fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<Transcript> {
+        fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript> {
             unreachable!("these tests never transcribe")
         }
     }

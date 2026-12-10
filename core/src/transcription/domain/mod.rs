@@ -13,13 +13,14 @@ mod transcript_filters;
 pub use detector_level::at_detector_level;
 pub use errors::{ModelError, RunError};
 pub use events::{EngineWarning, TranscriptionEvent};
-pub use merge_chunks::merge_chunks;
+pub use merge_chunks::{join_texts, merge_chunks};
 pub use model_catalog::{
     CATALOG, CatalogFile, CatalogItem, HashedFile, catalog_file, catalog_sizes, match_files,
     model_files,
 };
 pub use run_plan::{
-    RUN_STATE_SCHEMA_VERSION, compute_chunk_plan, final_text_if_complete, new_run_state,
+    RUN_STATE_SCHEMA_VERSION, compute_chunk_plan, final_text_if_complete, halving_point,
+    new_run_state,
 };
 pub use run_state::{
     ChunkRunState, ChunkStatus, TranscriptionChunkResult, TranscriptionRunState,

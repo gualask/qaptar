@@ -22,8 +22,7 @@ const CUT_WINDOW_S: f32 = 0.1;
 /// wrong. As Cohere's own long-form transcription does
 /// (`_split_audio_chunks_energy` in its reference processor).
 pub fn compute_chunk_plan(audio: &[f32], sample_rate_hz: u32) -> Vec<(u64, u32)> {
-    let samples =
-        |seconds: f32| ((f64::from(seconds) * f64::from(sample_rate_hz)).round() as usize).max(1);
+    let samples = |seconds| samples(seconds, sample_rate_hz);
     let plan = quietest_point_plan(
         audio,
         samples(MAX_CHUNK_S),
@@ -36,6 +35,22 @@ pub fn compute_chunk_plan(audio: &[f32], sample_rate_hz: u32) -> Vec<(u64, u32)>
     plan.into_iter()
         .map(|(start, len)| (start as u64, u32::try_from(len).unwrap_or(u32::MAX)))
         .collect()
+}
+
+/// Where a chunk the engine could not transcribe whole is cut in two: at the
+/// quietest `CUT_WINDOW_S` of the `CUT_SEARCH_S` around its middle, in a
+/// pause like the plan's own cuts.
+pub fn halving_point(chunk: &[f32], sample_rate_hz: u32) -> usize {
+    let search = samples(CUT_SEARCH_S, sample_rate_hz).min(chunk.len());
+    let from = (chunk.len() - search) / 2;
+    from + quietest_window(
+        &chunk[from..from + search],
+        samples(CUT_WINDOW_S, sample_rate_hz),
+    )
+}
+
+fn samples(seconds: f32, sample_rate_hz: u32) -> usize {
+    ((f64::from(seconds) * f64::from(sample_rate_hz)).round() as usize).max(1)
 }
 
 fn quietest_point_plan(
@@ -205,6 +220,36 @@ mod tests {
     #[test]
     fn empty_audio_has_one_empty_chunk() {
         assert_eq!(compute_chunk_plan(&[], RATE), [(0, 0)]);
+    }
+
+    /// A pause in the 5 s around the middle is where a chunk is cut in
+    /// two; one outside them is not, even if longer.
+    #[test]
+    fn a_chunk_is_halved_in_the_pause_around_its_middle() {
+        let chunk = speech_with_gaps(34.0, &[(5.0, 9.0), (18.2, 18.6)]);
+
+        let cut = halving_point(&chunk, RATE) as f32 / RATE as f32;
+
+        assert!((18.2..18.6).contains(&cut), "{cut}");
+    }
+
+    #[test]
+    fn without_a_pause_a_chunk_is_still_halved_around_its_middle() {
+        let chunk = speech_with_gaps(34.0, &[]);
+
+        let cut = halving_point(&chunk, RATE) as f32 / RATE as f32;
+
+        assert!((14.5..19.5).contains(&cut), "{cut}");
+    }
+
+    #[test]
+    fn a_chunk_shorter_than_the_search_is_halved_inside_itself() {
+        let chunk = speech_with_gaps(2.0, &[(0.9, 1.1)]);
+
+        let cut = halving_point(&chunk, RATE) as f32 / RATE as f32;
+
+        assert!((0.9..1.1).contains(&cut), "{cut}");
+        assert_eq!(halving_point(&[], RATE), 0);
     }
 
     #[test]
