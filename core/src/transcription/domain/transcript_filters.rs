@@ -43,30 +43,30 @@ pub fn without_loop(transcript: Transcript) -> Transcript {
 /// `MIN_LOOP_COPIES` copies and `MIN_LOOP_SPAN_CHARS`, with the shortest
 /// block that repeats from there.
 fn first_loop(chars: &[char]) -> Option<(usize, usize)> {
-    let mut first: Option<(usize, usize)> = None;
-    for block in 1..=chars.len() / MIN_LOOP_COPIES {
-        let span = MIN_LOOP_SPAN_CHARS.max(MIN_LOOP_COPIES * block);
-        // The characters in a row, from `at` on, equal to the one a block
-        // later: with the block they repeat, the stretch that loops.
-        let mut repeating = 0;
-        let mut start = None;
-        for at in (0..chars.len() - block).rev() {
-            repeating = if chars[at] == chars[at + block] {
-                repeating + 1
-            } else {
-                0
-            };
-            if repeating + block >= span {
-                start = Some(at);
-            }
-        }
-        if let Some(start) = start
-            && first.is_none_or(|(earliest, _)| start < earliest)
-        {
-            first = Some((start, block));
+    (1..=chars.len() / MIN_LOOP_COPIES)
+        .filter_map(|block| Some((loop_start(chars, block)?, block)))
+        .min_by_key(|&(start, _)| start)
+}
+
+/// Where the earliest stretch that repeats itself every `block` characters
+/// starts, when one is long enough to be a loop.
+fn loop_start(chars: &[char], block: usize) -> Option<usize> {
+    let span = MIN_LOOP_SPAN_CHARS.max(MIN_LOOP_COPIES * block);
+    // The characters in a row, from `at` on, equal to the one a block
+    // later: with the block they repeat, the stretch that loops.
+    let mut repeating = 0;
+    let mut start = None;
+    for at in (0..chars.len() - block).rev() {
+        repeating = if chars[at] == chars[at + block] {
+            repeating + 1
+        } else {
+            0
+        };
+        if repeating + block >= span {
+            start = Some(at);
         }
     }
-    first
+    start
 }
 
 /// The transcript the run keeps of a chunk in which speech was heard, and

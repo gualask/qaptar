@@ -152,6 +152,9 @@ pub fn model_job_text(outcome: &ModelJobOutcome) -> String {
     }
 }
 
+/// Where the user finds what a warning leaves out.
+const SEE_DIAGNOSTIC_LOG: &str = "Attiva il log diagnostico per i dettagli.";
+
 /// The log line of a job event.
 pub fn event_text(event: &TranscriptionEvent) -> String {
     match event {
@@ -183,14 +186,13 @@ pub fn event_text(event: &TranscriptionEvent) -> String {
         TranscriptionEvent::Cancelling => "Annullamento…".into(),
         TranscriptionEvent::FinalizingTranscript => "Composizione del testo finale…".into(),
         TranscriptionEvent::EngineWarning(EngineWarning::SuspiciousTranscript { .. }) => {
-            "Trascrizione sospetta per questo blocco: è vuota. Attiva il log diagnostico per i \
-             dettagli."
-                .into()
+            format!("Trascrizione sospetta per questo blocco: è vuota. {SEE_DIAGNOSTIC_LOG}")
         }
         TranscriptionEvent::EngineWarning(EngineWarning::PartialTranscript { .. }) => {
-            "Trascrizione parziale per questo blocco: il motore l'ha troncata. Attiva il log \
-             diagnostico per i dettagli."
-                .into()
+            format!(
+                "Trascrizione parziale per questo blocco: il motore l'ha troncata. \
+                 {SEE_DIAGNOSTIC_LOG}"
+            )
         }
     }
 }

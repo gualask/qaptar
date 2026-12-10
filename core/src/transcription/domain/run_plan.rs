@@ -22,12 +22,11 @@ const CUT_WINDOW_S: f32 = 0.1;
 /// wrong. As Cohere's own long-form transcription does
 /// (`_split_audio_chunks_energy` in its reference processor).
 pub fn compute_chunk_plan(audio: &[f32], sample_rate_hz: u32) -> Vec<(u64, u32)> {
-    let samples = |seconds| samples(seconds, sample_rate_hz);
     let plan = quietest_point_plan(
         audio,
-        samples(MAX_CHUNK_S),
-        samples(CUT_SEARCH_S),
-        samples(CUT_WINDOW_S),
+        samples(MAX_CHUNK_S, sample_rate_hz),
+        samples(CUT_SEARCH_S, sample_rate_hz),
+        samples(CUT_WINDOW_S, sample_rate_hz),
     );
     if plan.is_empty() {
         return vec![(0, 0)];

@@ -222,28 +222,21 @@ fn run_cancellable(
 }
 
 /// What the service gets of a run nobody stopped. A decode that reached the
-/// most text the model writes for one call, or was stopped in a loop, is
-/// not a failure: the error carries what the model had written.
+/// most text the model writes for one call is not a failure: the error
+/// carries what the model had written. A transcript that loops ends there
+/// too: Cohere 2 has no stop of its own for one.
 fn engine_transcript(
     result: transcribe_cpp::Result<transcribe_cpp::Transcript>,
 ) -> AppResult<EngineTranscript> {
-    use transcribe_cpp::Error::{OutputRepetition, OutputTruncated};
-
     let transcript = |native: &transcribe_cpp::Transcript| Transcript {
         text: native.text.trim().to_string(),
     };
     match result {
         Ok(whole) => Ok(EngineTranscript::Whole(transcript(&whole))),
-        Err(
-            OutputTruncated {
-                partial: Some(written),
-                ..
-            }
-            | OutputRepetition {
-                partial: Some(written),
-                ..
-            },
-        ) => Ok(EngineTranscript::CutShort(transcript(&written))),
+        Err(transcribe_cpp::Error::OutputTruncated {
+            partial: Some(written),
+            ..
+        }) => Ok(EngineTranscript::CutShort(transcript(&written))),
         Err(e) => Err(native("transcribe chunk", e)),
     }
 }
@@ -273,19 +266,13 @@ mod tests {
             message: "cap".into(),
             partial: written(" Parole dette, "),
         };
-        let looping = Error::OutputRepetition {
-            message: "loop".into(),
-            partial: written("Parole dette"),
-        };
 
-        for (error, text) in [(truncated, "Parole dette,"), (looping, "Parole dette")] {
-            let got = engine_transcript(Err(error)).unwrap();
+        let got = engine_transcript(Err(truncated)).unwrap();
 
-            assert!(
-                matches!(&got, EngineTranscript::CutShort(partial) if partial.text == text),
-                "{got:?}"
-            );
-        }
+        assert!(
+            matches!(&got, EngineTranscript::CutShort(partial) if partial.text == "Parole dette,"),
+            "{got:?}"
+        );
     }
 
     #[test]
