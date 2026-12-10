@@ -1,9 +1,5 @@
-pub fn soft_limit_conservative(v: f32) -> f32 {
-    let v = (v * 0.98).clamp(-8.0, 8.0);
-    let drive = 2.0f32;
-    (drive * v).tanh() / drive.tanh()
-}
-
+/// A sample as 16-bit PCM, at its own level: what exceeds full scale is cut
+/// to it.
 pub fn f32_to_pcm16(v: f32) -> i16 {
     let v = v.clamp(-1.0, 1.0);
     let scaled = (v * 32768.0).round();
@@ -51,14 +47,6 @@ pub fn seed_from_time() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn soft_limiter_is_finite() {
-        for v in [-1000.0f32, -10.0, -1.0, 0.0, 1.0, 10.0, 1000.0] {
-            let y = soft_limit_conservative(v);
-            assert!(y.is_finite());
-        }
-    }
 
     #[test]
     fn dither_is_bounded_to_one_lsb() {

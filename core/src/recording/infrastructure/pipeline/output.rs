@@ -17,8 +17,9 @@ pub(super) fn write_output_f32_interleaved(
         SampleFormat::Pcm16 => {
             tmp_pcm16.clear();
             tmp_pcm16.reserve(samples.len());
+            // The capture keeps its own level: nothing shapes it below full
+            // scale, and the dither goes in last, before the rounding.
             for &v in samples {
-                let v = quantize::soft_limit_conservative(v);
                 let v = if let Some(d) = dither.as_mut() {
                     v + d.next_tpdf_1_lsb()
                 } else {

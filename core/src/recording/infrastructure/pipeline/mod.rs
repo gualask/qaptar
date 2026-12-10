@@ -82,6 +82,14 @@ mod tests {
         }
     }
 
+    fn pcm16(sample_rate_hz: u32, channels: u16) -> AudioSpec {
+        AudioSpec::new(sample_rate_hz, channels, SampleFormat::Pcm16)
+    }
+
+    /// One 16-bit step. The dither moves a sample by less than one step and
+    /// the rounding by half a step at most.
+    const STEP: f32 = 1. / 32768.;
+
     /// Pushes `callbacks` through a pipeline into a WAV and reads it back.
     fn written(
         name: &str,
@@ -119,5 +127,38 @@ mod tests {
             samples.iter().all(|s| (s - side).abs() < 1e-6),
             "{samples:?}"
         );
+    }
+
+    /// A quiet capture and a loud one are both written as loud as they were:
+    /// a curve on the way to 16 bits would raise the quiet one.
+    #[test]
+    fn a_16_bit_wav_holds_the_capture_at_its_own_level() {
+        let capture = [0.001, -0.01, 0.1, -0.25, 0.5, -0.9, 0.99];
+        let samples = written(
+            "pcm16-level",
+            float(48_000, 1),
+            pcm16(48_000, 1),
+            &[&capture],
+        );
+        assert_eq!(samples.len(), capture.len());
+        for (got, want) in samples.iter().zip(capture) {
+            assert!((got - want).abs() < 2. * STEP, "{want} written as {got}");
+        }
+    }
+
+    #[test]
+    fn a_16_bit_wav_cuts_at_full_scale_what_exceeds_it() {
+        let capture = [1., 1.5, 8., -1., -1.5, -8.];
+        let samples = written(
+            "pcm16-overs",
+            float(48_000, 1),
+            pcm16(48_000, 1),
+            &[&capture],
+        );
+        assert_eq!(samples.len(), capture.len());
+        for (got, want) in samples.iter().zip(capture) {
+            let full_scale = want.signum();
+            assert!((got - full_scale).abs() <= STEP, "{want} written as {got}");
+        }
     }
 }

@@ -62,7 +62,7 @@ La shell risolve la directory di configurazione di `com.andrea.qaptar`, o `QAPTA
 3. L’adapter della piattaforma cattura render e microfono, mixa in f32 e passa i campioni alla pipeline, che converte verso il profilo e scrive il WAV in streaming.
 4. Lo stop chiude il WAV; se non termina entro il timeout, il servizio forza l’arresto e segnala il WAV parziale.
 
-Per i profili PCM16 la quantizzazione applica un soft limiter conservativo e il dither TPDF ([quantize.rs](../core/src/shared/audio/dsp/quantize.rs)). Il path Windows con microfono è descritto in [recording_event_sync.md](./recording_event_sync.md).
+Per i profili PCM16 la pipeline scrive il segnale al livello catturato, senza curve: aggiunge il dither TPDF e, nella conversione a 16 bit, taglia a fondo scala ciò che lo supera ([output.rs](../core/src/recording/infrastructure/pipeline/output.rs), [quantize.rs](../core/src/shared/audio/dsp/quantize.rs)). Il path Windows con microfono è descritto in [recording_event_sync.md](./recording_event_sync.md).
 
 ### Trascrizione
 
