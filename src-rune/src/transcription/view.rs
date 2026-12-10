@@ -73,10 +73,9 @@ fn status_of(screen: &TranscriptionScreen) -> El {
     }
     if screen.busy() {
         return match &screen.progress {
-            Some(Progress::Download(progress)) => status(
-                format!("Download modello · {}%", progress.percent),
-                Tone::Busy,
-            ),
+            Some(Progress::Download(progress)) => {
+                status(format!("Download · {}%", progress.percent), Tone::Busy)
+            }
             Some(Progress::Scan(progress)) => status(
                 format!("Verifica cartella · {}%", progress.percent),
                 Tone::Busy,

@@ -5,7 +5,7 @@ use crate::ui::{
     theme::{accent, hairline, kit},
     widgets::{block, button, caption, choice, label, quiet_button},
 };
-use qaptar_core::transcription::domain::ChunkStatus;
+use qaptar_core::transcription::domain::{ChunkStatus, chunk_number};
 use rune::{El, ScrollSpec, Shape, canvas_with, col, row};
 
 /// The chosen job: its progress, then its text or its chunks.
@@ -177,6 +177,6 @@ fn chunk_row(index: u32, chunk: &ChunkPreview) -> El {
         .gap(10.)
         .w_full()
         .center_y()
-        .child(caption(format!("{}", index + 1)).w(22.))
+        .child(caption(format!("{}", chunk_number(index))).w(22.))
         .child(message.wrap().selectable(true).grow(1.).min_w(0.))
 }

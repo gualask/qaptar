@@ -2,19 +2,19 @@ use std::path::PathBuf;
 
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::ModelStorePort;
-use crate::transcription::domain::{CatalogModel, ModelError};
+use crate::transcription::domain::{CatalogFile, ModelError};
 
 /// Stands in for the store when there is no home folder for its cache.
 pub struct UnsupportedModelStore;
 
 impl ModelStorePort for UnsupportedModelStore {
-    fn find(&self, _model: &CatalogModel) -> Option<PathBuf> {
+    fn find(&self, _file: &CatalogFile) -> Option<PathBuf> {
         None
     }
 
     fn download(
         &self,
-        _model: &CatalogModel,
+        _file: &CatalogFile,
         _on_bytes: &mut dyn FnMut(u64),
         _should_cancel: &dyn Fn() -> bool,
     ) -> AppResult<PathBuf> {

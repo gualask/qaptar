@@ -3,7 +3,9 @@
 use qaptar_core::shared::kernel::error::AppError;
 use qaptar_core::transcription::{
     ModelJobOutcome, ModelProgress,
-    domain::{EngineWarning, ModelError, RunError, TranscriptionEvent, TranscriptionModel},
+    domain::{
+        CatalogItem, EngineWarning, ModelError, RunError, TranscriptionEvent, TranscriptionModel,
+    },
 };
 
 use crate::ui::errors::UserText;
@@ -15,8 +17,11 @@ pub fn rule_text(error: &AppError) -> Option<String> {
             ModelError::Missing(model) => {
                 format!("Il modello {} non è sul computer.", model_name(*model))
             }
+            ModelError::MissingSpeechDetector => {
+                "Il rilevatore del parlato non è sul computer.".into()
+            }
             ModelError::Download(reason) => {
-                format!("Download del modello non riuscito: {reason}.")
+                format!("Download non riuscito: {reason}.")
             }
         });
     }
@@ -43,19 +48,17 @@ pub fn rule_text(error: &AppError) -> Option<String> {
 pub fn model_name(model: TranscriptionModel) -> &'static str {
     match model {
         TranscriptionModel::Cohere => "Accurato",
-        TranscriptionModel::Parakeet => "Veloce",
+        TranscriptionModel::CohereNano => "Veloce",
     }
 }
 
 /// What the model is and what it trades, under its name.
 pub fn model_detail(model: TranscriptionModel) -> &'static str {
     match model {
-        TranscriptionModel::Cohere => {
-            "Cohere Transcribe: il più preciso, sulla lingua scelta qui sotto."
-        }
-        TranscriptionModel::Parakeet => {
-            "Parakeet v3: circa tre volte più veloce e più leggero, riconosce da solo la \
-             lingua; perde qualche parola in più."
+        TranscriptionModel::Cohere => "Cohere Transcribe 2: il più preciso.",
+        TranscriptionModel::CohereNano => {
+            "Cohere Transcribe 2 nano: circa tre volte più veloce e più leggero; perde \
+             qualche parola in più."
         }
     }
 }
@@ -102,9 +105,19 @@ pub fn missing_model_question(model: TranscriptionModel, bytes: u64) -> String {
     )
 }
 
+/// The question before downloading the speech detector, for a job whose
+/// model is already on the computer.
+pub fn missing_speech_detector_question(bytes: u64) -> String {
+    format!(
+        "Il rilevatore del parlato, che serve a ogni trascrizione, non è sul computer. \
+         Scaricarlo ({})? Se lo hai già, scegli la cartella che lo contiene.",
+        size_text(bytes)
+    )
+}
+
 pub fn download_progress_text(progress: &ModelProgress) -> String {
     format!(
-        "Download del modello · {}% ({} di {})",
+        "Download · {}% ({} di {})",
         progress.percent,
         size_text(progress.done_bytes),
         size_text(progress.total_bytes)
@@ -122,10 +135,16 @@ pub fn model_job_text(outcome: &ModelJobOutcome) -> String {
             format!("Modello {} scaricato.", model_name(*model))
         }
         ModelJobOutcome::Found(found) if found.is_empty() => {
-            "Nessun modello compatibile in questa cartella.".into()
+            "Nessun file compatibile in questa cartella.".into()
         }
         ModelJobOutcome::Found(found) => {
-            let names: Vec<_> = found.iter().map(|model| model_name(*model)).collect();
+            let names: Vec<_> = found
+                .iter()
+                .map(|item| match item {
+                    CatalogItem::Model(model) => model_name(*model),
+                    CatalogItem::SpeechDetector => "rilevatore del parlato",
+                })
+                .collect();
             format!("Trovato: {}.", names.join(", "))
         }
         ModelJobOutcome::Cancelled => "Operazione sul modello annullata.".into(),
@@ -154,6 +173,9 @@ pub fn event_text(event: &TranscriptionEvent) -> String {
         TranscriptionEvent::TranscribingChunk { number, total } => {
             format!("Trascrizione del blocco {number}/{total}")
         }
+        TranscriptionEvent::ChunkWithoutSpeech { number, total, .. } => {
+            format!("Blocco {number}/{total} senza parlato: saltato")
+        }
         // The job ends with the chunk's error, which the user reads then.
         TranscriptionEvent::ChunkFailed { number, total, .. } => {
             format!("Blocco {number}/{total} non riuscito")
@@ -161,8 +183,8 @@ pub fn event_text(event: &TranscriptionEvent) -> String {
         TranscriptionEvent::Cancelling => "Annullamento…".into(),
         TranscriptionEvent::FinalizingTranscript => "Composizione del testo finale…".into(),
         TranscriptionEvent::EngineWarning(EngineWarning::SuspiciousTranscript { .. }) => {
-            "Trascrizione sospetta per questo blocco: vuota o quasi solo punteggiatura. Attiva \
-             il log diagnostico per i dettagli."
+            "Trascrizione sospetta per questo blocco: è vuota. Attiva il log diagnostico per i \
+             dettagli."
                 .into()
         }
     }
@@ -214,11 +236,34 @@ mod tests {
 
     #[test]
     fn a_missing_model_is_named_as_in_the_list() {
-        let error = AppError::from_rule(ModelError::Missing(TranscriptionModel::Parakeet));
+        let error = AppError::from_rule(ModelError::Missing(TranscriptionModel::CohereNano));
         assert_eq!(
             rule_text(&error).as_deref(),
             Some("Il modello Veloce non è sul computer.")
         );
+    }
+
+    #[test]
+    fn a_folder_search_names_the_models_and_the_speech_detector_it_found() {
+        let found = ModelJobOutcome::Found(vec![
+            CatalogItem::Model(TranscriptionModel::CohereNano),
+            CatalogItem::SpeechDetector,
+        ]);
+        assert_eq!(
+            model_job_text(&found),
+            "Trovato: Veloce, rilevatore del parlato."
+        );
+    }
+
+    #[test]
+    fn a_chunk_without_speech_is_logged_as_skipped() {
+        let event = TranscriptionEvent::ChunkWithoutSpeech {
+            number: 3,
+            total: 40,
+            audio_s: 30.0,
+        };
+        assert!(matches!(event.level(), LogLevel::Info));
+        assert_eq!(event_text(&event), "Blocco 3/40 senza parlato: saltato");
     }
 
     #[test]

@@ -6,16 +6,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::{
-    ENGINE_SAMPLE_RATE_HZ, ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest,
-    TranscriptionPorts,
+    ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest, TranscriptionPorts,
+    engine_audio_seconds,
 };
 use crate::transcription::application::types::{
     OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionProgress,
 };
 use crate::transcription::domain::{
-    ChunkStatus, EngineWarning, Transcript, TranscriptionEvent, TranscriptionOptions,
-    TranscriptionRunState, catalog_model, final_text_if_complete, is_punctuation_only,
-    merge_chunks,
+    CatalogItem, ChunkRunState, ChunkStatus, EngineWarning, Transcript, TranscriptionEvent,
+    TranscriptionOptions, TranscriptionRunState, catalog_file, chunk_number, filter_transcript,
+    final_text_if_complete, final_text_path, merge_chunks,
 };
 
 use super::TranscriptionService;
@@ -66,14 +66,11 @@ pub(super) fn process_unfinished_chunks(
         args.report_progress(total_chunks);
     }
 
-    let final_txt_path = args.run_state_path.with_extension("final.txt");
-    if let Some(cb) = args.on_event {
-        cb(TranscriptionEvent::FinalizingTranscript);
-    }
+    args.report_event(TranscriptionEvent::FinalizingTranscript);
     if let Some(text) = final_text_if_complete(args.run_state) {
         args.ports
             .run_store
-            .write_final_text(&final_txt_path, &text)?;
+            .write_final_text(&final_text_path(args.run_state_path), &text)?;
     }
 
     Ok(merge_chunks(args.run_state))
@@ -86,18 +83,15 @@ impl ProcessUnfinishedChunksArgs<'_> {
             return false;
         }
         self.stop_honored.store(true, Ordering::Relaxed);
-        if let Some(cb) = self.on_event {
-            cb(TranscriptionEvent::Cancelling);
-        }
+        self.report_event(TranscriptionEvent::Cancelling);
         true
     }
 
-    /// Finds the run's model, downloading it if allowed, and has the engine
-    /// load it; `None` when the job was stopped during the download.
+    /// Finds the run's model and the speech detector, downloading them if
+    /// allowed, and has the engine load the model; `None` when the job was
+    /// stopped during the download.
     fn prepare_model(&self) -> AppResult<Option<ResolvedModel>> {
-        if let Some(cb) = self.on_event {
-            cb(TranscriptionEvent::ResolvingModel);
-        }
+        self.report_event(TranscriptionEvent::ResolvingModel);
         let should_cancel = || self.stop.load(Ordering::Relaxed);
         let model = match self.model.library.resolve(
             self.base_options.model,
@@ -110,78 +104,69 @@ impl ProcessUnfinishedChunksArgs<'_> {
         };
 
         let device = self.ports.engine.load(&model)?;
-        if let Some(cb) = self.on_event {
-            let entry = catalog_model(model.model);
-            cb(TranscriptionEvent::ModelReady {
-                repo_id: entry.repo_id.to_string(),
-                revision: entry.commit.to_string(),
-                device,
-            });
-        }
+        let entry = catalog_file(CatalogItem::Model(model.model));
+        self.report_event(TranscriptionEvent::ModelReady {
+            repo_id: entry.repo_id.to_string(),
+            revision: entry.commit.to_string(),
+            device,
+        });
         Ok(Some(model))
     }
 
-    /// Transcribes chunk `i` into the run state; `false` when the job was
-    /// stopped meanwhile. A failure is recorded on the chunk, saved and
-    /// reported, then returned.
+    /// Transcribes chunk `i` into the run state, or leaves it without a
+    /// text when it holds no speech; `false` when the job was stopped
+    /// meanwhile. A failure is recorded on the chunk, saved and reported,
+    /// then returned.
     fn transcribe_chunk_at(
         &mut self,
         i: usize,
         model: &ResolvedModel,
         total_chunks: u32,
     ) -> AppResult<bool> {
-        let chunk = &self.run_state.chunks[i];
-        let start = usize::try_from(chunk.start_sample).unwrap_or(0);
-        let end = start
-            .saturating_add(chunk.len_samples as usize)
-            .min(self.audio.len());
-        if let Some(cb) = self.on_event {
-            cb(TranscriptionEvent::TranscribingChunk {
-                number: (i as u32).saturating_add(1),
-                total: total_chunks,
-            });
-        }
+        let number = chunk_number(i as u32);
+        self.report_event(TranscriptionEvent::TranscribingChunk {
+            number,
+            total: total_chunks,
+        });
 
         let stop = self.stop;
         let should_cancel = || stop.load(Ordering::Relaxed);
         let transcribed = transcribe_chunk(
             self.ports.engine.as_ref(),
             TranscriptionEngineRequest {
-                audio_16khz_mono_f32: &self.audio[start..end],
+                audio_16khz_mono_f32: chunk_audio(self.audio, &self.run_state.chunks[i]),
                 model,
                 options: self.base_options,
                 should_cancel: Some(&should_cancel),
             },
         );
+        self.run_state.chunks[i].options_used = self.base_options.clone();
+        let outcome = match transcribed {
+            Ok(outcome) => outcome,
+            Err(AppError::Cancelled { .. }) => return Ok(false),
+            Err(e) => return self.record_failure(i, total_chunks, e),
+        };
 
-        let chunk = &mut self.run_state.chunks[i];
-        chunk.options_used = self.base_options.clone();
-        match transcribed {
-            Ok((transcript, warning)) => {
-                if let (Some(cb), Some(warning)) = (self.on_event, warning) {
-                    cb(TranscriptionEvent::EngineWarning(warning));
-                }
-                chunk.status = ChunkStatus::Done;
-                chunk.result = Some(transcript.into());
-                chunk.error = None;
-                Ok(true)
-            }
-            Err(AppError::Cancelled { .. }) => Ok(false),
-            Err(e) => self.record_failure(i, total_chunks, e),
+        let (transcript, event) = outcome.into_parts(number, total_chunks);
+        if let Some(event) = event {
+            self.report_event(event);
         }
+        let chunk = &mut self.run_state.chunks[i];
+        chunk.status = ChunkStatus::Done;
+        chunk.result = Some(transcript.into());
+        chunk.error = None;
+        Ok(true)
     }
 
     fn record_failure(&mut self, i: usize, total_chunks: u32, error: AppError) -> AppResult<bool> {
+        let msg = error.to_string();
+        self.report_event(TranscriptionEvent::ChunkFailed {
+            number: chunk_number(i as u32),
+            total: total_chunks,
+            error: msg.clone(),
+        });
         let chunk = &mut self.run_state.chunks[i];
         chunk.status = ChunkStatus::Error;
-        let msg = error.to_string();
-        if let Some(cb) = self.on_event {
-            cb(TranscriptionEvent::ChunkFailed {
-                number: (i as u32).saturating_add(1),
-                total: total_chunks,
-                error: msg.clone(),
-            });
-        }
         chunk.error = Some(msg);
         chunk.result = None;
         let index = chunk.index;
@@ -192,6 +177,12 @@ impl ProcessUnfinishedChunksArgs<'_> {
             cb(index, ChunkStatus::Error, String::new());
         }
         Err(error)
+    }
+
+    fn report_event(&self, event: TranscriptionEvent) {
+        if let Some(cb) = self.on_event {
+            cb(event);
+        }
     }
 
     fn report_chunk(&self, i: usize) {
@@ -224,41 +215,80 @@ impl ProcessUnfinishedChunksArgs<'_> {
     }
 }
 
-/// Transcribes a chunk, dropping a transcript of punctuation alone; what is
-/// kept may come with a warning.
+/// The chunk's samples in the run's audio.
+fn chunk_audio<'a>(audio: &'a [f32], chunk: &ChunkRunState) -> &'a [f32] {
+    let start = usize::try_from(chunk.start_sample).unwrap_or(0);
+    let end = start
+        .saturating_add(chunk.len_samples as usize)
+        .min(audio.len());
+    &audio[start..end]
+}
+
+/// What became of a chunk.
+enum ChunkOutcome {
+    /// The speech detector heard no speech in the chunk's `audio_s`: the
+    /// model did not run.
+    NoSpeech { audio_s: f32 },
+    /// What the run keeps of the model's transcript, which may come with a
+    /// warning.
+    Transcribed(Transcript, Option<EngineWarning>),
+}
+
+impl ChunkOutcome {
+    /// What the run keeps of the chunk, and what the job says about it, if
+    /// anything.
+    fn into_parts(self, number: u32, total: u32) -> (Transcript, Option<TranscriptionEvent>) {
+        match self {
+            Self::NoSpeech { audio_s } => {
+                let nothing = Transcript {
+                    text: String::new(),
+                };
+                let skipped = TranscriptionEvent::ChunkWithoutSpeech {
+                    number,
+                    total,
+                    audio_s,
+                };
+                (nothing, Some(skipped))
+            }
+            Self::Transcribed(transcript, warning) => {
+                (transcript, warning.map(TranscriptionEvent::EngineWarning))
+            }
+        }
+    }
+}
+
+/// Transcribes a chunk in which the speech detector hears speech: on audio
+/// without speech a model can write words nobody said. The run keeps what
+/// `filter_transcript` leaves of the transcript.
 fn transcribe_chunk(
     engine: &dyn TranscriptionEnginePort,
     req: TranscriptionEngineRequest<'_>,
-) -> AppResult<(Transcript, Option<EngineWarning>)> {
-    let options = req.options;
+) -> AppResult<ChunkOutcome> {
     let audio = req.audio_16khz_mono_f32;
-    let empty = || Transcript {
-        text: String::new(),
-        segments: options.model.has_word_timestamps().then_some(Vec::new()),
-    };
-    let transcript = engine.transcribe(req)?;
-    let audio_s = audio.len() as f32 / ENGINE_SAMPLE_RATE_HZ as f32;
-    if is_punctuation_only(&transcript.text, audio_s) {
-        return Ok((empty(), None));
+    let audio_s = engine_audio_seconds(audio);
+    if !engine.has_speech(req.model, audio)? {
+        return Ok(ChunkOutcome::NoSpeech { audio_s });
     }
-    let warning = EngineWarning::for_transcript(&transcript.text, audio_s);
-    Ok((transcript, warning))
+    let (transcript, warning) = filter_transcript(engine.transcribe(req)?, audio_s);
+    Ok(ChunkOutcome::Transcribed(transcript, warning))
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use super::transcribe_chunk;
+    use super::{ChunkOutcome, transcribe_chunk};
     use crate::shared::kernel::error::AppResult;
     use crate::transcription::application::ports::{
         ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest,
     };
     use crate::transcription::domain::{Transcript, TranscriptionModel, TranscriptionOptions};
 
-    /// An engine that answers every chunk with the same text.
+    /// An engine that answers every chunk with the same text, and hears
+    /// speech in every chunk or in none.
     struct Answer {
         text: &'static str,
+        speech: bool,
         calls: AtomicUsize,
     }
 
@@ -267,69 +297,79 @@ mod tests {
             Ok("test".into())
         }
 
+        fn has_speech(&self, _model: &ResolvedModel, _audio: &[f32]) -> AppResult<bool> {
+            Ok(self.speech)
+        }
+
         fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<Transcript> {
             self.calls.fetch_add(1, Ordering::Relaxed);
             Ok(Transcript {
                 text: self.text.into(),
-                segments: None,
             })
         }
     }
 
-    /// The text kept, whether it came with a warning, and the engine's calls.
+    /// The text kept and whether it came with a warning, or `None` for a
+    /// chunk without speech; then the model's calls.
     fn run_chunk(
         text: &'static str,
-        options: &TranscriptionOptions,
+        speech: bool,
         audio: &[f32],
-    ) -> (String, bool, usize) {
+    ) -> (Option<(String, bool)>, usize) {
         let engine = Answer {
             text,
+            speech,
             calls: AtomicUsize::new(0),
         };
         let model = ResolvedModel {
-            model: TranscriptionModel::Parakeet,
+            model: TranscriptionModel::Cohere,
             path: "model.gguf".into(),
+            speech_detector: "detector.gguf".into(),
         };
-        let (transcript, warning) = transcribe_chunk(
+        let outcome = transcribe_chunk(
             &engine,
             TranscriptionEngineRequest {
                 audio_16khz_mono_f32: audio,
                 model: &model,
-                options,
+                options: &TranscriptionOptions::default(),
                 should_cancel: None,
             },
         )
         .unwrap();
-        (
-            transcript.text,
-            warning.is_some(),
-            engine.calls.load(Ordering::Relaxed),
-        )
+        let kept = match outcome {
+            ChunkOutcome::NoSpeech { .. } => None,
+            ChunkOutcome::Transcribed(transcript, warning) => {
+                Some((transcript.text, warning.is_some()))
+            }
+        };
+        (kept, engine.calls.load(Ordering::Relaxed))
     }
 
-    fn opts() -> TranscriptionOptions {
-        TranscriptionOptions {
-            model: TranscriptionModel::Parakeet,
-            ..TranscriptionOptions::default()
-        }
+    #[test]
+    fn a_chunk_without_speech_never_reaches_the_model() {
+        let long = [0.0; 3 * 16_000];
+
+        assert_eq!(run_chunk("Parole mai dette.", false, &long), (None, 0));
     }
 
     #[test]
     fn a_punctuation_only_transcript_is_dropped_without_a_warning() {
-        let options = opts();
         let long = [0.5; 3 * 16_000];
 
-        assert_eq!(run_chunk(" . ", &options, &long), (String::new(), false, 1));
         assert_eq!(
-            run_chunk(" . ", &options, &long[..16_000]),
-            (" . ".into(), false, 1)
+            run_chunk(" . ", true, &long),
+            (Some((String::new(), false)), 1)
+        );
+        assert_eq!(
+            run_chunk(" . ", true, &long[..16_000]),
+            (Some((" . ".into(), false)), 1)
         );
     }
 
     #[test]
-    fn an_empty_transcript_of_long_audio_is_kept_with_a_warning() {
+    fn an_empty_transcript_of_audio_with_speech_is_kept_with_a_warning() {
         let long = [0.5; 3 * 16_000];
 
-        assert_eq!(run_chunk("", &opts(), &long), (String::new(), true, 1));
+        assert_eq!(run_chunk("", true, &long), (Some((String::new(), true)), 1));
     }
 }

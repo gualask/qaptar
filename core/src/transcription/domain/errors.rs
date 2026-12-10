@@ -28,6 +28,10 @@ pub enum ModelError {
     /// Not on the computer, and the user has not agreed to download it.
     #[error("the {0:?} model is not on the computer")]
     Missing(TranscriptionModel),
-    #[error("model download failed: {0}")]
+    /// The model is on the computer, the speech detector that runs beside
+    /// it is not, and the user has not agreed to download it.
+    #[error("the speech detector is not on the computer")]
+    MissingSpeechDetector,
+    #[error("download failed: {0}")]
     Download(String),
 }

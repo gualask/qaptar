@@ -16,7 +16,8 @@ use crate::transcription::application::types::{
     TranscriptionState,
 };
 use crate::transcription::domain::{
-    CATALOG, ModelError, TranscriptionModel, catalog_model, catalog_sizes, match_models,
+    CATALOG, CatalogFile, CatalogItem, ModelError, TranscriptionModel, catalog_file, catalog_sizes,
+    match_files, model_files,
 };
 
 use super::TranscriptionService;
@@ -51,42 +52,68 @@ impl ModelLibrary {
         }
     }
 
-    /// Fails with `ModelError::Missing` when the model is not on the
-    /// computer and the user has not agreed to download it.
+    /// Fails when a file a run with the model needs is not on the computer
+    /// and the user has not agreed to download it: with
+    /// `ModelError::Missing` for the model's, with
+    /// `ModelError::MissingSpeechDetector` for the speech detector's.
     pub(super) fn ensure_available(
         &self,
         model: TranscriptionModel,
         allow_download: bool,
     ) -> AppResult<()> {
-        if allow_download || self.locate(model).is_some() {
-            Ok(())
-        } else {
-            Err(AppError::from_rule(ModelError::Missing(model)))
+        if allow_download {
+            return Ok(());
+        }
+        match self.missing(model).first().map(|file| file.item) {
+            None => Ok(()),
+            Some(CatalogItem::Model(model)) => Err(AppError::from_rule(ModelError::Missing(model))),
+            Some(CatalogItem::SpeechDetector) => {
+                Err(AppError::from_rule(ModelError::MissingSpeechDetector))
+            }
         }
     }
 
-    /// Where the model's file is: where it was found, else the store.
-    /// Neither hashes nor uses the network.
-    fn locate(&self, model: TranscriptionModel) -> Option<PathBuf> {
-        let entry = catalog_model(model);
-        let found = self.locations.lock().unwrap().get(model).cloned();
+    /// Where the file is: where it was found, else the store. Neither
+    /// hashes nor uses the network.
+    fn locate(&self, file: &CatalogFile) -> Option<PathBuf> {
+        let found = self.locations.lock().unwrap().get(file.item).cloned();
         found
-            .filter(|path| self.files.has_file(path, entry.size))
-            .or_else(|| self.store.find(entry))
+            .filter(|path| self.files.has_file(path, file.size))
+            .or_else(|| self.store.find(file))
+    }
+
+    /// The files a run with `model` needs that are not on the computer,
+    /// the model's first.
+    fn missing(&self, model: TranscriptionModel) -> Vec<&'static CatalogFile> {
+        model_files(model)
+            .into_iter()
+            .filter(|file| self.locate(file).is_none())
+            .collect()
     }
 
     pub(super) fn status(&self) -> Vec<ModelStatus> {
         CATALOG
             .iter()
-            .map(|entry| ModelStatus {
-                model: entry.model,
-                total_bytes: entry.size,
-                present: self.locate(entry.model).is_some(),
+            .filter_map(|file| match file.item {
+                CatalogItem::Model(model) => Some(ModelStatus {
+                    model,
+                    total_bytes: file.size,
+                    present: self.locate(file).is_some(),
+                }),
+                CatalogItem::SpeechDetector => None,
             })
             .collect()
     }
 
-    /// The model, where it is, or downloaded when the user agreed to.
+    /// The speech detector's size when it is not on the computer: what a
+    /// run still has to download beside a model that is.
+    pub(super) fn missing_speech_detector_bytes(&self) -> Option<u64> {
+        let file = catalog_file(CatalogItem::SpeechDetector);
+        self.locate(file).is_none().then_some(file.size)
+    }
+
+    /// The model's files, where they are, or downloaded when the user
+    /// agreed to.
     pub(super) fn resolve(
         &self,
         model: TranscriptionModel,
@@ -94,36 +121,50 @@ impl ModelLibrary {
         on_progress: Option<&OnModelProgress>,
         should_cancel: &dyn Fn() -> bool,
     ) -> AppResult<ResolvedModel> {
-        let path = match self.locate(model) {
-            Some(path) => path,
-            None if allow_download => self.download(model, on_progress, should_cancel)?,
-            None => return Err(AppError::from_rule(ModelError::Missing(model))),
-        };
-        Ok(ResolvedModel { model, path })
+        self.ensure_available(model, allow_download)?;
+        self.fetch(model, on_progress, should_cancel)
     }
 
-    fn download(
+    /// The files a run with `model` needs, downloading the ones that are
+    /// not on the computer; the progress counts only what is downloaded.
+    fn fetch(
         &self,
         model: TranscriptionModel,
         on_progress: Option<&OnModelProgress>,
         should_cancel: &dyn Fn() -> bool,
-    ) -> AppResult<PathBuf> {
-        let entry = catalog_model(model);
+    ) -> AppResult<ResolvedModel> {
+        let to_download: u64 = self.missing(model).iter().map(|file| file.size).sum();
         let mut progress = Progress::new(on_progress);
-        self.store.download(
-            entry,
-            &mut |bytes| progress.report(bytes, entry.size),
-            should_cancel,
-        )
+        let mut downloaded = 0;
+        let mut download_if_missing = |file: &CatalogFile| -> AppResult<PathBuf> {
+            if let Some(path) = self.locate(file) {
+                return Ok(path);
+            }
+            let before = downloaded;
+            let path = self.store.download(
+                file,
+                &mut |bytes| progress.report(before + bytes, to_download),
+                should_cancel,
+            )?;
+            downloaded += file.size;
+            Ok(path)
+        };
+        let [model_file, speech_detector] = model_files(model);
+        Ok(ResolvedModel {
+            model,
+            path: download_if_missing(model_file)?,
+            speech_detector: download_if_missing(speech_detector)?,
+        })
     }
 
-    /// Looks for the models' files under `dir`, and remembers the ones found.
+    /// Looks for the catalog files under `dir`, and remembers the ones
+    /// found.
     fn scan(
         &self,
         dir: &Path,
         on_progress: Option<&OnModelProgress>,
         should_cancel: &dyn Fn() -> bool,
-    ) -> AppResult<Vec<TranscriptionModel>> {
+    ) -> AppResult<Vec<CatalogItem>> {
         let mut progress = Progress::new(on_progress);
         let hashed = self.files.hash_files(
             dir,
@@ -131,17 +172,39 @@ impl ModelLibrary {
             &mut |done, total| progress.report(done, total),
             should_cancel,
         )?;
-        let found = match_models(&hashed);
+        let found = match_files(&hashed);
         if !found.is_empty() {
             let mut locations = self.locations.lock().unwrap();
-            for (model, path) in &found {
-                locations.set(*model, path.clone());
+            for (item, path) in &found {
+                locations.set(*item, path.clone());
             }
             if let Some(saved) = &self.saved {
                 saved.save(&locations)?;
             }
         }
-        Ok(found.into_iter().map(|(model, _)| model).collect())
+        Ok(found.into_iter().map(|(item, _)| item).collect())
+    }
+
+    /// Runs a model job to its outcome.
+    fn run(
+        &self,
+        job: &ModelJob,
+        on_progress: Option<&OnModelProgress>,
+        should_cancel: &dyn Fn() -> bool,
+    ) -> ModelJobOutcome {
+        let result = match job {
+            ModelJob::Download(model) => self
+                .fetch(*model, on_progress, should_cancel)
+                .map(|_| ModelJobOutcome::Downloaded(*model)),
+            ModelJob::Scan(dir) => self
+                .scan(dir, on_progress, should_cancel)
+                .map(ModelJobOutcome::Found),
+        };
+        match result {
+            Ok(outcome) => outcome,
+            Err(AppError::Cancelled { .. }) => ModelJobOutcome::Cancelled,
+            Err(error) => ModelJobOutcome::Failed(Arc::new(error)),
+        }
     }
 }
 
@@ -181,8 +244,13 @@ impl TranscriptionService {
         self.models.status()
     }
 
-    /// Downloads a model, or looks for the models in a folder, in the
-    /// background; `cancel` stops it.
+    /// The speech detector's size when it is not on the computer.
+    pub fn missing_speech_detector_bytes(&self) -> Option<u64> {
+        self.models.missing_speech_detector_bytes()
+    }
+
+    /// Downloads a model's files, or looks for the catalog files in a
+    /// folder, in the background; `cancel` stops it.
     pub fn start_model_job(&self, req: ModelJobRequest) -> AppResult<()> {
         let ModelJobRequest {
             job,
@@ -207,19 +275,7 @@ impl TranscriptionService {
         let inner = Arc::clone(&self.inner);
         thread::spawn(move || {
             let should_cancel = || stop.load(Ordering::Relaxed);
-            let result = match &job {
-                ModelJob::Download(model) => library
-                    .download(*model, on_progress.as_ref(), &should_cancel)
-                    .map(|_| ModelJobOutcome::Downloaded(*model)),
-                ModelJob::Scan(dir) => library
-                    .scan(dir, on_progress.as_ref(), &should_cancel)
-                    .map(ModelJobOutcome::Found),
-            };
-            let outcome = match result {
-                Ok(outcome) => outcome,
-                Err(AppError::Cancelled { .. }) => ModelJobOutcome::Cancelled,
-                Err(error) => ModelJobOutcome::Failed(Arc::new(error)),
-            };
+            let outcome = library.run(&job, on_progress.as_ref(), &should_cancel);
             finish_model_job(&inner, job_id);
             if let Some(on_finished) = on_finished {
                 on_finished(outcome);
@@ -242,25 +298,38 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
-    use crate::transcription::domain::{CatalogModel, HashedFile};
+    use crate::transcription::domain::HashedFile;
 
+    const COHERE: TranscriptionModel = TranscriptionModel::Cohere;
+    const NANO: TranscriptionModel = TranscriptionModel::CohereNano;
+    const EVERY_FILE: [CatalogItem; 3] = [
+        CatalogItem::Model(COHERE),
+        CatalogItem::Model(NANO),
+        CatalogItem::SpeechDetector,
+    ];
+
+    /// A store that holds some files and records the ones it downloads.
     struct Store {
-        has_model: bool,
+        held: Vec<CatalogItem>,
+        downloaded: Mutex<Vec<CatalogItem>>,
     }
 
     impl ModelStorePort for Store {
-        fn find(&self, model: &CatalogModel) -> Option<PathBuf> {
-            self.has_model
-                .then(|| PathBuf::from("store").join(model.file_name))
+        fn find(&self, file: &CatalogFile) -> Option<PathBuf> {
+            self.held
+                .contains(&file.item)
+                .then(|| PathBuf::from("store").join(file.file_name))
         }
 
         fn download(
             &self,
-            _model: &CatalogModel,
-            _on_bytes: &mut dyn FnMut(u64),
+            file: &CatalogFile,
+            on_bytes: &mut dyn FnMut(u64),
             _should_cancel: &dyn Fn() -> bool,
         ) -> AppResult<PathBuf> {
-            unreachable!("these tests never download")
+            self.downloaded.lock().unwrap().push(file.item);
+            on_bytes(file.size);
+            Ok(PathBuf::from("downloaded").join(file.file_name))
         }
     }
 
@@ -303,17 +372,20 @@ mod tests {
         }
     }
 
-    fn library(store_has_model: bool, disk: Arc<Disk>, saved: Arc<Saved>) -> ModelLibrary {
-        ModelLibrary::new(
-            Arc::new(Store {
-                has_model: store_has_model,
-            }),
-            disk,
-            Some(saved),
-        )
+    fn store(held: &[CatalogItem]) -> Arc<Store> {
+        Arc::new(Store {
+            held: held.to_vec(),
+            downloaded: Mutex::new(Vec::new()),
+        })
     }
 
-    const COHERE: TranscriptionModel = TranscriptionModel::Cohere;
+    fn library(store: Arc<Store>, disk: Arc<Disk>, saved: Arc<Saved>) -> ModelLibrary {
+        ModelLibrary::new(store, disk, Some(saved))
+    }
+
+    fn in_store(item: CatalogItem) -> PathBuf {
+        PathBuf::from("store").join(catalog_file(item).file_name)
+    }
 
     #[test]
     fn a_found_file_comes_before_the_store_and_a_gone_one_falls_back_to_it() {
@@ -322,26 +394,27 @@ mod tests {
         disk.existing.lock().unwrap().insert(found.clone());
         let saved = Arc::new(Saved::default());
         saved.locations.lock().unwrap().cohere = Some(found.clone());
-        let library = library(true, Arc::clone(&disk), saved);
-        let resolve = || {
-            library
-                .resolve(COHERE, false, None, &|| false)
-                .unwrap()
-                .path
-        };
+        let library = library(store(&EVERY_FILE), Arc::clone(&disk), saved);
+        let resolve = || library.resolve(COHERE, false, None, &|| false).unwrap();
 
-        assert_eq!(resolve(), found);
+        assert_eq!(resolve().path, found);
+        assert_eq!(
+            resolve().speech_detector,
+            in_store(CatalogItem::SpeechDetector)
+        );
 
         disk.existing.lock().unwrap().clear();
-        assert_eq!(
-            resolve(),
-            PathBuf::from("store").join(catalog_model(COHERE).file_name)
-        );
+        assert_eq!(resolve().path, in_store(CatalogItem::Model(COHERE)));
     }
 
     #[test]
     fn without_the_model_the_job_asks_before_downloading() {
-        let library = library(false, Arc::new(Disk::default()), Arc::new(Saved::default()));
+        let store = store(&[]);
+        let library = library(
+            Arc::clone(&store),
+            Arc::new(Disk::default()),
+            Arc::new(Saved::default()),
+        );
 
         let error = library.resolve(COHERE, false, None, &|| false).unwrap_err();
 
@@ -351,26 +424,108 @@ mod tests {
         ));
         assert!(library.ensure_available(COHERE, true).is_ok());
         assert!(library.status().iter().all(|status| !status.present));
+        assert!(store.downloaded.lock().unwrap().is_empty());
     }
 
     #[test]
-    fn a_search_remembers_and_saves_the_models_it_finds() {
-        let picked = PathBuf::from("picked/renamed.bin");
+    fn with_the_model_alone_the_job_asks_for_the_speech_detector() {
+        let library = library(
+            store(&[CatalogItem::Model(COHERE)]),
+            Arc::new(Disk::default()),
+            Arc::new(Saved::default()),
+        );
+
+        let error = library.resolve(COHERE, false, None, &|| false).unwrap_err();
+
+        assert!(matches!(
+            error.rule::<ModelError>(),
+            Some(ModelError::MissingSpeechDetector)
+        ));
+        assert!(library.status()[0].present, "the model itself is there");
+        assert_eq!(
+            library.missing_speech_detector_bytes(),
+            Some(catalog_file(CatalogItem::SpeechDetector).size)
+        );
+    }
+
+    #[test]
+    fn a_download_fetches_the_missing_files_and_counts_only_their_bytes() {
+        let progress = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&progress);
+        let on_progress: OnModelProgress = Arc::new(move |p: ModelProgress| {
+            seen.lock().unwrap().push((p.done_bytes, p.total_bytes));
+        });
+        let detector = catalog_file(CatalogItem::SpeechDetector);
+
+        // Nothing on the computer: the model, then the speech detector.
+        let empty = store(&[]);
+        let all = library(
+            Arc::clone(&empty),
+            Arc::new(Disk::default()),
+            Arc::new(Saved::default()),
+        );
+        let resolved = all
+            .resolve(NANO, true, Some(&on_progress), &|| false)
+            .unwrap();
+        let total = catalog_file(CatalogItem::Model(NANO)).size + detector.size;
+        assert_eq!(
+            *empty.downloaded.lock().unwrap(),
+            [CatalogItem::Model(NANO), CatalogItem::SpeechDetector]
+        );
+        assert_eq!(progress.lock().unwrap().last(), Some(&(total, total)));
+        assert_eq!(
+            resolved.speech_detector,
+            PathBuf::from("downloaded").join(detector.file_name)
+        );
+
+        // The model is there: only the speech detector.
+        let with_model = store(&[CatalogItem::Model(NANO)]);
+        let rest = library(
+            Arc::clone(&with_model),
+            Arc::new(Disk::default()),
+            Arc::new(Saved::default()),
+        );
+        progress.lock().unwrap().clear();
+        let resolved = rest
+            .resolve(NANO, true, Some(&on_progress), &|| false)
+            .unwrap();
+        assert_eq!(
+            *with_model.downloaded.lock().unwrap(),
+            [CatalogItem::SpeechDetector]
+        );
+        assert_eq!(*progress.lock().unwrap(), [(detector.size, detector.size)]);
+        assert_eq!(resolved.path, in_store(CatalogItem::Model(NANO)));
+    }
+
+    #[test]
+    fn a_search_remembers_and_saves_the_files_it_finds() {
+        let model = PathBuf::from("picked/renamed.bin");
+        let detector = PathBuf::from("picked/sub/detector.bin");
+        let hashed = |path: &PathBuf, item| HashedFile {
+            path: path.clone(),
+            blake3: catalog_file(item).blake3.into(),
+        };
         let disk = Arc::new(Disk {
-            existing: Mutex::new(HashSet::from([picked.clone()])),
-            found: vec![HashedFile {
-                path: picked.clone(),
-                blake3: catalog_model(TranscriptionModel::Parakeet).blake3.into(),
-            }],
+            existing: Mutex::new(HashSet::from([model.clone(), detector.clone()])),
+            found: vec![
+                hashed(&model, CatalogItem::Model(NANO)),
+                hashed(&detector, CatalogItem::SpeechDetector),
+            ],
         });
         let saved = Arc::new(Saved::default());
-        let library = library(false, disk, Arc::clone(&saved));
+        let library = library(store(&[]), disk, Arc::clone(&saved));
 
-        let models = library.scan(Path::new("picked"), None, &|| false).unwrap();
+        let found = library.scan(Path::new("picked"), None, &|| false).unwrap();
 
-        assert_eq!(models, vec![TranscriptionModel::Parakeet]);
-        assert_eq!(saved.locations.lock().unwrap().parakeet, Some(picked));
+        assert_eq!(
+            found,
+            [CatalogItem::Model(NANO), CatalogItem::SpeechDetector]
+        );
+        let locations = saved.locations.lock().unwrap().clone();
+        assert_eq!(locations.cohere_nano, Some(model));
+        assert_eq!(locations.speech_detector, Some(detector));
         let status = library.status();
         assert!(!status[0].present && status[1].present);
+        assert!(library.ensure_available(NANO, false).is_ok());
     }
 }

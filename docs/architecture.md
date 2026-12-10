@@ -67,11 +67,11 @@ Per i profili PCM16 la quantizzazione applica un soft limiter conservativo e il 
 ### Trascrizione
 
 1. L’utente sceglie un WAV; se ha già un run, `TranscriptionService` lo riapre invece di avviarne uno nuovo.
-2. Prima di avviare o riprendere, il servizio controlla che il modello del run sia sul computer (vedi [Modelli](#modelli)). Se manca e la richiesta non consente il download, non avvia nulla e risponde `ModelError::Missing`; la shell chiede se scaricarlo o cercarlo in una cartella.
+2. Prima di avviare o riprendere, il servizio controlla che il modello del run e il rilevatore del parlato siano sul computer (vedi [Modelli](#modelli)). Se uno manca e la richiesta non consente il download, non avvia nulla e risponde `ModelError::Missing` per il modello o `ModelError::MissingSpeechDetector` per il rilevatore; la shell chiede se scaricarlo o cercarlo in una cartella.
 3. Il servizio legge il WAV un secondo alla volta tramite `WavSourcePort`, lo porta a mono e lo ricampiona a 16 kHz mentre legge: in memoria resta solo il risultato, circa 230 MB per ora di registrazione ([wav_decode.rs](../core/src/transcription/application/wav_decode.rs)).
-4. Pianifica i chunk secondo il modello ([`TranscriptionModel::chunk_policy`](../core/src/transcription/domain/run_plan.rs)) e salva lo stato del run tramite `RunStorePort`. Per Cohere fa come la sua trascrizione dei file lunghi (`split_audio_chunks_energy`): chunk di al massimo 35 s, senza sovrapposizione, ciascuno tagliato nella finestra di 0,1 s più silenziosa dei suoi ultimi 5 s, perché Cohere perde la frase che un taglio lascia a metà. Per Parakeet, chunk di 30 s che si sovrappongono di 3 s.
-5. Trova il file del modello, o lo scarica se consentito, con il progresso del download, e lo fa caricare al motore, che dice su quale dispositivo calcola.
-6. Trascrive un chunk alla volta con `TranscriptionEnginePort`, aggiornando lo stato del run. Il primo chunk che fallisce ferma il job; riprendendo, il servizio trascrive i chunk mai raggiunti e di nuovo quelli falliti ([`ChunkStatus::awaits_transcription`](../core/src/transcription/domain/run_state.rs)). Per ogni modello, un testo di sola punteggiatura su almeno 3 s viene scartato. Un testo vuoto o di sola punteggiatura che resta produce l’avviso `SuspiciousTranscript`.
+4. Pianifica i chunk ([`compute_chunk_plan`](../core/src/transcription/domain/run_plan.rs)) e salva lo stato del run tramite `RunStorePort`. Fa come la trascrizione dei file lunghi di Cohere (`_split_audio_chunks_energy`): chunk di al massimo 35 s, senza sovrapposizione, ciascuno tagliato nella finestra di 0,1 s più silenziosa dei suoi ultimi 5 s, perché Cohere sbaglia le parole intorno a un taglio che cade dentro una parola.
+5. Trova i file del modello e del rilevatore del parlato, o li scarica se consentito, con il progresso del download, e fa caricare il modello al motore, che dice su quale dispositivo calcola.
+6. Trascrive un chunk alla volta con `TranscriptionEnginePort`, aggiornando lo stato del run. Prima chiede al rilevatore se nel chunk c'è parlato: se non ne sente, il modello non lo trascrive, il chunk resta senza testo e il job lo riporta con `ChunkWithoutSpeech`, perché su audio senza parlato un modello può scrivere parole mai dette. Il primo chunk che fallisce ferma il job; riprendendo, il servizio trascrive i chunk mai raggiunti e di nuovo quelli falliti ([`ChunkStatus::awaits_transcription`](../core/src/transcription/domain/run_state.rs)). Per ogni modello, su almeno 3 s di audio un testo di sola punteggiatura viene scartato senza avviso e un testo vuoto produce l’avviso `SuspiciousTranscript` ([transcript_filters.rs](../core/src/transcription/domain/transcript_filters.rs)).
 7. Unisce i chunk (vedi [Unione dei chunk](#unione-dei-chunk)) e, a run completo, scrive il `.txt` finale.
 
 Gli eventi del job arrivano alla shell come `TranscriptionEvent`. C’è un solo job alla volta (trascrizione, download del modello o ricerca in una cartella), e un run interrotto si riprende dal suo stato.
@@ -82,24 +82,21 @@ I modelli non stanno nel repository. Il catalogo ([model_catalog.rs](../core/src
 
 | Nella shell | Modello | File | Lingua |
 | --- | --- | --- | --- |
-| Accurato, il default | Cohere Transcribe 03-2026, Q4_K_M | 1,56 GB | quella scelta nelle impostazioni, italiano per default, tra le 14 di `LANGUAGES` ([mod.rs](../core/src/transcription/domain/mod.rs)) |
-| Veloce | Parakeet TDT 0.6B v3, Q8_0 | 740 MB | la riconosce da solo |
+| Accurato, il default | Cohere Transcribe 2.0, Q4_K_M | 1,40 GB | quella scelta nelle impostazioni, italiano per default, tra le 14 di `LANGUAGES` ([mod.rs](../core/src/transcription/domain/mod.rs)) |
+| Veloce | Cohere Transcribe 2.0 nano, Q8_0 | 528 MB | come Accurato |
 
-Parakeet dà anche i tempi delle parole, Cohere no: decide come si uniscono i chunk.
+Il catalogo ha un terzo file, il rilevatore del parlato che ogni run usa accanto al modello: Silero VAD v6.2, F32, 1,2 MB. Si scarica insieme al modello quando manca.
 
-- **Presenza.** Un modello è sul computer quando il suo file sta nel percorso ricordato (chiave `transcription_models` di `config.json`, fuori dalle opzioni dei run e dai checkpoint) o nella cache Hugging Face (`HfHubModelStore`, `models--<repo>/snapshots/<commit>/<file>`, lo stesso formato di hf-hub e della libreria Python). Il controllo legge solo la dimensione: niente hash e niente rete.
-- **Scegli cartella.** Percorre la cartella con le sottocartelle, calcola il blake3 solo dei file con una dimensione del catalogo e ricorda i modelli trovati, anche con file rinominati.
-- **Download.** Parte solo con il consenso dell'utente. Scarica nella cache il file mancante, senza mai inviare token, riprende un download interrotto da `blobs/<etag>.incomplete` e confronta il file con il catalogo prima di metterlo nello snapshot. La cache si sposta con `HF_HUB_CACHE` o `HF_HOME`.
+- **Presenza.** Un modello, come il rilevatore, è sul computer quando il suo file sta nel percorso ricordato (chiave `transcription_models` di `config.json`, fuori dalle opzioni dei run e dai checkpoint) o nella cache Hugging Face (`HfHubModelStore`, `models--<repo>/snapshots/<commit>/<file>`, lo stesso formato di hf-hub e della libreria Python). Il controllo legge solo la dimensione: niente hash e niente rete.
+- **Scegli cartella.** Percorre la cartella con le sottocartelle, calcola il blake3 solo dei file con una dimensione del catalogo e ricorda i file del catalogo trovati, anche rinominati.
+- **Download.** Parte solo con il consenso dell'utente. Scarica nella cache i file mancanti, senza mai inviare token, riprende un download interrotto da `blobs/<etag>.incomplete` e confronta il file con il catalogo prima di metterlo nello snapshot. La cache si sposta con `HF_HUB_CACHE` o `HF_HOME`.
 - **Modello dei run.** I nuovi run usano il modello scelto nella lista delle impostazioni.
 
 Il motore ([transcribe_cpp_engine](../core/src/transcription/infrastructure/transcribe_cpp_engine/mod.rs)) tiene caricato il modello tra un chunk e l'altro e tra un job e l'altro, finché non cambia file. Calcola sulla GPU tramite Metal su Apple Silicon; nello zip per Windows tramite Vulkan se il driver video lo offre, altrimenti sulla CPU, con il modulo adatto alle istruzioni del processore ([Windows](../README.md#windows)). Sulla CPU usa metà dei processori logici, al massimo 4, come il default di whisper.cpp, per lasciare il sistema reattivo; transcribe.cpp da solo ne userebbe fino a 8. Un job fermato interrompe anche il chunk in corso.
 
 ## Unione dei chunk
 
-[merge_chunks.rs](../core/src/transcription/domain/merge_chunks.rs) unisce i chunk in un paragrafo.
-
-- **Per tempi**, con un modello che dà i tempi delle parole: due chunk vicini condividono la sovrapposizione del piano, trascritta due volte, e ogni parola resta nel chunk in cui il suo centro cade dalla propria parte del punto medio della sovrapposizione, lontano dal taglio.
-- **Per testo**, con gli altri: i chunk non si sovrappongono e i testi si accostano, separati da uno spazio, o senza in giapponese e cinese, come `join_chunk_texts` di Cohere.
+[merge_chunks.rs](../core/src/transcription/domain/merge_chunks.rs) unisce i chunk in un paragrafo: i chunk non si sovrappongono e i testi si accostano, separati da uno spazio, o senza in giapponese e cinese, come fa la trascrizione dei file lunghi di Cohere.
 
 La stessa unione dà il testo che il job restituisce, anche fermato a metà, e quello del `.txt` finale.
 

@@ -1,27 +1,29 @@
 use std::path::PathBuf;
 
 use crate::shared::kernel::error::AppResult;
-use crate::transcription::domain::{CatalogModel, TranscriptionModel};
+use crate::transcription::domain::{CatalogFile, TranscriptionModel};
 
-/// Where downloaded models are kept: the Hugging Face cache.
+/// Where downloaded catalog files are kept: the Hugging Face cache.
 pub trait ModelStorePort: Send + Sync {
-    /// The model's file, when the store holds it; never uses the network.
-    fn find(&self, model: &CatalogModel) -> Option<PathBuf>;
+    /// The file, when the store holds it; never uses the network.
+    fn find(&self, file: &CatalogFile) -> Option<PathBuf>;
 
-    /// Downloads the model's file, going on from a download left
+    /// Downloads the file, going on from a download left
     /// unfinished. `on_bytes` gets the bytes held so far. Fails with
     /// `AppError::Cancelled` once `should_cancel` says so.
     fn download(
         &self,
-        model: &CatalogModel,
+        file: &CatalogFile,
         on_bytes: &mut dyn FnMut(u64),
         should_cancel: &dyn Fn() -> bool,
     ) -> AppResult<PathBuf>;
 }
 
-/// A model ready to load: which one, and its file.
+/// A model ready to load: which one, its file, and the file of the speech
+/// detector that runs beside it.
 #[derive(Debug, Clone)]
 pub struct ResolvedModel {
     pub model: TranscriptionModel,
     pub path: PathBuf,
+    pub speech_detector: PathBuf,
 }

@@ -5,7 +5,10 @@ mod preferences;
 mod run_store;
 mod wav_source;
 
-pub use engine::{ENGINE_SAMPLE_RATE_HZ, TranscriptionEnginePort, TranscriptionEngineRequest};
+pub use engine::{
+    ENGINE_SAMPLE_RATE_HZ, TranscriptionEnginePort, TranscriptionEngineRequest,
+    engine_audio_seconds,
+};
 pub use model_files::ModelFilesPort;
 pub use model_store::{ModelStorePort, ResolvedModel};
 pub use preferences::{ModelLocations, ModelLocationsPort, TranscriptionPreferencesPort};

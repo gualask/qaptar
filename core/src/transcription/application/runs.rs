@@ -77,7 +77,7 @@ mod tests {
         RestartOutcome, StartOutcome, StartTranscriptionRequest,
     };
     use crate::transcription::domain::{
-        CatalogModel, HashedFile, ModelError, RunError, Transcript, TranscriptionModel,
+        CatalogFile, HashedFile, ModelError, RunError, Transcript, TranscriptionModel,
         TranscriptionOptions, TranscriptionRunListItem, TranscriptionRunState,
         TranscriptionRunWavRef,
     };
@@ -89,24 +89,28 @@ mod tests {
             unreachable!("these tests never load a model")
         }
 
+        fn has_speech(&self, _model: &ResolvedModel, _audio: &[f32]) -> AppResult<bool> {
+            unreachable!("these tests never listen for speech")
+        }
+
         fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<Transcript> {
             unreachable!("these tests never transcribe")
         }
     }
 
-    /// A store that holds the model, or not.
+    /// A store that holds every catalog file, or none.
     struct Store {
         has_model: bool,
     }
 
     impl ModelStorePort for Store {
-        fn find(&self, _model: &CatalogModel) -> Option<PathBuf> {
+        fn find(&self, _file: &CatalogFile) -> Option<PathBuf> {
             self.has_model.then(|| "store/model.gguf".into())
         }
 
         fn download(
             &self,
-            _model: &CatalogModel,
+            _file: &CatalogFile,
             _on_bytes: &mut dyn FnMut(u64),
             _should_cancel: &dyn Fn() -> bool,
         ) -> AppResult<PathBuf> {
@@ -235,7 +239,7 @@ mod tests {
     fn missing_model(error: &AppError) -> Option<TranscriptionModel> {
         match error.rule::<ModelError>()? {
             ModelError::Missing(model) => Some(*model),
-            ModelError::Download(_) => None,
+            ModelError::MissingSpeechDetector | ModelError::Download(_) => None,
         }
     }
 

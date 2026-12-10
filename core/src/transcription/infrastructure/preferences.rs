@@ -42,8 +42,8 @@ impl TranscriptionPreferencesPort for StoredTranscriptionPreferences {
     }
 }
 
-/// The `transcription_models` key of `config.json`: where the model was
-/// found outside the Hugging Face cache. Kept apart from the defaults, so
+/// The `transcription_models` key of `config.json`: where the catalog files
+/// were found outside the Hugging Face cache. Kept apart from the defaults, so
 /// that it never reaches a run's options or its checkpoint.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct ModelsSection {

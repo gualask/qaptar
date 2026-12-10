@@ -27,7 +27,7 @@ pub fn download<S: TranscriptionHost>(state: &mut S, model: TranscriptionModel) 
 pub fn choose_folder<S: TranscriptionHost>(_: &mut S, tx: &mut Tx) {
     tx.open_folder(
         FileDialogOptions {
-            title: "Cartella con il modello".into(),
+            title: "Cartella in cui cercare".into(),
             ..Default::default()
         },
         |state: &mut S, answer, _| match answer {
@@ -38,31 +38,31 @@ pub fn choose_folder<S: TranscriptionHost>(_: &mut S, tx: &mut Tx) {
     );
 }
 
-/// When `error` says the job's model is missing, asks whether to download
-/// it, with `retry` as the job that may download, or to look for it in a
-/// folder; `false` for any other error.
+/// When `error` says the job's model or the speech detector is missing,
+/// asks whether to download it, with `retry` as the job that may download,
+/// or to look for it in a folder; `false` for any other error.
 pub fn ask_for_missing<S: TranscriptionHost>(
     state: &mut S,
     error: &AppError,
     retry: impl FnOnce(&mut S, &mut Tx) + 'static,
 ) -> bool {
-    let Some(ModelError::Missing(model)) = error.rule::<ModelError>() else {
-        return false;
+    let asr = &state.transcription().asr;
+    let question = match error.rule::<ModelError>() {
+        Some(ModelError::Missing(model)) => {
+            let size = asr
+                .model_status()
+                .iter()
+                .find(|status| status.model == *model)
+                .map_or(0, |status| status.total_bytes);
+            messages::missing_model_question(*model, size)
+        }
+        Some(ModelError::MissingSpeechDetector) => messages::missing_speech_detector_question(
+            asr.missing_speech_detector_bytes().unwrap_or(0),
+        ),
+        _ => return false,
     };
-    let size = state
-        .transcription()
-        .asr
-        .model_status()
-        .iter()
-        .find(|status| status.model == *model)
-        .map_or(0, |status| status.total_bytes);
     state.ask(
-        Confirmation::offer(
-            messages::missing_model_question(*model, size),
-            "Scarica",
-            retry,
-        )
-        .or("Scegli cartella…", choose_folder::<S>),
+        Confirmation::offer(question, "Scarica", retry).or("Scegli cartella…", choose_folder::<S>),
     );
     true
 }
@@ -71,19 +71,13 @@ fn run<S: TranscriptionHost>(state: &mut S, job: ModelJob) {
     let Some(window) = state.handle() else {
         return;
     };
-    let scan = matches!(job, ModelJob::Scan(_));
+    let shown: fn(ModelProgress) -> Progress = match job {
+        ModelJob::Download(_) => Progress::Download,
+        ModelJob::Scan(_) => Progress::Scan,
+    };
     let handle = window.clone();
     let on_progress = Arc::new(move |progress: ModelProgress| {
-        handle.update(move |state: &mut S, _| {
-            let screen = state.transcription_mut();
-            if screen.model_job.is_some() {
-                screen.progress = Some(if scan {
-                    Progress::Scan(progress)
-                } else {
-                    Progress::Download(progress)
-                });
-            }
-        });
+        handle.update(move |state: &mut S, _| progressed(state, shown(progress)));
     });
     let on_finished = Arc::new(move |outcome: ModelJobOutcome| {
         window.update(move |state: &mut S, _| finished(state, outcome));
@@ -101,6 +95,14 @@ fn run<S: TranscriptionHost>(state: &mut S, job: ModelJob) {
             *state.message_mut() = None;
         }
         Err(error) => state.fail(error),
+    }
+}
+
+/// Shows how far the job has gone, unless it has ended meanwhile.
+fn progressed<S: TranscriptionHost>(state: &mut S, progress: Progress) {
+    let screen = state.transcription_mut();
+    if screen.model_job.is_some() {
+        screen.progress = Some(progress);
     }
 }
 

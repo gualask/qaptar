@@ -208,7 +208,6 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         stop_honored.store(true, Ordering::Relaxed);
         return Ok(Transcript {
             text: String::new(),
-            segments: None,
         });
     }
 
@@ -218,11 +217,7 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
     }
 
     let wav_meta = ports.wav_source.fingerprint(&wav_path)?;
-    let plan = crate::transcription::domain::compute_chunk_plan(
-        &audio,
-        ENGINE_SAMPLE_RATE_HZ,
-        base_options.model.chunk_policy(),
-    );
+    let plan = crate::transcription::domain::compute_chunk_plan(&audio, ENGINE_SAMPLE_RATE_HZ);
     let mut run_state = crate::transcription::domain::new_run_state(
         wav_meta,
         ENGINE_SAMPLE_RATE_HZ,

@@ -155,13 +155,13 @@ L'app bundled non ha questo problema: `src-rune/macos/Info.plist` contiene la ch
 
 ## Sonda di trascrizione: `transcribe_probe`
 
-[transcribe_probe.rs](../core/examples/transcribe_probe.rs) trascrive un WAV con il vero `TranscriptionService` (catalogo, cache Hugging Face, chunk, unione, motore transcribe.cpp) senza avviare l'app, in un profilo temporaneo che poi cancella. Scarica il modello se manca.
+[transcribe_probe.rs](../core/examples/transcribe_probe.rs) trascrive un WAV con il vero `TranscriptionService` (catalogo, cache Hugging Face, chunk, unione, motore transcribe.cpp) senza avviare l'app, in un profilo temporaneo che poi cancella. Scarica il modello e il rilevatore del parlato se mancano.
 
 ```sh
 cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt     # Cohere in italiano
-MODEL=parakeet cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt
+MODEL=nano cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt         # Cohere nano
 LANGUAGE=en cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt
 CHUNKS=1 cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt
 ```
 
-Stampa il dispositivo su cui calcola il modello, il tempo, le parole e gli avvisi del motore, e scrive il testo finale nel secondo argomento. Con `CHUNKS=1` stampa anche il testo di ogni chunk, per distinguere un errore di trascrizione da uno di unione.
+Stampa il dispositivo su cui calcola il modello, il tempo, le parole, i chunk saltati perché senza parlato e gli avvisi del motore, e scrive il testo finale nel secondo argomento. Con `CHUNKS=1` stampa anche il testo di ogni chunk, per distinguere un errore di trascrizione da uno di unione.

@@ -83,8 +83,8 @@ mod tests {
     #[test]
     fn missing_keys_read_as_the_defaults() {
         let options: TranscriptionOptions =
-            serde_json::from_value(serde_json::json!({"model": "parakeet"})).unwrap();
-        assert_eq!(options.model, TranscriptionModel::Parakeet);
+            serde_json::from_value(serde_json::json!({"model": "cohere_nano"})).unwrap();
+        assert_eq!(options.model, TranscriptionModel::CohereNano);
         assert_eq!(options.language, "it");
     }
 }

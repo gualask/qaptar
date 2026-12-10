@@ -5,7 +5,9 @@ use serde::Serialize;
 
 use crate::shared::kernel::error::AppError;
 use crate::transcription::domain::TranscriptionOptions;
-use crate::transcription::domain::{Transcript, TranscriptionEvent, TranscriptionModel};
+use crate::transcription::domain::{
+    CatalogItem, Transcript, TranscriptionEvent, TranscriptionModel,
+};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TranscriptionProgress {
@@ -14,7 +16,7 @@ pub struct TranscriptionProgress {
     pub percent: u8,
 }
 
-/// How far a model download or a folder check has gone, in bytes.
+/// How far a download or a folder check has gone, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModelProgress {
     pub done_bytes: u64,
@@ -88,8 +90,9 @@ pub struct StartTranscriptionRequest {
     pub options: TranscriptionOptions,
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
-    /// Whether the job may download the model it needs and lacks; without
-    /// that consent it fails with `ModelError::Missing` before starting.
+    /// Whether the job may download the model and the speech detector it
+    /// needs and lacks; without that consent it fails before starting, with
+    /// the `ModelError` that names what is missing.
     pub allow_model_download: bool,
     pub on_model_download: Option<OnModelProgress>,
     pub on_event: Option<OnTranscriptionEvent>,
@@ -101,8 +104,9 @@ pub struct ResumeTranscriptionRequest {
     pub run_state_path: PathBuf,
     pub on_started: Option<OnTranscriptionStarted>,
     pub on_progress: Option<OnTranscriptionProgress>,
-    /// Whether the job may download the model it needs and lacks; without
-    /// that consent it fails with `ModelError::Missing` before starting.
+    /// Whether the job may download the model and the speech detector it
+    /// needs and lacks; without that consent it fails before starting, with
+    /// the `ModelError` that names what is missing.
     pub allow_model_download: bool,
     pub on_model_download: Option<OnModelProgress>,
     pub on_event: Option<OnTranscriptionEvent>,
@@ -113,17 +117,19 @@ pub struct ResumeTranscriptionRequest {
 /// A job on the model's files instead of a recording's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelJob {
+    /// Downloads the files a run with the model needs and that are not on
+    /// the computer: the model's and the speech detector's.
     Download(TranscriptionModel),
-    /// Looks for the models' files in a folder and its subfolders, and
-    /// remembers the models found.
+    /// Looks for the catalog files in a folder and its subfolders, and
+    /// remembers the ones found.
     Scan(PathBuf),
 }
 
 #[derive(Debug, Clone)]
 pub enum ModelJobOutcome {
     Downloaded(TranscriptionModel),
-    /// The models the folder holds; none when it holds no model.
-    Found(Vec<TranscriptionModel>),
+    /// The catalog files the folder holds; none when it holds none.
+    Found(Vec<CatalogItem>),
     Cancelled,
     Failed(Arc<AppError>),
 }

@@ -3,11 +3,12 @@
 //! without launching the app, in a throwaway profile.
 //!
 //!   cargo run --release --example transcribe_probe -- meeting.wav out.txt
-//!   MODEL=parakeet cargo run --release --example transcribe_probe -- meeting.wav out.txt
+//!   MODEL=nano cargo run --release --example transcribe_probe -- meeting.wav out.txt
 //!   LANGUAGE=en cargo run --release --example transcribe_probe -- meeting.wav out.txt
 //!   CHUNKS=1 cargo run --release --example transcribe_probe -- meeting.wav out.txt
 //!
-//! Downloads the model when it is missing. Prints the device, the time and
+//! Downloads the model and the speech detector when they are missing.
+//! Prints the device, the time, the chunks skipped for want of speech and
 //! any engine warning, and with `CHUNKS=1` each chunk's text, to tell a
 //! transcription error from a join error; writes the final text to the
 //! second argument.
@@ -21,7 +22,9 @@ use qaptar_core::transcription::application::types::{StartOutcome, Transcription
 use qaptar_core::transcription::domain::{
     TranscriptionEvent, TranscriptionModel, TranscriptionOptions,
 };
-use qaptar_core::transcription::{OnTranscriptionChunk, StartTranscriptionRequest};
+use qaptar_core::transcription::{
+    OnTranscriptionChunk, StartTranscriptionRequest, TranscriptionService,
+};
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -29,9 +32,32 @@ fn main() {
         eprintln!("usage: transcribe_probe <wav> <out.txt>");
         std::process::exit(2);
     };
+    let options = options_from_env();
+    println!("model {:?}, language {}", options.model, options.language);
+
+    let profile = ThrowawayProfile::create();
+    let (_, _, _, service) = qaptar_core::wiring::build_app_services(Some(&profile.0), None);
+
+    let started = Instant::now();
+    let (state, warnings) = transcribe(&service, &wav, options, started);
+    let elapsed = started.elapsed().as_secs_f32();
+    match state {
+        TranscriptionState::Completed { transcript, .. } => {
+            std::fs::write(&out, &transcript.text).unwrap();
+            println!(
+                "done in {elapsed:.1} s, {} words, {warnings} warnings → {out}",
+                transcript.text.split_whitespace().count(),
+            );
+        }
+        other => println!("ended as {other:?} after {elapsed:.1} s"),
+    }
+}
+
+/// The model and the language the environment asks for.
+fn options_from_env() -> TranscriptionOptions {
     let mut options = TranscriptionOptions {
         model: match std::env::var("MODEL").as_deref() {
-            Ok("parakeet") => TranscriptionModel::Parakeet,
+            Ok("nano") => TranscriptionModel::CohereNano,
             _ => TranscriptionModel::Cohere,
         },
         ..TranscriptionOptions::default()
@@ -39,21 +65,42 @@ fn main() {
     if let Ok(language) = std::env::var("LANGUAGE") {
         options.language = language;
     }
-    println!("model {:?}, language {}", options.model, options.language);
+    options
+}
 
-    let profile =
-        std::env::temp_dir().join(format!("qaptar-transcribe-probe-{}", std::process::id()));
-    std::fs::create_dir_all(&profile).unwrap();
-    let (_, _, _, service) = qaptar_core::wiring::build_app_services(Some(&profile), None);
+/// The probe's profile folder, removed when the probe ends, however it ends.
+struct ThrowawayProfile(PathBuf);
 
-    let started = Instant::now();
+impl ThrowawayProfile {
+    fn create() -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("qaptar-transcribe-probe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for ThrowawayProfile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Runs the WAV through the service, printing what the job reports, and
+/// waits for its end: the state it ended in, and the engine's warnings.
+fn transcribe(
+    service: &TranscriptionService,
+    wav: &str,
+    options: TranscriptionOptions,
+    started: Instant,
+) -> (TranscriptionState, u32) {
     let (done_tx, done_rx) = mpsc::channel();
     let done_tx = Mutex::new(Some(done_tx));
     let warnings = Arc::new(Mutex::new(0u32));
     let seen = Arc::clone(&warnings);
-    let downloaded = Arc::new(Mutex::new(0u8));
+    let downloaded = Mutex::new(0u8);
     let outcome = service.start(StartTranscriptionRequest {
-        wav_path: PathBuf::from(&wav),
+        wav_path: PathBuf::from(wav),
         options,
         on_started: None,
         on_progress: None,
@@ -65,20 +112,7 @@ fn main() {
                 println!("download {}%", progress.percent);
             }
         })),
-        on_event: Some(Arc::new(move |event| match &event {
-            TranscriptionEvent::ModelReady { device, .. } => {
-                println!(
-                    "model ready on {device} after {:.1} s",
-                    started.elapsed().as_secs_f32()
-                );
-            }
-            TranscriptionEvent::EngineWarning(warning) => {
-                *seen.lock().unwrap() += 1;
-                println!("warning: {warning}");
-            }
-            TranscriptionEvent::ChunkFailed { .. } => println!("{event}"),
-            _ => {}
-        })),
+        on_event: Some(Arc::new(move |event| print_event(&event, started, &seen))),
         on_chunk: std::env::var("CHUNKS").is_ok_and(|v| v == "1").then(
             || -> OnTranscriptionChunk {
                 Arc::new(|index, status, text| println!("chunk {index} {status:?}: {text}"))
@@ -95,17 +129,27 @@ fn main() {
         other => panic!("not started: {other:?}"),
     }
     let state = done_rx.recv().unwrap();
-    let elapsed = started.elapsed().as_secs_f32();
-    match state {
-        TranscriptionState::Completed { transcript, .. } => {
-            std::fs::write(&out, &transcript.text).unwrap();
+    let warnings = *warnings.lock().unwrap();
+    (state, warnings)
+}
+
+/// Prints the events the probe is about: where the model computes, the
+/// chunks skipped or failed, and the engine's warnings, which it counts.
+fn print_event(event: &TranscriptionEvent, started: Instant, warnings: &Mutex<u32>) {
+    match event {
+        TranscriptionEvent::ModelReady { device, .. } => {
             println!(
-                "done in {elapsed:.1} s, {} words, {} warnings → {out}",
-                transcript.text.split_whitespace().count(),
-                warnings.lock().unwrap()
+                "model ready on {device} after {:.1} s",
+                started.elapsed().as_secs_f32()
             );
         }
-        other => println!("ended as {other:?} after {elapsed:.1} s"),
+        TranscriptionEvent::EngineWarning(warning) => {
+            *warnings.lock().unwrap() += 1;
+            println!("warning: {warning}");
+        }
+        TranscriptionEvent::ChunkWithoutSpeech { .. } | TranscriptionEvent::ChunkFailed { .. } => {
+            println!("{event}")
+        }
+        _ => {}
     }
-    let _ = std::fs::remove_dir_all(&profile);
 }

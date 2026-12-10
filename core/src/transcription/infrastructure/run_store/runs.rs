@@ -147,7 +147,7 @@ mod tests {
         ));
         std::fs::create_dir(&dir).unwrap();
         let state = dir.join("meeting.json");
-        let text = state.with_extension("final.txt");
+        let text = final_text_path(&state);
         let partial = tmp_sibling_path(&state);
         let wav = dir.join("meeting.wav");
         let files = [
@@ -183,7 +183,7 @@ mod tests {
         ));
         std::fs::create_dir(&dir).unwrap();
         let state = dir.join("meeting.json");
-        let text = state.with_extension("final.txt");
+        let text = final_text_path(&state);
         let wav = dir.join("meeting.wav");
         for path in [
             &state,

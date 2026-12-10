@@ -13,42 +13,30 @@ pub use errors::{ModelError, RunError};
 pub use events::{EngineWarning, TranscriptionEvent};
 pub use merge_chunks::merge_chunks;
 pub use model_catalog::{
-    CATALOG, CatalogModel, HashedFile, catalog_model, catalog_sizes, match_models,
+    CATALOG, CatalogFile, CatalogItem, HashedFile, catalog_file, catalog_sizes, match_files,
+    model_files,
 };
 pub use run_plan::{
-    ChunkPolicy, RUN_STATE_SCHEMA_VERSION, compute_chunk_plan, final_text_if_complete,
-    new_run_state,
+    RUN_STATE_SCHEMA_VERSION, compute_chunk_plan, final_text_if_complete, new_run_state,
 };
 pub use run_state::{
     ChunkRunState, ChunkStatus, TranscriptionChunkResult, TranscriptionRunState,
-    TranscriptionRunWavRef,
+    TranscriptionRunWavRef, chunk_number,
 };
 pub use runs::{
     KEEP_RECENT_RUNS, RUN_LIST_LIMIT, TranscriptionRunListItem, checkpoint_is_recoverable,
     final_text_path,
 };
-pub use transcript_filters::is_punctuation_only;
+pub use transcript_filters::filter_transcript;
 
-/// The models Qaptar runs. Cohere is the default: more accurate, and about
-/// three times slower than Parakeet.
+/// The models Qaptar runs, both Cohere Transcribe 2. `Cohere` is the
+/// default: more accurate, and about three times slower than `CohereNano`.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum TranscriptionModel {
     #[default]
     Cohere,
-    Parakeet,
-}
-
-impl TranscriptionModel {
-    /// Whether the model tells the language itself, and so takes no hint.
-    pub fn detects_language(self) -> bool {
-        matches!(self, Self::Parakeet)
-    }
-
-    /// Whether the model gives each word's time.
-    pub fn has_word_timestamps(self) -> bool {
-        matches!(self, Self::Parakeet)
-    }
+    CohereNano,
 }
 
 /// The languages a run can name: every one Cohere transcribes, by ISO code.
@@ -77,24 +65,9 @@ impl Default for TranscriptionOptions {
     }
 }
 
-impl TranscriptionOptions {
-    /// The language to tell the model, when it does not detect it itself.
-    pub fn language_hint(&self) -> Option<&str> {
-        (!self.model.detects_language()).then_some(self.language.as_str())
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Segment {
-    pub t0_s: f32,
-    pub t1_s: f32,
-    pub text: String,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Transcript {
     pub text: String,
-    pub segments: Option<Vec<Segment>>,
 }
 
 #[cfg(test)]
@@ -109,23 +82,14 @@ mod tests {
     }
 
     #[test]
-    fn only_a_model_that_cannot_tell_the_language_gets_it() {
-        assert_eq!(
-            options(TranscriptionModel::Cohere).language_hint(),
-            Some("en")
-        );
-        assert_eq!(options(TranscriptionModel::Parakeet).language_hint(), None);
-    }
-
-    #[test]
     fn options_are_saved_by_name() {
-        let saved = serde_json::to_value(options(TranscriptionModel::Parakeet)).unwrap();
+        let saved = serde_json::to_value(options(TranscriptionModel::CohereNano)).unwrap();
 
-        assert_eq!(saved["model"], "parakeet");
+        assert_eq!(saved["model"], "cohere_nano");
         assert_eq!(saved["language"], "en");
         assert_eq!(
             serde_json::from_value::<TranscriptionOptions>(saved).unwrap(),
-            options(TranscriptionModel::Parakeet)
+            options(TranscriptionModel::CohereNano)
         );
     }
 }

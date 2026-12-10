@@ -41,10 +41,9 @@ pub fn render<S: TranscriptionHost>(
     )
 }
 
-/// The language of the speech, for the model that cannot tell it alone.
+/// The language of the speech.
 fn language<S: TranscriptionHost>(draft: &Draft, layer: &mut Vec<El>) -> El {
     let defaults = &draft.transcription;
-    let detects = defaults.model.detects_language();
     let current = LANGUAGES
         .iter()
         .position(|code| *code == defaults.language)
@@ -59,7 +58,7 @@ fn language<S: TranscriptionHost>(draft: &Draft, layer: &mut Vec<El>) -> El {
         details: Vec::new(),
         current,
         width: 160.,
-        enabled: !detects,
+        enabled: true,
         open_menu: |state: &mut S| {
             &mut state
                 .transcription_mut()
@@ -78,12 +77,7 @@ fn language<S: TranscriptionHost>(draft: &Draft, layer: &mut Vec<El>) -> El {
         },
         layer,
     );
-    let description = if detects {
-        "Il modello Veloce la riconosce da solo."
-    } else {
-        "La lingua del parlato: il modello Accurato non la riconosce da solo."
-    };
-    field("Lingua", Some(description), select)
+    field("Lingua", Some("La lingua del parlato."), select)
 }
 
 fn edit<S: TranscriptionHost>(state: &mut S, change: impl FnOnce(&mut Draft)) {

@@ -131,7 +131,7 @@ mod tests {
 
     fn base_options() -> TranscriptionOptions {
         TranscriptionOptions {
-            model: TranscriptionModel::Parakeet,
+            model: TranscriptionModel::CohereNano,
             ..TranscriptionOptions::default()
         }
     }

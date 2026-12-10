@@ -3,8 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::shared::kernel::error::AppResult;
-use crate::transcription::domain::TranscriptionModel;
-use crate::transcription::domain::TranscriptionOptions;
+use crate::transcription::domain::{CatalogItem, TranscriptionModel, TranscriptionOptions};
 
 /// Where transcription keeps its defaults between launches.
 pub trait TranscriptionPreferencesPort: Send + Sync {
@@ -12,26 +11,29 @@ pub trait TranscriptionPreferencesPort: Send + Sync {
     fn save(&self, defaults: &TranscriptionOptions) -> AppResult<()>;
 }
 
-/// The models found outside the store, where they were found.
+/// The catalog files found outside the store, where they were found.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ModelLocations {
     pub cohere: Option<PathBuf>,
-    pub parakeet: Option<PathBuf>,
+    pub cohere_nano: Option<PathBuf>,
+    pub speech_detector: Option<PathBuf>,
 }
 
 impl ModelLocations {
-    pub fn get(&self, model: TranscriptionModel) -> Option<&PathBuf> {
-        match model {
-            TranscriptionModel::Cohere => self.cohere.as_ref(),
-            TranscriptionModel::Parakeet => self.parakeet.as_ref(),
+    pub fn get(&self, item: CatalogItem) -> Option<&PathBuf> {
+        match item {
+            CatalogItem::Model(TranscriptionModel::Cohere) => self.cohere.as_ref(),
+            CatalogItem::Model(TranscriptionModel::CohereNano) => self.cohere_nano.as_ref(),
+            CatalogItem::SpeechDetector => self.speech_detector.as_ref(),
         }
     }
 
-    pub fn set(&mut self, model: TranscriptionModel, path: PathBuf) {
-        let slot = match model {
-            TranscriptionModel::Cohere => &mut self.cohere,
-            TranscriptionModel::Parakeet => &mut self.parakeet,
+    pub fn set(&mut self, item: CatalogItem, path: PathBuf) {
+        let slot = match item {
+            CatalogItem::Model(TranscriptionModel::Cohere) => &mut self.cohere,
+            CatalogItem::Model(TranscriptionModel::CohereNano) => &mut self.cohere_nano,
+            CatalogItem::SpeechDetector => &mut self.speech_detector,
         };
         *slot = Some(path);
     }

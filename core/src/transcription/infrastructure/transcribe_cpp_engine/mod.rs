@@ -1,6 +1,8 @@
 //! Runs the models with transcribe.cpp (ggml): Metal on Apple Silicon,
 //! Vulkan on Windows when the build has it, the CPU otherwise. The model
 //! stays loaded between chunks and jobs until another one is asked for.
+//! The speech detector always computes on the CPU: it is too small to gain
+//! from a GPU.
 
 mod log_bridge;
 
@@ -11,24 +13,24 @@ use std::time::Duration;
 
 use transcribe_cpp::{
     Backend, CancelToken, Model, ModelOptions, RunOptions, Session, SessionOptions, TimestampKind,
+    VadOptions, VadSession, VadSessionOptions,
 };
 
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::{
     ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest,
 };
-use crate::transcription::domain::{Segment, Transcript};
+use crate::transcription::domain::Transcript;
 
 /// How often a running chunk checks whether the job was stopped.
 const CANCEL_POLL: Duration = Duration::from_millis(20);
 
 pub struct TranscribeCppEngine {
-    loaded: Mutex<Option<Loaded>>,
+    model: Mutex<Slot<LoadedModel>>,
+    detector: Mutex<Slot<VadSession>>,
 }
 
-struct Loaded {
-    /// The model's file: another file loads in its place.
-    path: PathBuf,
+struct LoadedModel {
     device: String,
     session: Session,
 }
@@ -36,7 +38,8 @@ struct Loaded {
 impl TranscribeCppEngine {
     pub fn new() -> Self {
         Self {
-            loaded: Mutex::new(None),
+            model: Mutex::new(Slot::empty()),
+            detector: Mutex::new(Slot::empty()),
         }
     }
 }
@@ -44,6 +47,37 @@ impl TranscribeCppEngine {
 impl Default for TranscribeCppEngine {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// What stays loaded from one file, until another file is asked for.
+struct Slot<T> {
+    loaded: Option<(PathBuf, T)>,
+}
+
+impl<T> Slot<T> {
+    fn empty() -> Self {
+        Self { loaded: None }
+    }
+
+    /// What `path` loads, loading it with `load` in place of any other.
+    fn get_or_load(
+        &mut self,
+        path: &Path,
+        load: impl FnOnce(&Path) -> AppResult<T>,
+    ) -> AppResult<&mut T> {
+        if self.loaded.as_ref().is_some_and(|(of, _)| of == path) {
+            return Ok(&mut self.loaded.as_mut().expect("checked above").1);
+        }
+        init_native()?;
+        // Frees the previous one before loading the next.
+        self.clear();
+        let (_, loaded) = self.loaded.insert((path.to_path_buf(), load(path)?));
+        Ok(loaded)
+    }
+
+    fn clear(&mut self) {
+        self.loaded = None;
     }
 }
 
@@ -69,15 +103,8 @@ fn init_native() -> AppResult<()> {
     .map_err(|message| AppError::infrastructure("init compute backends", message))
 }
 
-/// The loaded model of `path`, loading it in place of any other.
-fn ensure_loaded<'a>(slot: &'a mut Option<Loaded>, path: &Path) -> AppResult<&'a mut Loaded> {
-    if slot.as_ref().is_some_and(|loaded| loaded.path == path) {
-        return Ok(slot.as_mut().expect("checked above"));
-    }
-    init_native()?;
-    // Frees the previous model before loading the next.
-    *slot = None;
-    // The GPU when there is one, else the CPU.
+/// Loads the model on the GPU when there is one, else on the CPU.
+fn load_model(path: &Path) -> AppResult<LoadedModel> {
     let options = ModelOptions {
         backend: Backend::Auto,
         ..ModelOptions::default()
@@ -89,18 +116,45 @@ fn ensure_loaded<'a>(slot: &'a mut Option<Loaded>, path: &Path) -> AppResult<&'a
             ..SessionOptions::default()
         })
         .map_err(|e| native("open session", e))?;
-    Ok(slot.insert(Loaded {
+    Ok(LoadedModel {
         device: model.backend(),
-        path: path.to_path_buf(),
         session,
-    }))
+    })
+}
+
+/// Loads the speech detector, always on the CPU.
+fn load_detector(path: &Path) -> AppResult<VadSession> {
+    let options = ModelOptions {
+        backend: Backend::Cpu,
+        ..ModelOptions::default()
+    };
+    let model = Model::load_with(path, &options).map_err(|e| native("load speech detector", e))?;
+    model
+        .vad_session_with(&VadSessionOptions {
+            n_threads: cpu_threads(),
+        })
+        .map_err(|e| native("open speech detector session", e))
 }
 
 impl TranscriptionEnginePort for TranscribeCppEngine {
     fn load(&self, model: &ResolvedModel) -> AppResult<String> {
-        let mut slot = self.loaded.lock().unwrap();
-        let loaded = ensure_loaded(&mut slot, &model.path)?;
+        let mut slot = self.model.lock().unwrap();
+        let loaded = slot.get_or_load(&model.path, load_model)?;
         Ok(loaded.device.clone())
+    }
+
+    /// Speech is any stretch Silero's own defaults call speech: half a
+    /// chance or more, for at least a quarter of a second.
+    fn has_speech(&self, model: &ResolvedModel, audio_16khz_mono_f32: &[f32]) -> AppResult<bool> {
+        if audio_16khz_mono_f32.is_empty() {
+            return Ok(false);
+        }
+        let mut slot = self.detector.lock().unwrap();
+        let detector = slot.get_or_load(&model.speech_detector, load_detector)?;
+        let heard = detector
+            .run(audio_16khz_mono_f32, &VadOptions::default())
+            .map_err(|e| native("detect speech", e))?;
+        Ok(!heard.segments.is_empty())
     }
 
     fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<Transcript> {
@@ -110,16 +164,11 @@ impl TranscriptionEnginePort for TranscribeCppEngine {
         {
             return Err(AppError::cancelled("transcription cancelled"));
         }
-        let mut slot = self.loaded.lock().unwrap();
-        let loaded = ensure_loaded(&mut slot, &req.model.path)?;
-        let with_words = req.options.model.has_word_timestamps();
+        let mut slot = self.model.lock().unwrap();
+        let loaded = slot.get_or_load(&req.model.path, load_model)?;
         let run = RunOptions {
-            language: req.options.language_hint().map(str::to_owned),
-            timestamps: if with_words {
-                TimestampKind::Word
-            } else {
-                TimestampKind::None
-            },
+            language: Some(req.options.language.clone()),
+            timestamps: TimestampKind::None,
             ..RunOptions::default()
         };
         let result = run_cancellable(
@@ -135,25 +184,14 @@ impl TranscriptionEnginePort for TranscribeCppEngine {
             }
             Err(e) => return Err(native("transcribe chunk", e)),
         };
-        let segments = with_words.then(|| {
-            result
-                .words
-                .iter()
-                .map(|word| Segment {
-                    t0_s: word.t0_ms as f32 / 1000.0,
-                    t1_s: word.t1_ms as f32 / 1000.0,
-                    text: word.text.clone(),
-                })
-                .collect()
-        });
         Ok(Transcript {
             text: result.text.trim().to_string(),
-            segments,
         })
     }
 
     fn clear_model_cache(&self) {
-        *self.loaded.lock().unwrap() = None;
+        self.model.lock().unwrap().clear();
+        self.detector.lock().unwrap().clear();
     }
 }
 

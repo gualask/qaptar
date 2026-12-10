@@ -1,87 +1,41 @@
 use super::{
-    ChunkRunState, ChunkStatus, TranscriptionModel, TranscriptionOptions, TranscriptionRunState,
+    ChunkRunState, ChunkStatus, TranscriptionOptions, TranscriptionRunState,
     TranscriptionRunWavRef, merge_chunks,
 };
 
 /// Checkpoints with another schema version are refused, not migrated.
-pub const RUN_STATE_SCHEMA_VERSION: u32 = 3;
+pub const RUN_STATE_SCHEMA_VERSION: u32 = 4;
 
-/// How a model's audio is cut into chunks.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ChunkPolicy {
-    /// Chunks of `len_s` that overlap by `overlap_s`, for a model whose word
-    /// times say which chunk keeps each word of the overlap.
-    Overlapping { len_s: f32, overlap_s: f32 },
-    /// Chunks of at most `max_s`, without overlap, each cut at the quietest
-    /// `window_s` of its last `search_s`, so that the model never hears a
-    /// sentence cut short: Cohere drops the unfinished sentence at the end
-    /// of a chunk cut mid-word. As Cohere's own long-form transcription does
-    /// (`split_audio_chunks_energy` in its `modeling_cohere_asr.py`).
-    AtQuietestPoint {
-        max_s: f32,
-        search_s: f32,
-        window_s: f32,
-    },
-}
-
-impl TranscriptionModel {
-    /// How the model's audio is cut into chunks: Cohere's parameters are its
-    /// `max_audio_clip_s`, `overlap_chunk_second` and
-    /// `min_energy_window_samples` at 16 kHz.
-    pub fn chunk_policy(self) -> ChunkPolicy {
-        match self {
-            Self::Cohere => ChunkPolicy::AtQuietestPoint {
-                max_s: 35.0,
-                search_s: 5.0,
-                window_s: 0.1,
-            },
-            Self::Parakeet => ChunkPolicy::Overlapping {
-                len_s: 30.0,
-                overlap_s: 3.0,
-            },
-        }
-    }
-}
+/// The longest chunk: Cohere's `max_audio_clip_s`.
+const MAX_CHUNK_S: f32 = 35.0;
+/// How much of a chunk's end is searched for the cut: Cohere's
+/// `overlap_chunk_second`.
+const CUT_SEARCH_S: f32 = 5.0;
+/// The window whose energy is measured, as in Cohere's energy split.
+const CUT_WINDOW_S: f32 = 0.1;
 
 /// The chunks of `audio`, as start and length in samples: they cover it
-/// from end to end, and an empty audio still has one chunk.
-pub fn compute_chunk_plan(
-    audio: &[f32],
-    sample_rate_hz: u32,
-    policy: ChunkPolicy,
-) -> Vec<(u64, u32)> {
+/// from end to end, and an empty audio still has one chunk. A chunk lasts
+/// at most `MAX_CHUNK_S` and is cut, without overlap, at the quietest
+/// `CUT_WINDOW_S` of its last `CUT_SEARCH_S`, so that the model never hears
+/// a word cut short: Cohere gets the words around a cut inside a word
+/// wrong. As Cohere's own long-form transcription does
+/// (`_split_audio_chunks_energy` in its reference processor).
+pub fn compute_chunk_plan(audio: &[f32], sample_rate_hz: u32) -> Vec<(u64, u32)> {
     let samples =
         |seconds: f32| ((f64::from(seconds) * f64::from(sample_rate_hz)).round() as usize).max(1);
-    let plan = match policy {
-        ChunkPolicy::Overlapping { len_s, overlap_s } => {
-            overlapping_plan(audio.len(), samples(len_s), samples(overlap_s))
-        }
-        ChunkPolicy::AtQuietestPoint {
-            max_s,
-            search_s,
-            window_s,
-        } => quietest_point_plan(audio, samples(max_s), samples(search_s), samples(window_s)),
-    };
+    let plan = quietest_point_plan(
+        audio,
+        samples(MAX_CHUNK_S),
+        samples(CUT_SEARCH_S),
+        samples(CUT_WINDOW_S),
+    );
     if plan.is_empty() {
         return vec![(0, 0)];
     }
     plan.into_iter()
         .map(|(start, len)| (start as u64, u32::try_from(len).unwrap_or(u32::MAX)))
         .collect()
-}
-
-fn overlapping_plan(total: usize, len: usize, overlap: usize) -> Vec<(usize, usize)> {
-    let hop = len.saturating_sub(overlap).max(1);
-    let mut plan = Vec::new();
-    let mut start = 0;
-    while start < total {
-        plan.push((start, len.min(total - start)));
-        if start + len >= total {
-            break;
-        }
-        start += hop;
-    }
-    plan
 }
 
 fn quietest_point_plan(
@@ -211,28 +165,18 @@ mod tests {
     }
 
     #[test]
-    fn overlapping_chunks_step_by_the_length_less_the_overlap() {
-        let audio = vec![0.0; seconds(60.0)];
-        let plan = compute_chunk_plan(&audio, RATE, TranscriptionModel::Parakeet.chunk_policy());
-        let starts: Vec<u64> = plan.iter().map(|&(start, _)| start).collect();
-        assert_eq!(starts, [0, 27 * 16_000, 54 * 16_000]);
-        assert_eq!(plan[0].1, 30 * 16_000);
-        assert_eq!(plan[2].1, 6 * 16_000, "the last chunk ends with the audio");
-    }
-
-    #[test]
-    fn up_to_35_seconds_cohere_hears_the_audio_whole() {
+    fn up_to_35_seconds_the_audio_is_one_chunk() {
         let audio = speech_with_gaps(35.0, &[]);
-        let plan = compute_chunk_plan(&audio, RATE, TranscriptionModel::Cohere.chunk_policy());
+        let plan = compute_chunk_plan(&audio, RATE);
         assert_eq!(plan, [(0, seconds(35.0) as u32)]);
     }
 
     /// A pause in the last 5 s of each 35 s is where the chunk ends; one
     /// earlier is not, even if longer.
     #[test]
-    fn cohere_chunks_end_in_the_pause_before_35_seconds() {
+    fn chunks_end_in_the_pause_before_35_seconds() {
         let audio = speech_with_gaps(80.0, &[(10.0, 13.0), (31.0, 31.5), (62.0, 62.4)]);
-        let plan = compute_chunk_plan(&audio, RATE, TranscriptionModel::Cohere.chunk_policy());
+        let plan = compute_chunk_plan(&audio, RATE);
 
         assert_covers(&plan, audio.len());
         let cuts: Vec<f32> = plan[1..]
@@ -246,9 +190,9 @@ mod tests {
     }
 
     #[test]
-    fn without_a_pause_a_cohere_chunk_still_ends_within_35_seconds() {
+    fn without_a_pause_a_chunk_still_ends_within_35_seconds() {
         let audio = speech_with_gaps(100.0, &[]);
-        let plan = compute_chunk_plan(&audio, RATE, TranscriptionModel::Cohere.chunk_policy());
+        let plan = compute_chunk_plan(&audio, RATE);
         assert_covers(&plan, audio.len());
         assert!(plan.iter().all(|&(_, len)| len as usize <= seconds(35.0)));
         assert!(
@@ -260,12 +204,7 @@ mod tests {
 
     #[test]
     fn empty_audio_has_one_empty_chunk() {
-        for model in [TranscriptionModel::Cohere, TranscriptionModel::Parakeet] {
-            assert_eq!(
-                compute_chunk_plan(&[], RATE, model.chunk_policy()),
-                [(0, 0)]
-            );
-        }
+        assert_eq!(compute_chunk_plan(&[], RATE), [(0, 0)]);
     }
 
     #[test]
@@ -282,7 +221,6 @@ mod tests {
             chunk.status = ChunkStatus::Done;
             chunk.result = Some(TranscriptionChunkResult {
                 text: text.to_string(),
-                segments: None,
             });
         }
         assert_eq!(

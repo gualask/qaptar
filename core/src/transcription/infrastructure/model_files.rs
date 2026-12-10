@@ -23,7 +23,7 @@ impl ModelFilesPort for FsModelFiles {
         on_bytes: &mut dyn FnMut(u64, u64),
         should_cancel: &dyn Fn() -> bool,
     ) -> AppResult<Vec<HashedFile>> {
-        let cancelled = || AppError::cancelled("model search cancelled");
+        let cancelled = || AppError::cancelled("folder search cancelled");
         let mut candidates = Vec::new();
         if !collect(dir, sizes, &mut candidates, should_cancel) {
             return Err(cancelled());

@@ -97,7 +97,8 @@ pub fn build_app_services(
 pub struct AppPreferences {
     pub recording: Arc<RecordingPreferences>,
     pub transcription: Arc<TranscriptionPreferences>,
-    /// Where the transcription model was found outside its store.
+    /// Where the transcription models and the speech detector were found
+    /// outside their store.
     pub model_locations: Arc<dyn ModelLocationsPort>,
 }
 
@@ -149,14 +150,14 @@ mod tests {
     }
 
     fn no_model_locations() -> Value {
-        json!({"cohere": null, "parakeet": null})
+        json!({"cohere": null, "cohere_nano": null, "speech_detector": null})
     }
 
     #[test]
     fn a_saved_config_reads_and_saves_unchanged() {
         let dir = temp_profile("saved");
         let mut transcription = default_transcription_json();
-        transcription["model"] = json!("parakeet");
+        transcription["model"] = json!("cohere_nano");
         transcription["language"] = json!("en");
         let written = json!({
             "version": 7,
@@ -197,7 +198,7 @@ mod tests {
             Some("{0.0.0.00000000}.{device}")
         );
         let defaults = transcription.get();
-        assert_eq!(defaults.model, TranscriptionModel::Parakeet);
+        assert_eq!(defaults.model, TranscriptionModel::CohereNano);
         assert_eq!(defaults.language, "en");
 
         // Loading writes the file back: same keys and values, except the

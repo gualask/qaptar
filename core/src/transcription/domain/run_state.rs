@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Segment, Transcript, TranscriptionOptions};
+use super::{Transcript, TranscriptionOptions};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TranscriptionRunWavRef {
@@ -39,15 +39,11 @@ impl ChunkStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TranscriptionChunkResult {
     pub text: String,
-    pub segments: Option<Vec<Segment>>,
 }
 
 impl From<Transcript> for TranscriptionChunkResult {
     fn from(value: Transcript) -> Self {
-        Self {
-            text: value.text,
-            segments: value.segments,
-        }
+        Self { text: value.text }
     }
 }
 
@@ -64,9 +60,20 @@ pub struct ChunkRunState {
     pub error: Option<String>,
 }
 
+/// The number the user reads for the chunk at `index`: chunks count from 1.
+pub fn chunk_number(index: u32) -> u32 {
+    index.saturating_add(1)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::ChunkStatus;
+    use super::{ChunkStatus, chunk_number};
+
+    #[test]
+    fn chunks_count_from_one() {
+        assert_eq!(chunk_number(0), 1);
+        assert_eq!(chunk_number(u32::MAX), u32::MAX);
+    }
 
     #[test]
     fn a_failed_chunk_is_transcribed_again_like_one_never_reached() {

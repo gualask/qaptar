@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::shared::kernel::error::AppResult;
-use crate::transcription::application::ports::{ENGINE_SAMPLE_RATE_HZ, TranscriptionPorts};
+use crate::transcription::application::ports::{TranscriptionPorts, engine_audio_seconds};
 use crate::transcription::application::types::OnTranscriptionEvent;
 use crate::transcription::domain::TranscriptionEvent;
 
@@ -34,7 +34,7 @@ pub(super) fn decode_wav(
 /// The decoded duration, and the audio levels when the debug log is on.
 pub(super) fn report_decoded(cb: &OnTranscriptionEvent, audio: &[f32]) {
     cb(TranscriptionEvent::WavDecoded {
-        duration_s: audio.len() as f32 / ENGINE_SAMPLE_RATE_HZ as f32,
+        duration_s: engine_audio_seconds(audio),
     });
     if !crate::shared::kernel::diagnostic::debug_log::is_enabled() {
         return;

@@ -12,7 +12,7 @@ use self::hub::Hub;
 use super::model_files::{has_file, hash_file};
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::ModelStorePort;
-use crate::transcription::domain::{CatalogModel, ModelError};
+use crate::transcription::domain::{CatalogFile, ModelError};
 
 pub struct HfHubModelStore {
     cache: HubCache,
@@ -28,32 +28,30 @@ impl HfHubModelStore {
         })
     }
 
-    fn path(&self, model: &CatalogModel) -> PathBuf {
+    fn path(&self, file: &CatalogFile) -> PathBuf {
         self.cache
-            .repo(model.repo_id)
-            .file(model.commit, model.file_name)
+            .repo(file.repo_id)
+            .file(file.commit, file.file_name)
     }
 
     /// Downloads the file, checks it against the catalog, and only then puts
     /// it in the snapshot.
     fn download_file(
         &self,
-        model: &CatalogModel,
+        file: &CatalogFile,
         path: &Path,
         on_bytes: &mut dyn FnMut(u64),
         should_cancel: &dyn Fn() -> bool,
     ) -> Result<(), DownloadError> {
-        let info = self
-            .hub
-            .info(model.repo_id, model.commit, model.file_name)?;
-        if info.size != model.size {
+        let info = self.hub.info(file.repo_id, file.commit, file.file_name)?;
+        if info.size != file.size {
             return Err(format!(
                 "{} is {} bytes on the Hub, {} in the catalog",
-                model.file_name, info.size, model.size
+                file.file_name, info.size, file.size
             )
             .into());
         }
-        let partial = self.cache.repo(model.repo_id).partial(&info.etag);
+        let partial = self.cache.repo(file.repo_id).partial(&info.etag);
         create_parent(&partial).map_err(|e| io(&partial, e))?;
         self.hub
             .download(&info, &partial, on_bytes, should_cancel)
@@ -64,10 +62,10 @@ impl HfHubModelStore {
         let hash = hash_file(&partial, &mut |_| {}, should_cancel).map_err(|e| io(&partial, e))?;
         match hash {
             None => return Err(DownloadError::Cancelled),
-            Some(hash) if hash != model.blake3 => {
+            Some(hash) if hash != file.blake3 => {
                 // Unusable: the next attempt starts over.
                 let _ = std::fs::remove_file(&partial);
-                return Err(format!("{} does not match the catalog", model.file_name).into());
+                return Err(format!("{} does not match the catalog", file.file_name).into());
             }
             Some(_) => {}
         }
@@ -78,28 +76,28 @@ impl HfHubModelStore {
 }
 
 impl ModelStorePort for HfHubModelStore {
-    fn find(&self, model: &CatalogModel) -> Option<PathBuf> {
-        let path = self.path(model);
-        has_file(&path, model.size).then_some(path)
+    fn find(&self, file: &CatalogFile) -> Option<PathBuf> {
+        let path = self.path(file);
+        has_file(&path, file.size).then_some(path)
     }
 
     fn download(
         &self,
-        model: &CatalogModel,
+        file: &CatalogFile,
         on_bytes: &mut dyn FnMut(u64),
         should_cancel: &dyn Fn() -> bool,
     ) -> AppResult<PathBuf> {
-        let path = self.path(model);
-        if !has_file(&path, model.size) {
-            self.download_file(model, &path, on_bytes, should_cancel)
+        let path = self.path(file);
+        if !has_file(&path, file.size) {
+            self.download_file(file, &path, on_bytes, should_cancel)
                 .map_err(|e| match e {
-                    DownloadError::Cancelled => AppError::cancelled("model download cancelled"),
+                    DownloadError::Cancelled => AppError::cancelled("download cancelled"),
                     DownloadError::Failed(message) => {
                         AppError::from_rule(ModelError::Download(message))
                     }
                 })?;
         }
-        on_bytes(model.size);
+        on_bytes(file.size);
         Ok(path)
     }
 }
