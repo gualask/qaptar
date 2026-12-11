@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+use crate::shared::kernel::clock::now_ms;
+
 pub struct Meter {
     interval: Duration,
     last_emit: Instant,
@@ -77,14 +79,6 @@ fn amp_to_dbfs(amp: f32) -> f32 {
     let amp = amp.max(1e-9);
     let db = 20.0 * amp.log10();
     db.clamp(FLOOR_DB, 0.0)
-}
-
-fn now_ms() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
 }
 
 #[cfg(test)]

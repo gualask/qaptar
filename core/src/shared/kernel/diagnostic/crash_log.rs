@@ -27,7 +27,7 @@ fn write_crash_log(info: &std::panic::PanicHookInfo<'_>) {
         return;
     };
 
-    let now_ms = now_unix_ms();
+    let now_ms = crate::shared::kernel::clock::now_ms();
     let file_name = format!("qaptar-crash-{now_ms}.log");
 
     let mut payload = String::new();
@@ -70,12 +70,4 @@ fn try_write_file(path: &Path, content: &str) -> Result<(), ()> {
     }
     std::fs::write(path, content).map_err(|_| ())?;
     Ok(())
-}
-
-fn now_unix_ms() -> u128 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0)
 }

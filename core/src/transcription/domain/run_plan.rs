@@ -2,9 +2,10 @@ use super::{
     ChunkRunState, ChunkStatus, TranscriptionOptions, TranscriptionRunState,
     TranscriptionRunWavRef, merge_chunks,
 };
+use crate::shared::kernel::clock::now_ms;
 
 /// Checkpoints with another schema version are refused, not migrated.
-pub const RUN_STATE_SCHEMA_VERSION: u32 = 4;
+pub const RUN_STATE_SCHEMA_VERSION: u32 = 5;
 
 /// The longest chunk: Cohere's `max_audio_clip_s`.
 const MAX_CHUNK_S: f32 = 35.0;
@@ -99,7 +100,7 @@ pub fn new_run_state(
     base_options: TranscriptionOptions,
     plan: Vec<(u64, u32)>,
 ) -> TranscriptionRunState {
-    let created_unix_ms = now_unix_ms();
+    let created_unix_ms = now_ms();
     let chunks = plan
         .into_iter()
         .enumerate()
@@ -121,29 +122,19 @@ pub fn new_run_state(
         sample_rate_hz,
         base_options,
         chunks,
+        speakers: None,
     }
 }
 
-/// The final transcript, once every chunk is done; `None` while any is pending or failed.
+/// The final transcript, once the run is done; `None` before.
 pub fn final_text_if_complete(state: &TranscriptionRunState) -> Option<String> {
-    if state.chunks.is_empty() || state.chunks.iter().any(|c| c.status.awaits_transcription()) {
-        return None;
-    }
-    Some(merge_chunks(state).text)
-}
-
-fn now_unix_ms() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
+    state.is_finished().then(|| merge_chunks(state).text)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcription::domain::TranscriptionChunkResult;
+    use crate::transcription::domain::{RunStep, Speakers, Transcript};
 
     fn base_options() -> TranscriptionOptions {
         TranscriptionOptions::default()
@@ -263,13 +254,39 @@ mod tests {
 
         for (chunk, text) in state.chunks.iter_mut().zip(["Ciao a tutti.", "Iniziamo."]) {
             chunk.status = ChunkStatus::Done;
-            chunk.result = Some(TranscriptionChunkResult {
-                text: text.to_string(),
-            });
+            chunk.result = Some(Transcript::from(text).into());
         }
         assert_eq!(
             final_text_if_complete(&state).as_deref(),
             Some("Ciao a tutti. Iniziamo.")
+        );
+    }
+
+    /// A run with `speaker_lines` ends once it has looked for its speakers,
+    /// whatever it found: a diarizer that failed leaves one paragraph.
+    #[test]
+    fn with_speaker_lines_the_final_text_also_waits_for_the_speakers() {
+        let wav = TranscriptionRunWavRef {
+            path: "a.wav".to_string(),
+            size_bytes: 1,
+            modified_unix_ms: 0,
+        };
+        let options = TranscriptionOptions {
+            speaker_lines: true,
+            ..base_options()
+        };
+        let mut state = new_run_state(wav, RATE, options, vec![(0, 10)]);
+        state.chunks[0].status = ChunkStatus::Done;
+        state.chunks[0].result = Some(Transcript::from("Ciao a tutti.").into());
+
+        assert_eq!(state.next_step(), Some(RunStep::Speakers));
+        assert_eq!(final_text_if_complete(&state), None);
+
+        state.speakers = Some(Speakers::Failed("out of memory".into()));
+        assert_eq!(state.next_step(), None);
+        assert_eq!(
+            final_text_if_complete(&state).as_deref(),
+            Some("Ciao a tutti.")
         );
     }
 }

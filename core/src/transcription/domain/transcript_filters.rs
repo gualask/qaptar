@@ -1,7 +1,7 @@
 //! What a run keeps of each chunk's transcript, whatever the model, and
 //! the warning the transcript deserves.
 
-use super::{EngineWarning, Transcript};
+use super::{EngineWarning, TimedWord, Transcript};
 
 /// Below this length a chunk may hold no words: a single mark can be all
 /// that was said, and an empty transcript is expected.
@@ -16,9 +16,10 @@ const MIN_LOOP_COPIES: usize = 3;
 const MIN_LOOP_SPAN_CHARS: usize = 100;
 
 /// What the run keeps of a transcript the engine cut short: the text up to
-/// the first copy of the block the model began to repeat, when it did. A
-/// model in a loop writes on until the engine stops it, and what it writes
-/// once the loop has begun no longer follows the audio.
+/// the first copy of the block the model began to repeat, when it did, and
+/// the words of that text. A model in a loop writes on until the engine
+/// stops it, and what it writes once the loop has begun no longer follows
+/// the audio.
 pub fn without_loop(transcript: Transcript) -> Transcript {
     let chars: Vec<char> = transcript.text.chars().collect();
     let Some((start, block)) = first_loop(&chars) else {
@@ -33,9 +34,26 @@ pub fn without_loop(transcript: Transcript) -> Transcript {
         end += rest_of_word;
     }
     let kept: String = chars[..end].iter().collect();
-    Transcript {
-        text: kept.trim_end().to_string(),
-    }
+    let text = kept.trim_end().to_string();
+    let words = words_of(transcript.words, &text);
+    Transcript { text, words }
+}
+
+/// The first words, as long as they are no more than `text`: what is left
+/// of a transcript's words once its text is cut. Counts letters and marks,
+/// not spaces, so that it holds in languages without them.
+fn words_of(words: Vec<TimedWord>, text: &str) -> Vec<TimedWord> {
+    let marks = |text: &str| text.chars().filter(|c| !c.is_whitespace()).count();
+    let mut left = marks(text);
+    words
+        .into_iter()
+        .take_while(|word| {
+            let length = marks(&word.text);
+            let fits = length <= left;
+            left = left.saturating_sub(length);
+            fits
+        })
+        .collect()
 }
 
 /// Where the first loop starts and how long its block is, in characters:
@@ -90,10 +108,7 @@ pub fn filter_transcript(
     if text.chars().any(char::is_alphanumeric) {
         return (transcript, None);
     }
-    let dropped = Transcript {
-        text: String::new(),
-    };
-    (dropped, None)
+    (Transcript::default(), None)
 }
 
 #[cfg(test)]
@@ -102,7 +117,7 @@ mod tests {
 
     /// The text kept, and the warning's details if there is one.
     fn filtered(text: &str, audio_s: f32) -> (String, Option<String>) {
-        let (kept, warning) = filter_transcript(Transcript { text: text.into() }, audio_s);
+        let (kept, warning) = filter_transcript(Transcript::from(text), audio_s);
         let details = warning.map(|warning| match warning {
             EngineWarning::SuspiciousTranscript { details } => details,
             other => panic!("not the filter's warning: {other}"),
@@ -111,7 +126,7 @@ mod tests {
     }
 
     fn kept_without_loop(text: &str) -> String {
-        without_loop(Transcript { text: text.into() }).text
+        without_loop(Transcript::from(text)).text
     }
 
     /// The model leaves a loop for another, or for scraps of words: the cut
@@ -179,5 +194,45 @@ mod tests {
             (String::new(), None),
             "too short to judge"
         );
+    }
+
+    fn timed(text: &str) -> Vec<TimedWord> {
+        text.split_whitespace()
+            .enumerate()
+            .map(|(i, word)| TimedWord {
+                start_ms: i as u32 * 300,
+                end_ms: i as u32 * 300 + 250,
+                text: word.into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_transcript_cut_at_a_loop_keeps_the_words_of_the_text_it_keeps() {
+        let looped = format!(
+            "Resta da capire chi deve{}",
+            " di pagare il conto".repeat(10)
+        );
+
+        let kept = without_loop(Transcript {
+            words: timed(&looped),
+            text: looped,
+        });
+
+        let words: Vec<&str> = kept.words.iter().map(|word| word.text.as_str()).collect();
+        assert_eq!(kept.text, "Resta da capire chi deve di pagare il conto");
+        assert_eq!(words.join(" "), kept.text);
+    }
+
+    #[test]
+    fn a_dropped_transcript_takes_its_words_with_it() {
+        let marks = Transcript {
+            text: " . , ".into(),
+            words: timed(". ,"),
+        };
+
+        let (kept, _) = filter_transcript(marks, 3.0);
+
+        assert_eq!(kept, Transcript::default());
     }
 }

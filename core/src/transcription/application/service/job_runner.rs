@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -10,11 +10,12 @@ use crate::transcription::application::types::{
     OnTranscriptionProgress, OnTranscriptionStarted, TranscriptionState,
 };
 use crate::transcription::domain::{
-    RunError, Transcript, TranscriptionEvent, TranscriptionOptions, TranscriptionRunWavRef,
+    RunError, Transcript, TranscriptionEvent, TranscriptionOptions, TranscriptionRunState,
+    TranscriptionRunWavRef, compute_chunk_plan, new_run_state,
 };
 
-use super::chunk_runner::{ProcessUnfinishedChunksArgs, process_unfinished_chunks};
 use super::decode::{decode_wav, report_decoded};
+use super::finish_run::{FinishRunArgs, finish_run};
 use super::models::JobModel;
 
 const TRANSCRIPTION_DEBUG_COMPONENT: &str = "transcription";
@@ -206,9 +207,7 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
 
     if stop.load(Ordering::Relaxed) {
         stop_honored.store(true, Ordering::Relaxed);
-        return Ok(Transcript {
-            text: String::new(),
-        });
+        return Ok(Transcript::default());
     }
 
     let audio = decode_wav(&ports, &wav_path, callbacks.on_event.as_ref())?;
@@ -216,17 +215,10 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         report_decoded(cb, &audio);
     }
 
-    let wav_meta = ports.wav_source.fingerprint(&wav_path)?;
-    let plan = crate::transcription::domain::compute_chunk_plan(&audio, ENGINE_SAMPLE_RATE_HZ);
-    let mut run_state = crate::transcription::domain::new_run_state(
-        wav_meta,
-        ENGINE_SAMPLE_RATE_HZ,
-        base_options.clone(),
-        plan,
-    );
+    let mut run_state = planned_run(&ports, &wav_path, &audio, base_options.clone())?;
     ports.run_store.save(&run_state_path, &run_state)?;
 
-    process_unfinished_chunks(ProcessUnfinishedChunksArgs {
+    finish_run(FinishRunArgs {
         audio: &audio,
         run_state: &mut run_state,
         run_state_path: run_state_path.as_path(),
@@ -240,6 +232,23 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         stop,
         stop_honored,
     })
+}
+
+/// The run of the WAV's audio, with its chunks planned and none transcribed.
+fn planned_run(
+    ports: &TranscriptionPorts,
+    wav_path: &Path,
+    audio: &[f32],
+    base_options: TranscriptionOptions,
+) -> AppResult<TranscriptionRunState> {
+    let wav_meta = ports.wav_source.fingerprint(wav_path)?;
+    let plan = compute_chunk_plan(audio, ENGINE_SAMPLE_RATE_HZ);
+    Ok(new_run_state(
+        wav_meta,
+        ENGINE_SAMPLE_RATE_HZ,
+        base_options,
+        plan,
+    ))
 }
 
 fn run_resume(
@@ -264,7 +273,7 @@ fn run_resume(
     let audio = decode_wav(&ports, &wav_path, callbacks.on_event.as_ref())?;
     let base_options = run_state.base_options.clone();
 
-    process_unfinished_chunks(ProcessUnfinishedChunksArgs {
+    finish_run(FinishRunArgs {
         audio: &audio,
         run_state: &mut run_state,
         run_state_path: run_state_path.as_path(),

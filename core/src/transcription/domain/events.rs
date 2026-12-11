@@ -43,6 +43,16 @@ pub enum TranscriptionEvent {
         error: String,
     },
     Cancelling,
+    /// The run has `speaker_lines` and its chunks are done.
+    FindingSpeakers,
+    SpeakersFound {
+        speakers: u32,
+        turns: u32,
+    },
+    /// The diarizer failed: the transcript keeps no lines by speaker.
+    SpeakersNotFound {
+        error: String,
+    },
     FinalizingTranscript,
     EngineWarning(EngineWarning),
 }
@@ -78,7 +88,7 @@ impl TranscriptionEvent {
     pub fn level(&self) -> LogLevel {
         match self {
             Self::ChunkFailed { .. } => LogLevel::Error,
-            Self::EngineWarning(_) => LogLevel::Warn,
+            Self::EngineWarning(_) | Self::SpeakersNotFound { .. } => LogLevel::Warn,
             _ => LogLevel::Info,
         }
     }
@@ -121,6 +131,16 @@ impl fmt::Display for TranscriptionEvent {
                 error,
             } => write!(f, "chunk {number}/{total} failed: {error}"),
             Self::Cancelling => write!(f, "cancelling"),
+            Self::FindingSpeakers => write!(f, "finding speakers"),
+            Self::SpeakersFound { speakers, turns } => {
+                write!(f, "speakers found: {speakers}, in {turns} turns")
+            }
+            Self::SpeakersNotFound { error } => {
+                write!(
+                    f,
+                    "speakers not found, the transcript has no lines by speaker: {error}"
+                )
+            }
             Self::FinalizingTranscript => write!(f, "finalizing transcript"),
             Self::EngineWarning(warning) => write!(f, "engine warning: {warning}"),
         }

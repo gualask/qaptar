@@ -18,6 +18,7 @@ pub struct ModelLocations {
     pub cohere: Option<PathBuf>,
     pub cohere_nano: Option<PathBuf>,
     pub speech_detector: Option<PathBuf>,
+    pub diarizer: Option<PathBuf>,
 }
 
 impl ModelLocations {
@@ -26,6 +27,7 @@ impl ModelLocations {
             CatalogItem::Model(TranscriptionModel::Cohere) => self.cohere.as_ref(),
             CatalogItem::Model(TranscriptionModel::CohereNano) => self.cohere_nano.as_ref(),
             CatalogItem::SpeechDetector => self.speech_detector.as_ref(),
+            CatalogItem::Diarizer => self.diarizer.as_ref(),
         }
     }
 
@@ -34,6 +36,7 @@ impl ModelLocations {
             CatalogItem::Model(TranscriptionModel::Cohere) => &mut self.cohere,
             CatalogItem::Model(TranscriptionModel::CohereNano) => &mut self.cohere_nano,
             CatalogItem::SpeechDetector => &mut self.speech_detector,
+            CatalogItem::Diarizer => &mut self.diarizer,
         };
         *slot = Some(path);
     }

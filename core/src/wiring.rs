@@ -134,7 +134,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "qaptar-config-{name}-{}-{}",
             std::process::id(),
-            crate::shared::kernel::logging::now_ms()
+            crate::shared::kernel::clock::now_ms()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -146,11 +146,11 @@ mod tests {
     }
 
     fn default_transcription_json() -> Value {
-        json!({"model": "cohere", "language": "it"})
+        json!({"model": "cohere", "language": "it", "speaker_lines": false})
     }
 
     fn no_model_locations() -> Value {
-        json!({"cohere": null, "cohere_nano": null, "speech_detector": null})
+        json!({"cohere": null, "cohere_nano": null, "speech_detector": null, "diarizer": null})
     }
 
     #[test]

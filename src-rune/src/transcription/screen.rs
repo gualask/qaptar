@@ -1,4 +1,8 @@
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use qaptar_core::{
     shared::kernel::error::AppResult,
@@ -6,7 +10,8 @@ use qaptar_core::{
         ModelJob, ModelProgress, ModelStatus, TranscriptionPreferences, TranscriptionProgress,
         TranscriptionService,
         domain::{
-            ChunkStatus, TranscriptionOptions, TranscriptionRunListItem, checkpoint_is_recoverable,
+            ChunkStatus, TranscriptionOptions, TranscriptionRunListItem, TranscriptionRunState,
+            checkpoint_is_recoverable,
         },
     },
 };
@@ -41,6 +46,9 @@ pub struct TranscriptionScreen {
     pub run: Option<PathBuf>,
     /// The selected run's checkpoint cannot be read; it can be restarted.
     pub run_needs_recovery: bool,
+    /// The selected run is not finished: a chunk awaits its transcript, or
+    /// its speakers are still to be found. It can be resumed.
+    pub run_resumable: bool,
     pub runs: Vec<TranscriptionRunListItem>,
     pub transcript: Option<String>,
     pub chunks: BTreeMap<u32, ChunkPreview>,
@@ -67,6 +75,7 @@ impl TranscriptionScreen {
             wav: None,
             run: None,
             run_needs_recovery: false,
+            run_resumable: false,
             runs: Vec::new(),
             transcript: None,
             chunks: BTreeMap::new(),
@@ -117,7 +126,7 @@ impl TranscriptionScreen {
     /// restarted.
     pub fn select_run(&mut self, path: PathBuf) -> AppResult<()> {
         let mut outcome = Ok(());
-        self.run_needs_recovery = false;
+        self.clear_run();
         self.transcript = match self.asr.final_text(&path) {
             Ok(text) => text,
             Err(error) => {
@@ -126,27 +135,10 @@ impl TranscriptionScreen {
             }
         };
         match self.asr.load_run(&path) {
-            Ok(run) => {
-                self.wav = Some(PathBuf::from(run.wav.path));
-                self.chunks = run
-                    .chunks
-                    .into_iter()
-                    .map(|chunk| {
-                        let preview = ChunkPreview {
-                            status: chunk.status,
-                            text: chunk.result.map(|result| result.text).unwrap_or_default(),
-                        };
-                        (chunk.index, preview)
-                    })
-                    .collect();
-            }
+            Ok(run) => self.show_run(run),
             Err(error) => {
-                self.chunks.clear();
                 self.run_needs_recovery = checkpoint_is_recoverable(&error);
-                self.wav = self.runs.iter().find_map(|run| {
-                    (std::path::Path::new(&run.run_state_path) == path)
-                        .then(|| PathBuf::from(&run.wav_path))
-                });
+                self.wav = self.listed_wav(&path);
                 outcome = Err(error);
             }
         }
@@ -154,12 +146,42 @@ impl TranscriptionScreen {
         outcome
     }
 
-    /// Selects a WAV, and its run when it has one.
-    pub fn select_wav(&mut self, path: PathBuf) -> AppResult<()> {
-        self.transcript = None;
-        self.chunks.clear();
+    /// Shows the run's WAV and chunks, and whether it can be resumed.
+    fn show_run(&mut self, run: TranscriptionRunState) {
+        self.run_resumable = !run.is_finished();
+        self.wav = Some(PathBuf::from(run.wav.path));
+        self.chunks = run
+            .chunks
+            .into_iter()
+            .map(|chunk| {
+                let preview = ChunkPreview {
+                    status: chunk.status,
+                    text: chunk.result.map(|result| result.text).unwrap_or_default(),
+                };
+                (chunk.index, preview)
+            })
+            .collect();
+    }
+
+    /// The WAV of the run at `path`, as the list of runs gives it.
+    fn listed_wav(&self, path: &Path) -> Option<PathBuf> {
+        self.runs.iter().find_map(|run| {
+            (Path::new(&run.run_state_path) == path).then(|| PathBuf::from(&run.wav_path))
+        })
+    }
+
+    /// Forgets the selected run and what was shown of it.
+    pub fn clear_run(&mut self) {
         self.run = None;
         self.run_needs_recovery = false;
+        self.run_resumable = false;
+        self.transcript = None;
+        self.chunks.clear();
+    }
+
+    /// Selects a WAV, and its run when it has one.
+    pub fn select_wav(&mut self, path: PathBuf) -> AppResult<()> {
+        self.clear_run();
         let outcome = if self.has_profile {
             match self.asr.run_for_wav(&path) {
                 Ok(Some(run)) => self.select_run(run),
@@ -180,10 +202,7 @@ impl TranscriptionScreen {
             if self.asr.run_exists(&path) {
                 outcome = self.select_run(path);
             } else {
-                self.run = None;
-                self.run_needs_recovery = false;
-                self.transcript = None;
-                self.chunks.clear();
+                self.clear_run();
                 self.show_chunks = false;
             }
         }

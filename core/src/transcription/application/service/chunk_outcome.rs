@@ -8,7 +8,7 @@ use crate::transcription::application::ports::{
 };
 use crate::transcription::domain::{
     EngineWarning, Transcript, TranscriptionEvent, at_detector_level, filter_transcript,
-    halving_point, join_texts, without_loop,
+    halving_point, join_texts, ms_at_sample, without_loop,
 };
 
 /// What became of a chunk.
@@ -31,9 +31,7 @@ impl ChunkOutcome {
     ) -> (Transcript, Option<TranscriptionEvent>) {
         match self {
             Self::NoSpeech { audio_s } => {
-                let nothing = Transcript {
-                    text: String::new(),
-                };
+                let nothing = Transcript::default();
                 let skipped = TranscriptionEvent::ChunkWithoutSpeech {
                     number,
                     total,
@@ -90,31 +88,47 @@ fn transcribe_speech(
 /// Transcribes the two halves of a chunk the engine cut short as a whole:
 /// each half has for itself all the text the engine writes for a chunk.
 /// Says whether the engine cut a half short too; the transcript then keeps
-/// what the engine had written of that half before any loop.
+/// what the engine had written of that half before any loop. The second
+/// half's words are timed from the chunk's start, as the first half's.
 fn transcribe_halves(
     engine: &dyn TranscriptionEnginePort,
     req: TranscriptionEngineRequest<'_>,
 ) -> AppResult<(Transcript, bool)> {
     let audio = req.audio_16khz_mono_f32;
-    let (first, second) = audio.split_at(halving_point(audio, ENGINE_SAMPLE_RATE_HZ));
+    let cut = halving_point(audio, ENGINE_SAMPLE_RATE_HZ);
+    let (first, second) = audio.split_at(cut);
+    let second_starts_ms = ms_at_sample(cut as u64, ENGINE_SAMPLE_RATE_HZ);
     let mut texts = Vec::new();
+    let mut words = Vec::new();
     let mut partial = false;
-    for half in [first, second] {
+    for (half, starts_ms) in [(first, 0), (second, second_starts_ms)] {
         let half = TranscriptionEngineRequest {
             audio_16khz_mono_f32: half,
             ..req
         };
-        match transcribe_speech(engine, half)? {
-            None => {}
-            Some(EngineTranscript::Whole(transcript)) => texts.push(transcript.text),
-            Some(EngineTranscript::CutShort(written)) => {
-                partial = true;
-                texts.push(without_loop(written).text);
-            }
-        }
+        let Some((kept, cut_short)) = transcribe_half(engine, half)? else {
+            continue;
+        };
+        partial |= cut_short;
+        words.extend(kept.words.into_iter().map(|word| word.later_by(starts_ms)));
+        texts.push(kept.text);
     }
     let text = join_texts(&req.options.language, texts.iter().map(String::as_str));
-    Ok((Transcript { text }, partial))
+    Ok((Transcript { text, words }, partial))
+}
+
+/// A half's transcript, and whether the engine cut it short: then it keeps
+/// what the engine had written before any loop. `None` without speech.
+fn transcribe_half(
+    engine: &dyn TranscriptionEnginePort,
+    req: TranscriptionEngineRequest<'_>,
+) -> AppResult<Option<(Transcript, bool)>> {
+    Ok(
+        transcribe_speech(engine, req)?.map(|transcribed| match transcribed {
+            EngineTranscript::Whole(transcript) => (transcript, false),
+            EngineTranscript::CutShort(written) => (without_loop(written), true),
+        }),
+    )
 }
 
 #[cfg(test)]
@@ -127,9 +141,17 @@ mod tests {
     use crate::transcription::application::ports::{
         EngineTranscript, ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest,
     };
+    use std::path::Path;
+
     use crate::transcription::domain::{
-        EngineWarning, Transcript, TranscriptionModel, TranscriptionOptions,
+        EngineWarning, RunFiles, SpeakerTurn, TimedWord, Transcript, TranscriptionModel,
+        TranscriptionOptions,
     };
+
+    /// What every engine of these tests answers when asked for speakers.
+    fn no_speakers() -> AppResult<Vec<SpeakerTurn>> {
+        unreachable!("a chunk never looks for speakers")
+    }
 
     /// An engine that answers every chunk with the same text, and hears
     /// speech in every chunk or in none.
@@ -150,9 +172,16 @@ mod tests {
 
         fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript> {
             self.calls.fetch_add(1, Ordering::Relaxed);
-            Ok(EngineTranscript::Whole(Transcript {
-                text: self.text.into(),
-            }))
+            Ok(EngineTranscript::Whole(Transcript::from(self.text)))
+        }
+
+        fn find_speakers(
+            &self,
+            _diarizer: &Path,
+            _audio: &[f32],
+            _should_cancel: &(dyn Fn() -> bool + Send + Sync),
+        ) -> AppResult<Vec<SpeakerTurn>> {
+            no_speakers()
         }
     }
 
@@ -176,15 +205,22 @@ mod tests {
 
         fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript> {
             *self.transcribed.lock().unwrap() = req.audio_16khz_mono_f32.to_vec();
-            Ok(EngineTranscript::Whole(Transcript {
-                text: "Parole.".into(),
-            }))
+            Ok(EngineTranscript::Whole(Transcript::from("Parole.")))
+        }
+
+        fn find_speakers(
+            &self,
+            _diarizer: &Path,
+            _audio: &[f32],
+            _should_cancel: &(dyn Fn() -> bool + Send + Sync),
+        ) -> AppResult<Vec<SpeakerTurn>> {
+            no_speakers()
         }
     }
 
     /// An engine that writes a word for each second of audio, `max_words`
-    /// at most: past them it is cut short. Its detector hears speech in
-    /// anything but silence.
+    /// at most, timed from the start of its audio: past them it is cut
+    /// short. Its detector hears speech in anything but silence.
     struct Limited {
         max_words: usize,
         calls: AtomicUsize,
@@ -213,12 +249,28 @@ mod tests {
             let seconds = req.audio_16khz_mono_f32.len() / 16_000;
             let words = |count: usize| Transcript {
                 text: vec!["sì"; count].join(" "),
+                words: (0..count as u32)
+                    .map(|i| TimedWord {
+                        start_ms: i * 1000,
+                        end_ms: i * 1000 + 500,
+                        text: "sì".into(),
+                    })
+                    .collect(),
             };
             Ok(if seconds > self.max_words {
                 EngineTranscript::CutShort(words(self.max_words))
             } else {
                 EngineTranscript::Whole(words(seconds))
             })
+        }
+
+        fn find_speakers(
+            &self,
+            _diarizer: &Path,
+            _audio: &[f32],
+            _should_cancel: &(dyn Fn() -> bool + Send + Sync),
+        ) -> AppResult<Vec<SpeakerTurn>> {
+            no_speakers()
         }
     }
 
@@ -235,9 +287,19 @@ mod tests {
         }
 
         fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript> {
-            Ok(EngineTranscript::CutShort(Transcript {
-                text: format!("Parole dette{}", " e un".repeat(60)),
-            }))
+            Ok(EngineTranscript::CutShort(Transcript::from(format!(
+                "Parole dette{}",
+                " e un".repeat(60)
+            ))))
+        }
+
+        fn find_speakers(
+            &self,
+            _diarizer: &Path,
+            _audio: &[f32],
+            _should_cancel: &(dyn Fn() -> bool + Send + Sync),
+        ) -> AppResult<Vec<SpeakerTurn>> {
+            no_speakers()
         }
     }
 
@@ -268,8 +330,11 @@ mod tests {
     fn transcribe(engine: &dyn TranscriptionEnginePort, audio: &[f32]) -> ChunkOutcome {
         let model = ResolvedModel {
             model: TranscriptionModel::Cohere,
-            path: "model.gguf".into(),
-            speech_detector: "detector.gguf".into(),
+            files: RunFiles {
+                model: "model.gguf".into(),
+                speech_detector: "detector.gguf".into(),
+                diarizer: None,
+            },
         };
         transcribe_chunk(
             engine,
@@ -332,6 +397,24 @@ mod tests {
     #[test]
     fn a_chunk_cut_short_is_transcribed_in_two_halves() {
         assert_eq!(run_limited(20, &thirty_seconds(true)), (30, None, 3));
+    }
+
+    /// The halves are cut in the pause at 15 s: the second half's first
+    /// word, at its start, is at 15 s in the chunk.
+    #[test]
+    fn the_second_half_s_words_are_timed_from_the_chunk_s_start() {
+        let engine = Limited::of(20);
+        let ChunkOutcome::Transcribed(transcript, _) = transcribe(&engine, &thirty_seconds(true))
+        else {
+            panic!("the chunk has speech");
+        };
+
+        let starts: Vec<u32> = transcript.words.iter().map(|word| word.start_ms).collect();
+        assert_eq!(starts.len(), 30);
+        assert_eq!(
+            (starts[14], starts[15], starts[29]),
+            (14_000, 15_000, 29_000)
+        );
     }
 
     #[test]

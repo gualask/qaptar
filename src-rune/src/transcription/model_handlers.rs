@@ -38,29 +38,19 @@ pub fn choose_folder<S: TranscriptionHost>(_: &mut S, tx: &mut Tx) {
     );
 }
 
-/// When `error` says the job's model or the speech detector is missing,
-/// asks whether to download it, with `retry` as the job that may download,
-/// or to look for it in a folder; `false` for any other error.
+/// When `error` says a file the job needs is missing, asks whether to
+/// download it, with `retry` as the job that may download, or to look for
+/// it in a folder; `false` for any other error.
 pub fn ask_for_missing<S: TranscriptionHost>(
     state: &mut S,
     error: &AppError,
     retry: impl FnOnce(&mut S, &mut Tx) + 'static,
 ) -> bool {
-    let asr = &state.transcription().asr;
-    let question = match error.rule::<ModelError>() {
-        Some(ModelError::Missing(model)) => {
-            let size = asr
-                .model_status()
-                .iter()
-                .find(|status| status.model == *model)
-                .map_or(0, |status| status.total_bytes);
-            messages::missing_model_question(*model, size)
-        }
-        Some(ModelError::MissingSpeechDetector) => messages::missing_speech_detector_question(
-            asr.missing_speech_detector_bytes().unwrap_or(0),
-        ),
-        _ => return false,
+    let Some(ModelError::Missing(item)) = error.rule::<ModelError>() else {
+        return false;
     };
+    let bytes = state.transcription().asr.missing_bytes(*item).unwrap_or(0);
+    let question = messages::missing_file_question(*item, bytes);
     state.ask(
         Confirmation::offer(question, "Scarica", retry).or("Scegli cartella…", choose_folder::<S>),
     );

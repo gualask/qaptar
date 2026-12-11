@@ -14,22 +14,14 @@ use super::{ChunkPreview, Progress, TranscriptionHost, messages};
 use crate::ui::errors::UserText;
 
 fn job_finished<S: TranscriptionHost>(state: &mut S, result: TranscriptionState, path: PathBuf) {
-    let message = match result {
-        TranscriptionState::Cancelled { .. } => {
-            Some("Trascrizione interrotta. Puoi riprendere dal checkpoint.".to_string())
-        }
-        TranscriptionState::Error { error, .. } => Some(error.as_ref().user_text()),
-        _ => None,
-    };
+    let message = finish_message(&result);
     let screen = state.transcription_mut();
     screen.progress = None;
     let refreshed = screen.refresh_runs();
     let selected = if screen.asr.run_exists(&path) {
         Some(screen.select_run(path))
     } else {
-        screen.run = None;
-        screen.run_needs_recovery = false;
-        screen.chunks.clear();
+        screen.clear_run();
         None
     };
     if let Err(error) = refreshed {
@@ -40,6 +32,18 @@ fn job_finished<S: TranscriptionHost>(state: &mut S, result: TranscriptionState,
     }
     if let Some(message) = message {
         state.say(message);
+    }
+}
+
+/// What the user is told when a job ends without its text: stopped or
+/// failed.
+fn finish_message(result: &TranscriptionState) -> Option<String> {
+    match result {
+        TranscriptionState::Cancelled { .. } => {
+            Some("Trascrizione interrotta. Puoi riprendere dal checkpoint.".to_string())
+        }
+        TranscriptionState::Error { error, .. } => Some(error.as_ref().user_text()),
+        _ => None,
     }
 }
 

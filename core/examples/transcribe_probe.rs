@@ -6,12 +6,13 @@
 //!   MODEL=nano cargo run --release --example transcribe_probe -- meeting.wav out.txt
 //!   LANGUAGE=en cargo run --release --example transcribe_probe -- meeting.wav out.txt
 //!   CHUNKS=1 cargo run --release --example transcribe_probe -- meeting.wav out.txt
+//!   SPEAKER_LINES=1 cargo run --release --example transcribe_probe -- meeting.wav out.txt
 //!
-//! Downloads the model and the speech detector when they are missing.
-//! Prints the device, the time, the chunks skipped for want of speech and
-//! any engine warning, and with `CHUNKS=1` each chunk's text, to tell a
-//! transcription error from a join error; writes the final text to the
-//! second argument.
+//! Downloads the model and the speech detector when they are missing, and
+//! the diarizer with `SPEAKER_LINES=1`. Prints the device, the time, the
+//! chunks skipped for want of speech, the speakers found and any engine
+//! warning, and with `CHUNKS=1` each chunk's text, to tell a transcription
+//! error from a join error; writes the final text to the second argument.
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -33,7 +34,10 @@ fn main() {
         std::process::exit(2);
     };
     let options = options_from_env();
-    println!("model {:?}, language {}", options.model, options.language);
+    println!(
+        "model {:?}, language {}, speaker lines {}",
+        options.model, options.language, options.speaker_lines
+    );
 
     let profile = ThrowawayProfile::create();
     let (_, _, _, service) = qaptar_core::wiring::build_app_services(Some(&profile.0), None);
@@ -60,6 +64,7 @@ fn options_from_env() -> TranscriptionOptions {
             Ok("nano") => TranscriptionModel::CohereNano,
             _ => TranscriptionModel::Cohere,
         },
+        speaker_lines: std::env::var("SPEAKER_LINES").is_ok_and(|v| v == "1"),
         ..TranscriptionOptions::default()
     };
     if let Ok(language) = std::env::var("LANGUAGE") {
@@ -134,7 +139,8 @@ fn transcribe(
 }
 
 /// Prints the events the probe is about: where the model computes, the
-/// chunks skipped or failed, and the engine's warnings, which it counts.
+/// chunks skipped or failed, the speakers, and the engine's warnings, which
+/// it counts.
 fn print_event(event: &TranscriptionEvent, started: Instant, warnings: &Mutex<u32>) {
     match event {
         TranscriptionEvent::ModelReady { device, .. } => {
@@ -147,8 +153,11 @@ fn print_event(event: &TranscriptionEvent, started: Instant, warnings: &Mutex<u3
             *warnings.lock().unwrap() += 1;
             println!("warning: {warning}");
         }
-        TranscriptionEvent::ChunkWithoutSpeech { .. } | TranscriptionEvent::ChunkFailed { .. } => {
-            println!("{event}")
+        TranscriptionEvent::ChunkWithoutSpeech { .. }
+        | TranscriptionEvent::ChunkFailed { .. }
+        | TranscriptionEvent::SpeakersNotFound { .. } => println!("{event}"),
+        TranscriptionEvent::FindingSpeakers | TranscriptionEvent::SpeakersFound { .. } => {
+            println!("{event} after {:.1} s", started.elapsed().as_secs_f32())
         }
         _ => {}
     }

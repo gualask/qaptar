@@ -1,6 +1,8 @@
+use std::path::Path;
+
 use crate::shared::kernel::error::AppResult;
 use crate::transcription::application::ports::ResolvedModel;
-use crate::transcription::domain::{Transcript, TranscriptionOptions};
+use crate::transcription::domain::{SpeakerTurn, Transcript, TranscriptionOptions};
 
 /// The rate of the mono audio the engine transcribes.
 pub const ENGINE_SAMPLE_RATE_HZ: u32 = 16_000;
@@ -36,9 +38,20 @@ pub trait TranscriptionEnginePort: Send + Sync {
     /// Whether the model's speech detector hears speech in the audio.
     fn has_speech(&self, model: &ResolvedModel, audio_16khz_mono_f32: &[f32]) -> AppResult<bool>;
 
-    /// Transcribes a chunk, loading the model first if needed. Fails with
+    /// Transcribes a chunk, loading the model first if needed, with the
+    /// words' times when the options have `speaker_lines`. Fails with
     /// `AppError::Cancelled` once `should_cancel` says so, even mid-chunk.
     fn transcribe(&self, req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript>;
+
+    /// Who speaks when in the whole recording, as the diarizer at
+    /// `diarizer` hears it, in order of start. Fails with
+    /// `AppError::Cancelled` once `should_cancel` says so.
+    fn find_speakers(
+        &self,
+        diarizer: &Path,
+        audio_16khz_mono_f32: &[f32],
+        should_cancel: &(dyn Fn() -> bool + Send + Sync),
+    ) -> AppResult<Vec<SpeakerTurn>>;
 
     fn clear_model_cache(&self) {}
 }

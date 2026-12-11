@@ -154,7 +154,7 @@ impl RecordingService {
                 }
                 inner.state = RecordingState::Recording {
                     path: path_string_in_thread.clone(),
-                    started_at_ms: crate::shared::kernel::logging::now_ms(),
+                    started_at_ms: crate::shared::kernel::clock::now_ms(),
                 };
             }
 

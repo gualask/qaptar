@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::thread;
@@ -41,14 +41,9 @@ impl TranscriptionService {
             return Ok(StartOutcome::Existing { run_state_path });
         }
         self.models
-            .ensure_available(base_options.model, allow_model_download)?;
+            .ensure_available(&base_options, allow_model_download)?;
 
-        let job_id = self.ensure_idle()?;
         let wav_path_display = wav_path.display().to_string();
-        let (stop, stop_requested_by_user) =
-            self.init_running_job(job_id, wav_path_display.clone());
-        let stop_honored = Arc::new(AtomicBool::new(false));
-
         let mode = RunWorkerMode::StartNew {
             wav_path,
             run_state_path: run_state_path.clone(),
@@ -61,37 +56,14 @@ impl TranscriptionService {
             on_event,
             on_chunk,
         };
-        let ports = self.ports.clone();
-        let model = JobModel {
-            library: Arc::clone(&self.models),
-            allow_download: allow_model_download,
-        };
-        let stop_for_worker = Arc::clone(&stop);
-        let stop_honored_for_worker = Arc::clone(&stop_honored);
-        let worker = thread::spawn(move || {
-            run_worker(
-                mode,
-                WorkerEnv {
-                    callbacks,
-                    ports,
-                    model,
-                },
-                &stop_for_worker,
-                &stop_honored_for_worker,
-            )
-        });
-
-        self.spawn_joiner_with_finalize(
-            worker,
-            FinalizeJobCtx {
-                job_id,
-                stop_requested_by_user,
-                stop_honored,
-                run_state_path: run_state_path.clone(),
-                wav_path: wav_path_display,
-            },
+        self.launch(
+            mode,
+            wav_path_display,
+            run_state_path.clone(),
+            callbacks,
+            allow_model_download,
             on_finished,
-        );
+        )?;
         Ok(StartOutcome::Started { run_state_path })
     }
 
@@ -112,7 +84,7 @@ impl TranscriptionService {
             Err(error) => return Err(error),
         }
         self.models
-            .ensure_available(req.options.model, req.allow_model_download)?;
+            .ensure_available(&req.options, req.allow_model_download)?;
         let archive = self.ports.run_store.archive(run_state_path)?;
         self.start(req)?;
         Ok(RestartOutcome::Restarted { archive })
@@ -131,11 +103,6 @@ impl TranscriptionService {
         } = req;
 
         let wav_path = self.checked_run(&run_state_path, allow_model_download)?;
-        let job_id = self.ensure_idle()?;
-
-        let (stop, stop_requested_by_user) = self.init_running_job(job_id, wav_path.clone());
-        let stop_honored = Arc::new(AtomicBool::new(false));
-
         let mode = RunWorkerMode::Resume {
             run_state_path: run_state_path.clone(),
         };
@@ -146,24 +113,42 @@ impl TranscriptionService {
             on_event,
             on_chunk,
         };
-        let ports = self.ports.clone();
-        let model = JobModel {
-            library: Arc::clone(&self.models),
-            allow_download: allow_model_download,
+        self.launch(
+            mode,
+            wav_path,
+            run_state_path,
+            callbacks,
+            allow_model_download,
+            on_finished,
+        )
+    }
+
+    /// Runs the job on a worker thread as the service's one job, and
+    /// finalizes it once the worker ends; fails when a job is running.
+    fn launch(
+        &self,
+        mode: RunWorkerMode,
+        wav_path: String,
+        run_state_path: PathBuf,
+        callbacks: WorkerCallbacks,
+        allow_download: bool,
+        on_finished: Option<OnTranscriptionFinished>,
+    ) -> AppResult<()> {
+        let job_id = self.ensure_idle()?;
+        let (stop, stop_requested_by_user) = self.init_running_job(job_id, wav_path.clone());
+        let stop_honored = Arc::new(AtomicBool::new(false));
+        let env = WorkerEnv {
+            callbacks,
+            ports: self.ports.clone(),
+            model: JobModel {
+                library: Arc::clone(&self.models),
+                allow_download,
+            },
         };
         let stop_for_worker = Arc::clone(&stop);
         let stop_honored_for_worker = Arc::clone(&stop_honored);
         let worker = thread::spawn(move || {
-            run_worker(
-                mode,
-                WorkerEnv {
-                    callbacks,
-                    ports,
-                    model,
-                },
-                &stop_for_worker,
-                &stop_honored_for_worker,
-            )
+            run_worker(mode, env, &stop_for_worker, &stop_honored_for_worker)
         });
 
         self.spawn_joiner_with_finalize(
@@ -183,7 +168,7 @@ impl TranscriptionService {
     fn checked_run(&self, run_state_path: &Path, allow_model_download: bool) -> AppResult<String> {
         let run = self.ports.run_store.load(run_state_path)?;
         self.models
-            .ensure_available(run.base_options.model, allow_model_download)?;
+            .ensure_available(&run.base_options, allow_model_download)?;
         Ok(run.wav.path)
     }
 

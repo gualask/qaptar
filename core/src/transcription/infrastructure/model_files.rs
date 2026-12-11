@@ -146,7 +146,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "qaptar-model-files-{name}-{}-{}",
             std::process::id(),
-            crate::shared::kernel::logging::now_ms()
+            crate::shared::kernel::clock::now_ms()
         ));
         std::fs::create_dir_all(dir.join("deep/deeper")).unwrap();
         dir

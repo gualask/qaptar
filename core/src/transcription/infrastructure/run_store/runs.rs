@@ -99,7 +99,7 @@ pub(super) fn archive_run_files(run_state_path: &Path) -> AppResult<PathBuf> {
     let recovery_dir = runs_dir.join("recovery");
     let archive = recovery_dir.join(format!(
         "{}-{}",
-        crate::shared::kernel::logging::now_ms(),
+        crate::shared::kernel::clock::now_ms(),
         std::process::id()
     ));
     std::fs::create_dir_all(&recovery_dir)
@@ -143,7 +143,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "qaptar-archive-run-{}-{}",
             std::process::id(),
-            crate::shared::kernel::logging::now_ms()
+            crate::shared::kernel::clock::now_ms()
         ));
         std::fs::create_dir(&dir).unwrap();
         let state = dir.join("meeting.json");
@@ -179,7 +179,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "qaptar-delete-run-{}-{}",
             std::process::id(),
-            crate::shared::kernel::logging::now_ms()
+            crate::shared::kernel::clock::now_ms()
         ));
         std::fs::create_dir(&dir).unwrap();
         let state = dir.join("meeting.json");

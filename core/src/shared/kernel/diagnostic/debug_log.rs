@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::shared::kernel::clock::now_ms;
+
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
 /// The logs with a session started, so turning the switch reaches them all.
@@ -74,7 +76,7 @@ impl DebugLog {
         msg: &str,
         fields: &[(&str, &str)],
     ) {
-        let line = format_line(now_unix_ms(), level, "session", msg, fields);
+        let line = format_line(now_ms(), level, "session", msg, fields);
         end_slot(&mut self.slot.lock().unwrap(), wav_path.as_ref(), &line);
     }
 
@@ -85,7 +87,7 @@ impl DebugLog {
         msg: impl AsRef<str>,
         fields: &[(&str, &str)],
     ) {
-        self.event_at(now_unix_ms(), level, component, msg, fields);
+        self.event_at(now_ms(), level, component, msg, fields);
     }
 
     pub fn event_at(
@@ -145,7 +147,7 @@ fn open_file(slot: &mut Slot) {
         .ok();
     let wav_path = wav.display().to_string();
     let line = format_line(
-        now_unix_ms(),
+        now_ms(),
         "info",
         "session",
         "start",
@@ -163,14 +165,6 @@ fn write_line(slot: &mut Slot, line: &str) {
     if let Some(file) = slot.file.as_mut() {
         let _ = file.write_all(format!("{line}\n").as_bytes());
     }
-}
-
-fn now_unix_ms() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 fn write_escaped_value(out: &mut String, value: &str) {

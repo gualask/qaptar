@@ -1,4 +1,4 @@
-use qaptar_core::transcription::domain::LANGUAGES;
+use qaptar_core::transcription::domain::{CatalogItem, LANGUAGES, catalog_file};
 use rune::{El, ScrollSpec, col, row};
 
 use super::{
@@ -6,7 +6,7 @@ use super::{
     settings::{self, Draft},
 };
 use crate::ui::widgets::{
-    SelectChip, button, field, page, page_header, primary_button, quiet_button, section,
+    SelectChip, button, field, page, page_header, primary_button, quiet_button, section, switch,
 };
 
 pub fn render<S: TranscriptionHost>(
@@ -37,7 +37,33 @@ pub fn render<S: TranscriptionHost>(
             .key("transcription-settings")
             .w_full()
             .scroll(ScrollSpec::default())
-            .child(section("Modello", model)),
+            .child(section("Modello", model))
+            .child(section("Testo", vec![speaker_lines::<S>(draft)])),
+    )
+}
+
+/// Whether the transcript starts a line wherever the speaker changes.
+fn speaker_lines<S: TranscriptionHost>(draft: &Draft) -> El {
+    // The switch is named as the field, for screen readers.
+    let title = "A capo quando cambia chi parla";
+    let description = format!(
+        "Ogni battuta su una riga che comincia con un trattino, senza nomi. Usa un secondo \
+         modello, da scaricare la prima volta ({}).",
+        messages::size_text(catalog_file(CatalogItem::Diarizer).size)
+    );
+    field(
+        title,
+        Some(&description),
+        switch(
+            title,
+            draft.transcription.speaker_lines,
+            true,
+            |state: &mut S| {
+                edit(state, |draft| {
+                    draft.transcription.speaker_lines = !draft.transcription.speaker_lines
+                })
+            },
+        ),
     )
 }
 

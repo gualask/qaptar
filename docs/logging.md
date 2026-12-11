@@ -162,6 +162,7 @@ cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunio
 MODEL=nano cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt         # Cohere nano
 LANGUAGE=en cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt
 CHUNKS=1 cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt
+SPEAKER_LINES=1 cargo run --locked --release -p qaptar-core --example transcribe_probe -- riunione.wav testo.txt
 ```
 
-Stampa il dispositivo su cui calcola il modello, il tempo, le parole, i chunk saltati perché senza parlato e gli avvisi del motore, e scrive il testo finale nel secondo argomento. Con `CHUNKS=1` stampa anche il testo di ogni chunk, per distinguere un errore di trascrizione da uno di unione.
+Stampa il dispositivo su cui calcola il modello, il tempo, le parole, i chunk saltati perché senza parlato e gli avvisi del motore, e scrive il testo finale nel secondo argomento. Con `CHUNKS=1` stampa anche il testo di ogni chunk, per distinguere un errore di trascrizione da uno di unione. Con `SPEAKER_LINES=1` va a capo quando cambia chi parla, come la spunta delle impostazioni: scarica anche il riconoscitore dei parlanti e stampa quando comincia a cercarli e quanti ne ha trovati.

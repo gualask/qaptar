@@ -12,20 +12,21 @@ use crate::ui::errors::UserText;
 
 /// The text of a transcription rule error, when `error` is one.
 pub fn rule_text(error: &AppError) -> Option<String> {
-    if let Some(error) = error.rule::<ModelError>() {
-        return Some(match error {
-            ModelError::Missing(model) => {
-                format!("Il modello {} non è sul computer.", model_name(*model))
-            }
-            ModelError::MissingSpeechDetector => {
-                "Il rilevatore del parlato non è sul computer.".into()
-            }
-            ModelError::Download(reason) => {
-                format!("Download non riuscito: {reason}.")
-            }
-        });
+    error
+        .rule::<ModelError>()
+        .map(model_error_text)
+        .or_else(|| error.rule::<RunError>().map(run_error_text))
+}
+
+fn model_error_text(error: &ModelError) -> String {
+    match error {
+        ModelError::Missing(item) => format!("Il {} non è sul computer.", file_name(*item)),
+        ModelError::Download(reason) => format!("Download non riuscito: {reason}."),
     }
-    Some(match error.rule::<RunError>()? {
+}
+
+fn run_error_text(error: &RunError) -> String {
+    match error {
         RunError::WavMissing(path) => format!("Il WAV non esiste: {}.", path.display()),
         RunError::WavChanged(_) => {
             "Il WAV è cambiato dopo l'avvio del lavoro: il checkpoint non vale più.".into()
@@ -41,7 +42,7 @@ pub fn rule_text(error: &AppError) -> Option<String> {
             "Il lavoro selezionato non appartiene a questo profilo.".into()
         }
         RunError::NoProfile => "Cartella dei lavori non disponibile.".into(),
-    })
+    }
 }
 
 /// The model's name in the model list and in messages.
@@ -95,22 +96,32 @@ pub fn size_text(bytes: u64) -> String {
     }
 }
 
-/// The question before downloading a model a job needs.
-pub fn missing_model_question(model: TranscriptionModel, bytes: u64) -> String {
-    format!(
-        "Il modello {} non è sul computer. Scaricarlo ({})? Se lo hai già, scegli la \
-         cartella che lo contiene.",
-        model_name(model),
-        size_text(bytes)
-    )
+/// A catalog file's name in messages, the model's as in the model list.
+/// Every name takes the article «il».
+pub fn file_name(item: CatalogItem) -> String {
+    match item {
+        CatalogItem::Model(model) => format!("modello {}", model_name(model)),
+        CatalogItem::SpeechDetector => "rilevatore del parlato".into(),
+        CatalogItem::Diarizer => "riconoscitore dei parlanti".into(),
+    }
 }
 
-/// The question before downloading the speech detector, for a job whose
-/// model is already on the computer.
-pub fn missing_speech_detector_question(bytes: u64) -> String {
+/// What a file beside the model is for, which its name does not say.
+fn file_purpose(item: CatalogItem) -> Option<&'static str> {
+    match item {
+        CatalogItem::Model(_) => None,
+        CatalogItem::SpeechDetector => Some("che serve a ogni trascrizione"),
+        CatalogItem::Diarizer => Some("che serve per andare a capo quando cambia chi parla"),
+    }
+}
+
+/// The question before downloading a file a job needs, of `bytes`.
+pub fn missing_file_question(item: CatalogItem, bytes: u64) -> String {
+    let purpose = file_purpose(item).map_or_else(String::new, |purpose| format!(", {purpose},"));
     format!(
-        "Il rilevatore del parlato, che serve a ogni trascrizione, non è sul computer. \
-         Scaricarlo ({})? Se lo hai già, scegli la cartella che lo contiene.",
+        "Il {}{purpose} non è sul computer. Scaricarlo ({})? Se lo hai già, scegli la \
+         cartella che lo contiene.",
+        file_name(item),
         size_text(bytes)
     )
 }
@@ -138,13 +149,7 @@ pub fn model_job_text(outcome: &ModelJobOutcome) -> String {
             "Nessun file compatibile in questa cartella.".into()
         }
         ModelJobOutcome::Found(found) => {
-            let names: Vec<_> = found
-                .iter()
-                .map(|item| match item {
-                    CatalogItem::Model(model) => model_name(*model),
-                    CatalogItem::SpeechDetector => "rilevatore del parlato",
-                })
-                .collect();
+            let names: Vec<_> = found.iter().map(|item| file_name(*item)).collect();
             format!("Trovato: {}.", names.join(", "))
         }
         ModelJobOutcome::Cancelled => "Operazione sul modello annullata.".into(),
@@ -184,6 +189,13 @@ pub fn event_text(event: &TranscriptionEvent) -> String {
             format!("Blocco {number}/{total} non riuscito")
         }
         TranscriptionEvent::Cancelling => "Annullamento…".into(),
+        TranscriptionEvent::FindingSpeakers => "Riconoscimento dei parlanti…".into(),
+        TranscriptionEvent::SpeakersFound { speakers, turns } => {
+            format!("Parlanti riconosciuti: {speakers}, in {turns} turni")
+        }
+        TranscriptionEvent::SpeakersNotFound { .. } => {
+            format!("Parlanti non riconosciuti: il testo resta senza a capo. {SEE_DIAGNOSTIC_LOG}")
+        }
         TranscriptionEvent::FinalizingTranscript => "Composizione del testo finale…".into(),
         TranscriptionEvent::EngineWarning(EngineWarning::SuspiciousTranscript { .. }) => {
             format!("Trascrizione sospetta per questo blocco: è vuota. {SEE_DIAGNOSTIC_LOG}")
@@ -243,10 +255,30 @@ mod tests {
 
     #[test]
     fn a_missing_model_is_named_as_in_the_list() {
-        let error = AppError::from_rule(ModelError::Missing(TranscriptionModel::CohereNano));
+        let error = AppError::from_rule(ModelError::Missing(CatalogItem::Model(
+            TranscriptionModel::CohereNano,
+        )));
         assert_eq!(
             rule_text(&error).as_deref(),
             Some("Il modello Veloce non è sul computer.")
+        );
+    }
+
+    #[test]
+    fn the_question_for_a_file_beside_the_model_says_what_it_is_for() {
+        assert_eq!(
+            missing_file_question(
+                CatalogItem::Model(TranscriptionModel::Cohere),
+                1_404_711_296
+            ),
+            "Il modello Accurato non è sul computer. Scaricarlo (1,4 GB)? Se lo hai già, scegli \
+             la cartella che lo contiene."
+        );
+        assert_eq!(
+            missing_file_question(CatalogItem::Diarizer, 108_664_384),
+            "Il riconoscitore dei parlanti, che serve per andare a capo quando cambia chi \
+             parla, non è sul computer. Scaricarlo (109 MB)? Se lo hai già, scegli la cartella \
+             che lo contiene."
         );
     }
 
@@ -258,7 +290,7 @@ mod tests {
         ]);
         assert_eq!(
             model_job_text(&found),
-            "Trovato: Veloce, rilevatore del parlato."
+            "Trovato: modello Veloce, rilevatore del parlato."
         );
     }
 
@@ -314,6 +346,20 @@ mod tests {
         assert!(matches!(event.level(), LogLevel::Warn));
         assert!(event.to_string().contains("kind=empty"));
         assert!(!event_text(&event).contains("kind=empty"));
+    }
+
+    #[test]
+    fn speakers_not_found_are_a_warning_that_leaves_the_error_to_the_log() {
+        let event = TranscriptionEvent::SpeakersNotFound {
+            error: "diarizer out of memory".into(),
+        };
+        assert!(matches!(event.level(), LogLevel::Warn));
+        assert!(event.to_string().contains("diarizer out of memory"));
+        assert_eq!(
+            event_text(&event),
+            "Parlanti non riconosciuti: il testo resta senza a capo. Attiva il log diagnostico \
+             per i dettagli."
+        );
     }
 
     #[test]

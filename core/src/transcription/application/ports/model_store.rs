@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use crate::shared::kernel::error::AppResult;
-use crate::transcription::domain::{CatalogFile, TranscriptionModel};
+use crate::transcription::domain::{CatalogFile, RunFiles, TranscriptionModel};
 
 /// Where downloaded catalog files are kept: the Hugging Face cache.
 pub trait ModelStorePort: Send + Sync {
@@ -19,11 +19,9 @@ pub trait ModelStorePort: Send + Sync {
     ) -> AppResult<PathBuf>;
 }
 
-/// A model ready to load: which one, its file, and the file of the speech
-/// detector that runs beside it.
+/// A model ready to load: which one, and where the files of its run are.
 #[derive(Debug, Clone)]
 pub struct ResolvedModel {
     pub model: TranscriptionModel,
-    pub path: PathBuf,
-    pub speech_detector: PathBuf,
+    pub files: RunFiles<PathBuf>,
 }

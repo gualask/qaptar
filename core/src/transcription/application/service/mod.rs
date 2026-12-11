@@ -2,17 +2,18 @@ mod state;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
+use crate::shared::kernel::clock::now_ms;
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::shared::kernel::logging::{
-    AppLogStore, LogEntry, LogLevel, MAX_UI_LOG_ENTRIES, now_ms, push_bounded,
+    AppLogStore, LogEntry, LogLevel, MAX_UI_LOG_ENTRIES, push_bounded,
 };
 use crate::transcription::application::ports::{ModelLocationsPort, TranscriptionPorts};
 use crate::transcription::application::service::state::Inner;
 use crate::transcription::application::types::{TranscriptionProgress, TranscriptionState};
 
 mod chunk_outcome;
-mod chunk_runner;
 mod decode;
+mod finish_run;
 mod job_runner;
 mod models;
 mod start;

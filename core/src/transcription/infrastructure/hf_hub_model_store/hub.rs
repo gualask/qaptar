@@ -262,7 +262,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "qaptar-hub-{name}-{}-{}.incomplete",
             std::process::id(),
-            crate::shared::kernel::logging::now_ms()
+            crate::shared::kernel::clock::now_ms()
         ));
         std::fs::write(&path, content).unwrap();
         path

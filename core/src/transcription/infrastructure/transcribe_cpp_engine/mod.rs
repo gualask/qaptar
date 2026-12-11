@@ -2,7 +2,8 @@
 //! Vulkan on Windows when the build has it, the CPU otherwise. The model
 //! stays loaded between chunks and jobs until another one is asked for.
 //! The speech detector always computes on the CPU: it is too small to gain
-//! from a GPU.
+//! from a GPU. The diarizer is loaded for each run that looks for
+//! speakers, once its chunks are done, and freed after.
 
 mod log_bridge;
 
@@ -12,18 +13,26 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use transcribe_cpp::{
-    Backend, CancelToken, Model, ModelOptions, RunOptions, Session, SessionOptions, TimestampKind,
-    VadOptions, VadSession, VadSessionOptions,
+    Backend, CancelToken, DiarizeOptions, DiarizeSession, DiarizeSessionOptions, Model,
+    ModelOptions, RunOptions, Session, SessionOptions, SpeakerSegment, TimestampKind, VadOptions,
+    VadSession, VadSessionOptions,
 };
 
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::{
-    EngineTranscript, ResolvedModel, TranscriptionEnginePort, TranscriptionEngineRequest,
+    ENGINE_SAMPLE_RATE_HZ, EngineTranscript, ResolvedModel, TranscriptionEnginePort,
+    TranscriptionEngineRequest,
 };
-use crate::transcription::domain::Transcript;
+use crate::transcription::domain::{SpeakerTurn, TimedWord, Transcript, TranscriptionOptions};
 
 /// How often a running chunk checks whether the job was stopped.
 const CANCEL_POLL: Duration = Duration::from_millis(20);
+
+/// The audio the diarizer is given at a time, in samples: ten seconds. Fed
+/// whole, an hour of audio takes it 1.7 GB of memory and three hours 4.6;
+/// ten seconds at a time give the same turns in 0.9 GB for three hours,
+/// about 0.7 of which is the audio itself (measured on macOS, 2026-12-10).
+const DIARIZER_PIECE_SAMPLES: usize = 10 * ENGINE_SAMPLE_RATE_HZ as usize;
 
 pub struct TranscribeCppEngine {
     model: Mutex<Slot<LoadedModel>>,
@@ -103,13 +112,19 @@ fn init_native() -> AppResult<()> {
     .map_err(|message| AppError::infrastructure("init compute backends", message))
 }
 
-/// Loads the model on the GPU when there is one, else on the CPU.
-fn load_model(path: &Path) -> AppResult<LoadedModel> {
+/// Loads a model file to compute on `backend`; `op` names the load in
+/// errors.
+fn load_native(path: &Path, backend: Backend, op: &'static str) -> AppResult<Model> {
     let options = ModelOptions {
-        backend: Backend::Auto,
+        backend,
         ..ModelOptions::default()
     };
-    let model = Model::load_with(path, &options).map_err(|e| native("load model", e))?;
+    Model::load_with(path, &options).map_err(|e| native(op, e))
+}
+
+/// Loads the model on the GPU when there is one, else on the CPU.
+fn load_model(path: &Path) -> AppResult<LoadedModel> {
+    let model = load_native(path, Backend::Auto, "load model")?;
     let session = model
         .session_with(&SessionOptions {
             n_threads: cpu_threads(),
@@ -124,11 +139,7 @@ fn load_model(path: &Path) -> AppResult<LoadedModel> {
 
 /// Loads the speech detector, always on the CPU.
 fn load_detector(path: &Path) -> AppResult<VadSession> {
-    let options = ModelOptions {
-        backend: Backend::Cpu,
-        ..ModelOptions::default()
-    };
-    let model = Model::load_with(path, &options).map_err(|e| native("load speech detector", e))?;
+    let model = load_native(path, Backend::Cpu, "load speech detector")?;
     model
         .vad_session_with(&VadSessionOptions {
             n_threads: cpu_threads(),
@@ -136,10 +147,20 @@ fn load_detector(path: &Path) -> AppResult<VadSession> {
         .map_err(|e| native("open speech detector session", e))
 }
 
+/// Loads the diarizer on the GPU when there is one, else on the CPU.
+fn load_diarizer(path: &Path) -> AppResult<DiarizeSession> {
+    let model = load_native(path, Backend::Auto, "load diarizer")?;
+    model
+        .diarize_session_with(&DiarizeSessionOptions {
+            n_threads: cpu_threads(),
+        })
+        .map_err(|e| native("open diarizer session", e))
+}
+
 impl TranscriptionEnginePort for TranscribeCppEngine {
     fn load(&self, model: &ResolvedModel) -> AppResult<String> {
         let mut slot = self.model.lock().unwrap();
-        let loaded = slot.get_or_load(&model.path, load_model)?;
+        let loaded = slot.get_or_load(&model.files.model, load_model)?;
         Ok(loaded.device.clone())
     }
 
@@ -150,7 +171,7 @@ impl TranscriptionEnginePort for TranscribeCppEngine {
             return Ok(false);
         }
         let mut slot = self.detector.lock().unwrap();
-        let detector = slot.get_or_load(&model.speech_detector, load_detector)?;
+        let detector = slot.get_or_load(&model.files.speech_detector, load_detector)?;
         let heard = detector
             .run(audio_16khz_mono_f32, &VadOptions::default())
             .map_err(|e| native("detect speech", e))?;
@@ -165,16 +186,11 @@ impl TranscriptionEnginePort for TranscribeCppEngine {
             return Err(AppError::cancelled("transcription cancelled"));
         }
         let mut slot = self.model.lock().unwrap();
-        let loaded = slot.get_or_load(&req.model.path, load_model)?;
-        let run = RunOptions {
-            language: Some(req.options.language.clone()),
-            timestamps: TimestampKind::None,
-            ..RunOptions::default()
-        };
+        let loaded = slot.get_or_load(&req.model.files.model, load_model)?;
         let result = run_cancellable(
             &mut loaded.session,
             req.audio_16khz_mono_f32,
-            &run,
+            &run_options(req.options),
             req.should_cancel,
         );
         if result.is_err() && loaded.session.was_aborted() {
@@ -183,9 +199,47 @@ impl TranscriptionEnginePort for TranscribeCppEngine {
         engine_transcript(result)
     }
 
+    /// With the diarizer's own offline preset, the one its authors give for
+    /// files. Its turns are cut at a fixed 0.5 chance, with no shortest
+    /// length; the service cleans them.
+    fn find_speakers(
+        &self,
+        diarizer: &Path,
+        audio_16khz_mono_f32: &[f32],
+        should_cancel: &(dyn Fn() -> bool + Send + Sync),
+    ) -> AppResult<Vec<SpeakerTurn>> {
+        init_native()?;
+        let mut session = load_diarizer(diarizer)?;
+        let mut stream = session
+            .stream(&DiarizeOptions::default())
+            .map_err(|e| native("start diarizer", e))?;
+        for piece in audio_16khz_mono_f32.chunks(DIARIZER_PIECE_SAMPLES) {
+            if should_cancel() {
+                return Err(AppError::cancelled("speaker search cancelled"));
+            }
+            stream.feed(piece).map_err(|e| native("find speakers", e))?;
+        }
+        let found = stream.flush().map_err(|e| native("find speakers", e))?;
+        Ok(speaker_turns(&found.segments))
+    }
+
     fn clear_model_cache(&self) {
         self.model.lock().unwrap().clear();
         self.detector.lock().unwrap().clear();
+    }
+}
+
+/// The run in the options' language, timing each word for a run that
+/// starts a line wherever the speaker changes.
+fn run_options(options: &TranscriptionOptions) -> RunOptions {
+    RunOptions {
+        language: Some(options.language.clone()),
+        timestamps: if options.speaker_lines {
+            TimestampKind::Word
+        } else {
+            TimestampKind::None
+        },
+        ..RunOptions::default()
     }
 }
 
@@ -228,9 +282,6 @@ fn run_cancellable(
 fn engine_transcript(
     result: transcribe_cpp::Result<transcribe_cpp::Transcript>,
 ) -> AppResult<EngineTranscript> {
-    let transcript = |native: &transcribe_cpp::Transcript| Transcript {
-        text: native.text.trim().to_string(),
-    };
     match result {
         Ok(whole) => Ok(EngineTranscript::Whole(transcript(&whole))),
         Err(transcribe_cpp::Error::OutputTruncated {
@@ -241,6 +292,44 @@ fn engine_transcript(
     }
 }
 
+/// The text and the words the model wrote, trimmed, without empty words.
+fn transcript(native: &transcribe_cpp::Transcript) -> Transcript {
+    Transcript {
+        text: native.text.trim().to_string(),
+        words: native
+            .words
+            .iter()
+            .filter(|word| !word.text.trim().is_empty())
+            .map(|word| TimedWord {
+                start_ms: milliseconds(word.t0_ms),
+                end_ms: milliseconds(word.t1_ms),
+                text: word.text.trim().to_string(),
+            })
+            .collect(),
+    }
+}
+
+/// The diarizer's turns in order of start, the turns of every speaker it
+/// heard.
+fn speaker_turns(segments: &[SpeakerSegment]) -> Vec<SpeakerTurn> {
+    let mut turns: Vec<SpeakerTurn> = segments
+        .iter()
+        .filter_map(|segment| {
+            Some(SpeakerTurn {
+                start_ms: milliseconds(segment.t0_ms),
+                end_ms: milliseconds(segment.t1_ms),
+                speaker: u32::try_from(segment.speaker_id).ok()?,
+            })
+        })
+        .collect();
+    turns.sort_by_key(|turn| (turn.start_ms, turn.speaker));
+    turns
+}
+
+fn milliseconds(native_ms: i64) -> u32 {
+    u32::try_from(native_ms.max(0)).unwrap_or(u32::MAX)
+}
+
 fn native(op: &'static str, error: transcribe_cpp::Error) -> AppError {
     AppError::infrastructure(op, error.to_string())
 }
@@ -249,9 +338,10 @@ fn native(op: &'static str, error: transcribe_cpp::Error) -> AppError {
 mod tests {
     use transcribe_cpp::Error;
 
-    use super::engine_transcript;
+    use super::{engine_transcript, speaker_turns};
     use crate::shared::kernel::error::AppError;
     use crate::transcription::application::ports::EngineTranscript;
+    use crate::transcription::domain::SpeakerTurn;
 
     fn written(text: &str) -> Option<Box<transcribe_cpp::Transcript>> {
         Some(Box::new(transcribe_cpp::Transcript {
@@ -290,5 +380,76 @@ mod tests {
                 "{got:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_transcript_keeps_its_words_with_their_times() {
+        let native = transcribe_cpp::Transcript {
+            text: " Sì, certo. ".into(),
+            words: vec![
+                transcribe_cpp::Word {
+                    t0_ms: 120,
+                    t1_ms: 300,
+                    text: " Sì,".into(),
+                    ..Default::default()
+                },
+                transcribe_cpp::Word {
+                    t0_ms: 340,
+                    t1_ms: 720,
+                    text: "certo.".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+
+        let Ok(EngineTranscript::Whole(got)) = engine_transcript(Ok(native)) else {
+            panic!("a whole transcript");
+        };
+
+        let words: Vec<_> = got
+            .words
+            .iter()
+            .map(|word| (word.start_ms, word.end_ms, word.text.as_str()))
+            .collect();
+        assert_eq!(got.text, "Sì, certo.");
+        assert_eq!(words, [(120, 300, "Sì,"), (340, 720, "certo.")]);
+    }
+
+    #[test]
+    fn the_diarizer_s_turns_come_in_order_of_start() {
+        let segment = |t0_ms, t1_ms, speaker_id| transcribe_cpp::SpeakerSegment {
+            t0_ms,
+            t1_ms,
+            speaker_id,
+            p: f32::NAN,
+        };
+        // Grouped by speaker, as the diarizer gives them.
+        let segments = [
+            segment(0, 900, 0),
+            segment(4_000, 5_000, 0),
+            segment(1_000, 3_000, 1),
+        ];
+
+        assert_eq!(
+            speaker_turns(&segments),
+            [
+                SpeakerTurn {
+                    start_ms: 0,
+                    end_ms: 900,
+                    speaker: 0
+                },
+                SpeakerTurn {
+                    start_ms: 1_000,
+                    end_ms: 3_000,
+                    speaker: 1
+                },
+                SpeakerTurn {
+                    start_ms: 4_000,
+                    end_ms: 5_000,
+                    speaker: 0
+                },
+            ]
+        );
     }
 }

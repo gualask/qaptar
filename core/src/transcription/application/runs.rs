@@ -78,8 +78,9 @@ mod tests {
         RestartOutcome, StartOutcome, StartTranscriptionRequest,
     };
     use crate::transcription::domain::{
-        CatalogFile, HashedFile, ModelError, RunError, TranscriptionModel, TranscriptionOptions,
-        TranscriptionRunListItem, TranscriptionRunState, TranscriptionRunWavRef,
+        CatalogFile, CatalogItem, HashedFile, ModelError, RunError, SpeakerTurn,
+        TranscriptionModel, TranscriptionOptions, TranscriptionRunListItem, TranscriptionRunState,
+        TranscriptionRunWavRef,
     };
 
     struct NoEngine;
@@ -95,6 +96,15 @@ mod tests {
 
         fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript> {
             unreachable!("these tests never transcribe")
+        }
+
+        fn find_speakers(
+            &self,
+            _diarizer: &Path,
+            _audio: &[f32],
+            _should_cancel: &(dyn Fn() -> bool + Send + Sync),
+        ) -> AppResult<Vec<SpeakerTurn>> {
+            unreachable!("these tests never look for speakers")
         }
     }
 
@@ -238,8 +248,8 @@ mod tests {
 
     fn missing_model(error: &AppError) -> Option<TranscriptionModel> {
         match error.rule::<ModelError>()? {
-            ModelError::Missing(model) => Some(*model),
-            ModelError::MissingSpeechDetector | ModelError::Download(_) => None,
+            ModelError::Missing(CatalogItem::Model(model)) => Some(*model),
+            ModelError::Missing(_) | ModelError::Download(_) => None,
         }
     }
 

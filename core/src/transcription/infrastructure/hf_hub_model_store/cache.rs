@@ -69,7 +69,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "qaptar-hub-cache-{name}-{}-{}",
             std::process::id(),
-            crate::shared::kernel::logging::now_ms()
+            crate::shared::kernel::clock::now_ms()
         ));
         let repo = HubCache::new(root.clone()).repo("owner/model");
         (root, repo)

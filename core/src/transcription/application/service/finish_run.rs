@@ -1,4 +1,6 @@
-//! Transcribes a run's chunks one at a time, saving the run after each.
+//! Does what a run has left, saving the run after each step: its chunks one
+//! at a time, then, for a run with `speaker_lines`, who speaks when; then
+//! writes the final text of a run that is done.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -12,16 +14,16 @@ use crate::transcription::application::types::{
     OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionProgress,
 };
 use crate::transcription::domain::{
-    CatalogItem, ChunkRunState, ChunkStatus, Transcript, TranscriptionEvent, TranscriptionOptions,
-    TranscriptionRunState, catalog_file, chunk_number, final_text_if_complete, final_text_path,
-    merge_chunks,
+    CatalogItem, ChunkRunState, ChunkStatus, RunStep, SpeakerTurn, Speakers, Transcript,
+    TranscriptionEvent, TranscriptionOptions, TranscriptionRunState, catalog_file, chunk_number,
+    final_text_if_complete, final_text_path, merge_chunks,
 };
 
 use super::TranscriptionService;
 use super::chunk_outcome::transcribe_chunk;
 use super::models::JobModel;
 
-pub(super) struct ProcessUnfinishedChunksArgs<'a> {
+pub(super) struct FinishRunArgs<'a> {
     pub(super) audio: &'a [f32],
     pub(super) run_state: &'a mut TranscriptionRunState,
     pub(super) run_state_path: &'a Path,
@@ -37,33 +39,19 @@ pub(super) struct ProcessUnfinishedChunksArgs<'a> {
 }
 
 /// Transcribes the chunks that await a transcript, failed ones included, in
-/// order; stops at the first that fails.
-pub(super) fn process_unfinished_chunks(
-    mut args: ProcessUnfinishedChunksArgs<'_>,
-) -> AppResult<Transcript> {
+/// order, and stops at the first that fails; then finds the speakers when
+/// that is the run's next step. Writes the final text once the run is done.
+pub(super) fn finish_run(mut args: FinishRunArgs<'_>) -> AppResult<Transcript> {
     let Some(model) = args.prepare_model()? else {
         // Stopped while downloading: the run stays as it was.
         args.stop_honored.store(true, Ordering::Relaxed);
         return Ok(merge_chunks(args.run_state));
     };
 
-    let total_chunks = u32::try_from(args.run_state.chunks.len()).unwrap_or(u32::MAX);
-    for i in 0..args.run_state.chunks.len() {
-        if args.honor_stop() {
-            break;
-        }
-        if !args.run_state.chunks[i].status.awaits_transcription() {
-            continue;
-        }
-        if !args.transcribe_chunk_at(i, &model, total_chunks)? {
-            args.stop_honored.store(true, Ordering::Relaxed);
-            break;
-        }
-        args.ports
-            .run_store
-            .save(args.run_state_path, args.run_state)?;
-        args.report_chunk(i);
-        args.report_progress(total_chunks);
+    args.transcribe_chunks(&model)?;
+    if !args.find_speakers(&model)? {
+        args.stop_honored.store(true, Ordering::Relaxed);
+        return Ok(merge_chunks(args.run_state));
     }
 
     args.report_event(TranscriptionEvent::FinalizingTranscript);
@@ -76,7 +64,7 @@ pub(super) fn process_unfinished_chunks(
     Ok(merge_chunks(args.run_state))
 }
 
-impl ProcessUnfinishedChunksArgs<'_> {
+impl FinishRunArgs<'_> {
     /// Whether the job was asked to stop; if so, it says it is stopping.
     fn honor_stop(&self) -> bool {
         if !self.stop.load(Ordering::Relaxed) {
@@ -87,14 +75,14 @@ impl ProcessUnfinishedChunksArgs<'_> {
         true
     }
 
-    /// Finds the run's model and the speech detector, downloading them if
-    /// allowed, and has the engine load the model; `None` when the job was
-    /// stopped during the download.
+    /// Finds the run's files, downloading them if allowed, and has the
+    /// engine load the model; `None` when the job was stopped during the
+    /// download.
     fn prepare_model(&self) -> AppResult<Option<ResolvedModel>> {
         self.report_event(TranscriptionEvent::ResolvingModel);
         let should_cancel = || self.stop.load(Ordering::Relaxed);
         let model = match self.model.library.resolve(
-            self.base_options.model,
+            self.base_options,
             self.model.allow_download,
             self.on_model_download,
             &should_cancel,
@@ -111,6 +99,30 @@ impl ProcessUnfinishedChunksArgs<'_> {
             device,
         });
         Ok(Some(model))
+    }
+
+    /// Transcribes the chunks that await a transcript, saving the run after
+    /// each, until one fails or the job is stopped.
+    fn transcribe_chunks(&mut self, model: &ResolvedModel) -> AppResult<()> {
+        let total_chunks = u32::try_from(self.run_state.chunks.len()).unwrap_or(u32::MAX);
+        for i in 0..self.run_state.chunks.len() {
+            if self.honor_stop() {
+                break;
+            }
+            if !self.run_state.chunks[i].status.awaits_transcription() {
+                continue;
+            }
+            if !self.transcribe_chunk_at(i, model, total_chunks)? {
+                self.stop_honored.store(true, Ordering::Relaxed);
+                break;
+            }
+            self.ports
+                .run_store
+                .save(self.run_state_path, self.run_state)?;
+            self.report_chunk(i);
+            self.report_progress(total_chunks);
+        }
+        Ok(())
     }
 
     /// Transcribes chunk `i` into the run state, or leaves it without a
@@ -156,6 +168,61 @@ impl ProcessUnfinishedChunksArgs<'_> {
         chunk.result = Some(transcript.into());
         chunk.error = None;
         Ok(true)
+    }
+
+    /// Finds who speaks when, for a run whose next step it is, and saves
+    /// them with the run. A diarizer that fails is saved too, with a
+    /// warning: the run is finished, its text one paragraph. `false` when
+    /// the job was stopped before or meanwhile: the run still awaits its
+    /// speakers.
+    fn find_speakers(&mut self, model: &ResolvedModel) -> AppResult<bool> {
+        let Some(diarizer) = &model.files.diarizer else {
+            return Ok(true);
+        };
+        if self.run_state.next_step() != Some(RunStep::Speakers) {
+            return Ok(true);
+        }
+        if self.stop_honored.load(Ordering::Relaxed) || self.honor_stop() {
+            return Ok(false);
+        }
+        self.report_event(TranscriptionEvent::FindingSpeakers);
+        let stop = self.stop;
+        let should_cancel = || stop.load(Ordering::Relaxed);
+        let found = match self
+            .ports
+            .engine
+            .find_speakers(diarizer, self.audio, &should_cancel)
+        {
+            Ok(turns) => self.found(turns),
+            Err(AppError::Cancelled { .. }) => return Ok(false),
+            Err(error) => self.not_found(&error),
+        };
+        self.run_state.speakers = Some(found);
+        self.ports
+            .run_store
+            .save(self.run_state_path, self.run_state)?;
+        Ok(true)
+    }
+
+    /// The speakers the diarizer found, reported with how many they are.
+    fn found(&self, turns: Vec<SpeakerTurn>) -> Speakers {
+        let mut speakers: Vec<u32> = turns.iter().map(|turn| turn.speaker).collect();
+        speakers.sort_unstable();
+        speakers.dedup();
+        self.report_event(TranscriptionEvent::SpeakersFound {
+            speakers: u32::try_from(speakers.len()).unwrap_or(u32::MAX),
+            turns: u32::try_from(turns.len()).unwrap_or(u32::MAX),
+        });
+        Speakers::Found(turns)
+    }
+
+    /// The diarizer's failure, reported as a warning.
+    fn not_found(&self, error: &AppError) -> Speakers {
+        let error = error.to_string();
+        self.report_event(TranscriptionEvent::SpeakersNotFound {
+            error: error.clone(),
+        });
+        Speakers::Failed(error)
     }
 
     fn record_failure(&mut self, i: usize, total_chunks: u32, error: AppError) -> AppResult<bool> {

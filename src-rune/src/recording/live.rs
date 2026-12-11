@@ -9,7 +9,7 @@ use qaptar_core::{
         RecordingState,
         domain::{LevelMeterSample, LevelMeterSource, OnLevelMeter},
     },
-    shared::kernel::logging::now_ms,
+    shared::kernel::clock::now_ms,
 };
 use rune::Tx;
 

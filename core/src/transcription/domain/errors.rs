@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::transcription::domain::TranscriptionModel;
+use crate::transcription::domain::CatalogItem;
 
 /// The transcription failures the user is told about by name. The text here
 /// is English, for logs; the shell writes its own.
@@ -22,16 +22,14 @@ pub enum RunError {
     NoProfile,
 }
 
-/// Why the model a job needs is not ready.
+/// Why the files a job needs are not ready.
 #[derive(Debug, thiserror::Error)]
 pub enum ModelError {
-    /// Not on the computer, and the user has not agreed to download it.
-    #[error("the {0:?} model is not on the computer")]
-    Missing(TranscriptionModel),
-    /// The model is on the computer, the speech detector that runs beside
-    /// it is not, and the user has not agreed to download it.
-    #[error("the speech detector is not on the computer")]
-    MissingSpeechDetector,
+    /// A file the run needs is not on the computer, and the user has not
+    /// agreed to download it: the first missing of the run's files, the
+    /// model's first.
+    #[error("the {0:?} file is not on the computer")]
+    Missing(CatalogItem),
     #[error("download failed: {0}")]
     Download(String),
 }

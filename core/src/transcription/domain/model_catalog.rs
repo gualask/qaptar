@@ -5,12 +5,14 @@ use std::path::PathBuf;
 
 use crate::transcription::domain::TranscriptionModel;
 
-/// What a catalog file is: a model, or the speech detector that every run
-/// uses beside its model.
+/// What a catalog file is: a model, the speech detector that every run
+/// uses beside its model, or the diarizer that finds who speaks when for a
+/// run with `speaker_lines`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CatalogItem {
     Model(TranscriptionModel),
     SpeechDetector,
+    Diarizer,
 }
 
 /// An item's file in a Hugging Face repository, at the commit it was hashed at.
@@ -24,7 +26,7 @@ pub struct CatalogFile {
     pub blake3: &'static str,
 }
 
-pub const CATALOG: [CatalogFile; 3] = [
+pub const CATALOG: [CatalogFile; 4] = [
     CatalogFile {
         item: CatalogItem::Model(TranscriptionModel::Cohere),
         repo_id: "handy-computer/cohere-transcribe-2.0-gguf",
@@ -49,6 +51,14 @@ pub const CATALOG: [CatalogFile; 3] = [
         size: 1_241_056,
         blake3: "e69eab2ab2124a0d9d056466adec904d447b4298591def251f4fc64c854dc50b",
     },
+    CatalogFile {
+        item: CatalogItem::Diarizer,
+        repo_id: "handy-computer/Nemotron-3-Diarization-gguf",
+        commit: "dfb4385f5adcd8a108821404b787dbf3835b4590",
+        file_name: "Nemotron-3-Diarization-Q8_0.gguf",
+        size: 108_664_384,
+        blake3: "29875f1203d77c9b2f747bd87537b9e42dc672f2a043f854178ec31a8e8785ae",
+    },
 ];
 
 pub fn catalog_file(item: CatalogItem) -> &'static CatalogFile {
@@ -58,13 +68,44 @@ pub fn catalog_file(item: CatalogItem) -> &'static CatalogFile {
         .expect("every item is in the catalog")
 }
 
-/// The files a run with `model` needs: the model's and the speech
-/// detector's.
-pub fn model_files(model: TranscriptionModel) -> [&'static CatalogFile; 2] {
-    [
-        catalog_file(CatalogItem::Model(model)),
-        catalog_file(CatalogItem::SpeechDetector),
-    ]
+/// The files of a run, each in its role: the model's, the speech
+/// detector's that every run uses beside it, and the diarizer's for a run
+/// with `speaker_lines`. Catalog entries before they are found, paths
+/// after.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunFiles<T> {
+    pub model: T,
+    pub speech_detector: T,
+    pub diarizer: Option<T>,
+}
+
+impl<T> RunFiles<T> {
+    /// Every file, the model's first.
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        [&self.model, &self.speech_detector]
+            .into_iter()
+            .chain(self.diarizer.as_ref())
+    }
+
+    /// Each file in its role turned by `f`, in the order of `iter`, up to
+    /// the first that fails.
+    pub fn try_map<U, E>(self, mut f: impl FnMut(T) -> Result<U, E>) -> Result<RunFiles<U>, E> {
+        Ok(RunFiles {
+            model: f(self.model)?,
+            speech_detector: f(self.speech_detector)?,
+            diarizer: self.diarizer.map(&mut f).transpose()?,
+        })
+    }
+}
+
+/// The catalog files a run with `model` needs: the diarizer's only when
+/// the run has `speaker_lines`.
+pub fn run_files(model: TranscriptionModel, speaker_lines: bool) -> RunFiles<&'static CatalogFile> {
+    RunFiles {
+        model: catalog_file(CatalogItem::Model(model)),
+        speech_detector: catalog_file(CatalogItem::SpeechDetector),
+        diarizer: speaker_lines.then(|| catalog_file(CatalogItem::Diarizer)),
+    }
 }
 
 /// A file found on the computer, with its blake3 hash in hex.
@@ -140,7 +181,12 @@ mod tests {
 
     #[test]
     fn every_item_has_one_entry_with_its_own_size_and_hash() {
-        for item in [COHERE, NANO, CatalogItem::SpeechDetector] {
+        for item in [
+            COHERE,
+            NANO,
+            CatalogItem::SpeechDetector,
+            CatalogItem::Diarizer,
+        ] {
             assert_eq!(catalog_file(item).item, item);
         }
         assert_eq!(catalog_sizes().len(), CATALOG.len());
@@ -151,9 +197,28 @@ mod tests {
     }
 
     #[test]
-    fn a_run_needs_its_model_and_the_speech_detector() {
-        let items = model_files(TranscriptionModel::CohereNano).map(|file| file.item);
+    fn a_run_needs_its_model_the_speech_detector_and_for_its_lines_the_diarizer() {
+        let items = |speaker_lines| -> Vec<CatalogItem> {
+            run_files(TranscriptionModel::CohereNano, speaker_lines)
+                .iter()
+                .map(|file| file.item)
+                .collect()
+        };
+        let in_their_roles = run_files(TranscriptionModel::CohereNano, true);
 
-        assert_eq!(items, [NANO, CatalogItem::SpeechDetector]);
+        assert_eq!(items(false), [NANO, CatalogItem::SpeechDetector]);
+        assert_eq!(
+            items(true),
+            [NANO, CatalogItem::SpeechDetector, CatalogItem::Diarizer]
+        );
+        assert_eq!(in_their_roles.model.item, NANO);
+        assert_eq!(
+            in_their_roles.speech_detector.item,
+            CatalogItem::SpeechDetector
+        );
+        assert_eq!(
+            in_their_roles.diarizer.map(|file| file.item),
+            Some(CatalogItem::Diarizer)
+        );
     }
 }

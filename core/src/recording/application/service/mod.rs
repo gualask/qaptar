@@ -15,10 +15,11 @@ use crate::recording::application::types::{
 use crate::recording::domain::{
     AppSelector, CaptureMode, RecordingFailure, RecordingState, STOP_TIMEOUT,
 };
+use crate::shared::kernel::clock::now_ms;
 use crate::shared::kernel::diagnostic::debug_log;
 use crate::shared::kernel::error::AppResult;
 use crate::shared::kernel::logging::AppLogStore;
-use crate::shared::kernel::logging::{MAX_UI_LOG_ENTRIES, now_ms, push_bounded};
+use crate::shared::kernel::logging::{MAX_UI_LOG_ENTRIES, push_bounded};
 use state::Inner;
 
 pub struct RecordingService {

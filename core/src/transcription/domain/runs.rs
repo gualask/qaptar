@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::shared::kernel::error::AppError;
 
-use super::{ChunkRunState, ChunkStatus, RunError, TranscriptionRunState};
+use super::{ChunkRunState, ChunkStatus, RunError, RunStep, TranscriptionRunState};
 
 /// Runs kept by "clean old runs"; older ones are deleted.
 pub const KEEP_RECENT_RUNS: u32 = 8;
@@ -40,11 +40,14 @@ pub struct TranscriptionRunListItem {
     pub done_chunks: u32,
     pub pending_chunks: u32,
     pub error_chunks: u32,
+    /// What the run has to do next, `None` once it is done.
+    pub next_step: Option<RunStep>,
 }
 
 impl TranscriptionRunListItem {
     pub fn from_state(run_state_path: &Path, state: TranscriptionRunState) -> Self {
         let (total, done, pending, error) = summarize_chunk_counts(&state.chunks);
+        let next_step = state.next_step();
         Self {
             run_state_path: run_state_path.display().to_string(),
             wav_path: state.wav.path,
@@ -52,6 +55,7 @@ impl TranscriptionRunListItem {
             done_chunks: done,
             pending_chunks: pending,
             error_chunks: error,
+            next_step,
         }
     }
 }
@@ -100,8 +104,8 @@ mod tests {
         statuses: &[ChunkStatus],
     ) -> crate::transcription::domain::TranscriptionRunState {
         let base_options = crate::transcription::domain::TranscriptionOptions {
-            model: Default::default(),
             language: "it".to_string(),
+            ..Default::default()
         };
         let chunks = statuses
             .iter()
@@ -128,6 +132,7 @@ mod tests {
             sample_rate_hz: 16_000,
             base_options,
             chunks,
+            speakers: None,
         }
     }
 

@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use qaptar_core::transcription::domain::{RunStep, TranscriptionRunListItem};
+
 use super::{Progress, TranscriptionHost, TranscriptionScreen, handlers, job_view, settings};
 use crate::ui::widgets::{
     Tone, block, button, caption, columns, danger_button, list_item, name, page, primary_button,
@@ -37,15 +39,6 @@ pub fn render<S: TranscriptionHost>(state: &S) -> El {
     )
 }
 
-/// Chunks that still await a transcript, failed ones included: the run can
-/// be resumed.
-fn resumable(screen: &TranscriptionScreen) -> bool {
-    screen
-        .chunks
-        .values()
-        .any(|chunk| chunk.status.awaits_transcription())
-}
-
 fn primary<S: TranscriptionHost>(state: &S, ready: bool) -> El {
     let screen = state.transcription();
     if screen.busy() {
@@ -56,7 +49,7 @@ fn primary<S: TranscriptionHost>(state: &S, ready: bool) -> El {
             ready && screen.wav.is_some() && !state.busy(),
             handlers::request_restart::<S>,
         )
-    } else if resumable(screen) {
+    } else if screen.run_resumable {
         primary_button("Riprendi", ready, handlers::resume::<S>)
     } else {
         primary_button(
@@ -72,29 +65,28 @@ fn status_of(screen: &TranscriptionScreen) -> El {
         return status("Interruzione…", Tone::Warning);
     }
     if screen.busy() {
-        return match &screen.progress {
-            Some(Progress::Download(progress)) => {
-                status(format!("Download · {}%", progress.percent), Tone::Busy)
-            }
-            Some(Progress::Scan(progress)) => status(
-                format!("Verifica cartella · {}%", progress.percent),
-                Tone::Busy,
-            ),
-            Some(Progress::Chunks(progress)) => {
-                status(format!("In corso · {}%", progress.percent), Tone::Busy)
-            }
-            _ => status("Preparazione…", Tone::Busy),
-        };
+        return busy_status(screen.progress.as_ref());
     }
     if screen.run_needs_recovery {
         status("Checkpoint illeggibile", Tone::Error)
-    } else if screen.run.is_some() && resumable(screen) {
+    } else if screen.run.is_some() && screen.run_resumable {
         status("Interrotta", Tone::Warning)
     } else if screen.transcript.is_some() {
         status("Completata", Tone::Success)
     } else {
         status("Pronto", Tone::Idle)
     }
+}
+
+/// The status of a job under way, by what it is doing.
+fn busy_status(progress: Option<&Progress>) -> El {
+    let text = match progress {
+        Some(Progress::Download(progress)) => format!("Download · {}%", progress.percent),
+        Some(Progress::Scan(progress)) => format!("Verifica cartella · {}%", progress.percent),
+        Some(Progress::Chunks(progress)) => format!("In corso · {}%", progress.percent),
+        _ => "Preparazione…".to_string(),
+    };
+    status(text, Tone::Busy)
 }
 
 fn input_file<S: TranscriptionHost>(state: &S, ready: bool) -> El {
@@ -154,21 +146,26 @@ fn runs<S: TranscriptionHost>(screen: &TranscriptionScreen, ready: bool) -> El {
     for run in &screen.runs {
         let path = PathBuf::from(&run.run_state_path);
         let selected = screen.run.as_ref() == Some(&path);
-        let detail = if selected && screen.transcribing() {
-            "in corso".to_string()
-        } else if run.done_chunks == run.total_chunks {
-            "completato".to_string()
-        } else {
-            format!("{}/{} blocchi", run.done_chunks, run.total_chunks)
-        };
         list = list.child(list_item(
             format!("run-{}", name(&run.run_state_path)),
             name(&run.wav_path),
-            Some(detail),
+            Some(run_detail(run, selected && screen.transcribing())),
             selected,
             ready,
             move |state: &mut S, _| handlers::select_run(state, path.clone()),
         ));
     }
     col().w_full().padding(6.).child(list)
+}
+
+/// Where a run of the list is, `running` when it is the job's.
+fn run_detail(run: &TranscriptionRunListItem, running: bool) -> String {
+    if running {
+        return "in corso".to_string();
+    }
+    match run.next_step {
+        None => "completato".to_string(),
+        Some(RunStep::Speakers) => "parlanti da riconoscere".to_string(),
+        Some(RunStep::Chunks) => format!("{}/{} blocchi", run.done_chunks, run.total_chunks),
+    }
 }
