@@ -6,8 +6,8 @@ pub use application::ports::TranscriptionPorts;
 pub use application::preferences::TranscriptionPreferences;
 pub use application::service::TranscriptionService;
 pub use application::types::{
-    ModelJob, ModelJobOutcome, ModelJobRequest, ModelProgress, ModelStatus, OnModelJobFinished,
-    OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionFinished,
-    OnTranscriptionProgress, ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest,
-    TranscriptionCallbacks, TranscriptionProgress, TranscriptionState,
+    FinalText, ModelJob, ModelJobOutcome, ModelJobRequest, ModelProgress, ModelStatus,
+    OnModelJobFinished, OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent,
+    OnTranscriptionFinished, OnTranscriptionProgress, ResumeTranscriptionRequest, StartOutcome,
+    StartTranscriptionRequest, TranscriptionCallbacks, TranscriptionProgress, TranscriptionState,
 };

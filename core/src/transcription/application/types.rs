@@ -54,6 +54,14 @@ pub enum TranscriptionState {
     },
 }
 
+/// The final transcript of a run that is done.
+#[derive(Debug)]
+pub struct FinalText {
+    pub text: String,
+    /// Why its file, which was missing, could not be written again.
+    pub not_rewritten: Option<AppError>,
+}
+
 #[derive(Debug)]
 pub enum StartOutcome {
     Started {

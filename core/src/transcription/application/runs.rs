@@ -2,9 +2,10 @@ use std::path::{Path, PathBuf};
 
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::service::TranscriptionService;
+use crate::transcription::application::types::FinalText;
 use crate::transcription::domain::{
     KEEP_RECENT_RUNS, RUN_LIST_LIMIT, RunError, TranscriptionRunListItem, TranscriptionRunState,
-    final_text_path,
+    final_text_if_complete, final_text_path,
 };
 
 /// The runs kept in the profile: listing, reading, deleting, cleaning.
@@ -31,11 +32,22 @@ impl TranscriptionService {
         self.ports().run_store.load(run_state_path)
     }
 
-    /// The run's final transcript, once it has been written.
-    pub fn final_text(&self, run_state_path: &Path) -> AppResult<Option<String>> {
-        self.ports()
-            .run_store
-            .read_final_text(&final_text_path(run_state_path))
+    /// The run's final transcript, once it is done. A file that is missing,
+    /// deleted or never written, is written again from the checkpoint.
+    pub fn final_text(&self, run_state_path: &Path) -> AppResult<Option<FinalText>> {
+        let store = &self.ports().run_store;
+        let file = final_text_path(run_state_path);
+        if let Some(text) = store.read_final_text(&file)? {
+            return Ok(Some(FinalText {
+                text,
+                not_rewritten: None,
+            }));
+        }
+        let run = store.load(run_state_path)?;
+        Ok(final_text_if_complete(&run).map(|text| FinalText {
+            not_rewritten: store.write_final_text(&file, &text).err(),
+            text,
+        }))
     }
 
     /// The folder holding the runs, created if missing.
@@ -80,9 +92,9 @@ mod tests {
         TranscriptionState,
     };
     use crate::transcription::domain::{
-        CatalogFile, CatalogItem, HashedFile, ModelError, RunError, SpeakerTurn,
-        TranscriptionEvent, TranscriptionModel, TranscriptionOptions, TranscriptionRunListItem,
-        TranscriptionRunState, TranscriptionRunWavRef, new_run_state,
+        CatalogFile, CatalogItem, ChunkStatus, HashedFile, ModelError, RunError, SpeakerTurn,
+        Transcript, TranscriptionEvent, TranscriptionModel, TranscriptionOptions,
+        TranscriptionRunListItem, TranscriptionRunState, TranscriptionRunWavRef, new_run_state,
     };
 
     /// An engine that loads any model and hears no speech.
@@ -199,6 +211,9 @@ mod tests {
         }
     }
 
+    /// What the `finished` run transcribed.
+    const TEXT: &str = "Buongiorno a tutti.";
+
     /// What loading a checkpoint gives.
     type Checkpoint = fn() -> AppResult<TranscriptionRunState>;
 
@@ -206,6 +221,9 @@ mod tests {
     #[derive(Default)]
     struct MemoryRuns {
         checkpoints: Mutex<HashMap<PathBuf, Checkpoint>>,
+        texts: Mutex<HashMap<PathBuf, String>>,
+        /// No text can be written.
+        full: bool,
         archived: Mutex<Vec<PathBuf>>,
         deleted: Mutex<Vec<PathBuf>>,
     }
@@ -254,10 +272,21 @@ mod tests {
                 .insert(run_state_path.to_path_buf(), finished);
             Ok(())
         }
-        fn read_final_text(&self, _: &Path) -> AppResult<Option<String>> {
-            Ok(None)
+        fn read_final_text(&self, final_txt_path: &Path) -> AppResult<Option<String>> {
+            Ok(self.texts.lock().unwrap().get(final_txt_path).cloned())
         }
-        fn write_final_text(&self, _: &Path, _: &str) -> AppResult<()> {
+        fn write_final_text(&self, final_txt_path: &Path, text: &str) -> AppResult<()> {
+            if self.full {
+                return Err(AppError::io_path(
+                    "write final txt",
+                    final_txt_path,
+                    std::io::ErrorKind::StorageFull.into(),
+                ));
+            }
+            self.texts
+                .lock()
+                .unwrap()
+                .insert(final_txt_path.to_path_buf(), text.to_string());
             Ok(())
         }
         fn list(&self, _limit: u32) -> AppResult<Vec<TranscriptionRunListItem>> {
@@ -322,14 +351,21 @@ mod tests {
         )))
     }
 
-    fn finished() -> AppResult<TranscriptionRunState> {
+    fn unfinished() -> AppResult<TranscriptionRunState> {
         let wav = Wavs.fingerprint(Path::new("meeting.wav"))?;
         Ok(new_run_state(
             wav,
             16_000,
             TranscriptionOptions::default(),
-            Vec::new(),
+            vec![(0, 16_000)],
         ))
+    }
+
+    fn finished() -> AppResult<TranscriptionRunState> {
+        let mut run = unfinished()?;
+        run.chunks[0].status = ChunkStatus::Done;
+        run.chunks[0].result = Some(Transcript::from(TEXT.to_string()).into());
+        Ok(run)
     }
 
     fn permission_denied() -> AppResult<TranscriptionRunState> {
@@ -511,6 +547,56 @@ mod tests {
 
         assert!(missing_model(&result.unwrap_err()).is_some());
         assert!(runs.archived.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_finished_run_without_its_text_file_gets_it_back() {
+        let run = PathBuf::from("runs/meeting.json");
+        let runs = MemoryRuns::holding(&run, finished);
+
+        let found = service(&runs).final_text(&run).unwrap().unwrap();
+
+        assert_eq!(found.text, TEXT);
+        assert!(found.not_rewritten.is_none());
+        let texts = runs.texts.lock().unwrap();
+        assert_eq!(texts[Path::new("runs/meeting.final.txt")], TEXT);
+    }
+
+    #[test]
+    fn a_text_that_cannot_be_written_again_is_still_given() {
+        let run = PathBuf::from("runs/meeting.json");
+        let runs = Arc::new(MemoryRuns {
+            full: true,
+            ..Default::default()
+        });
+        runs.save(&run, &finished().unwrap()).unwrap();
+
+        let found = service(&runs).final_text(&run).unwrap().unwrap();
+
+        assert_eq!(found.text, TEXT);
+        assert!(matches!(found.not_rewritten, Some(AppError::IoPath { .. })));
+    }
+
+    #[test]
+    fn a_text_file_changed_by_hand_is_left_as_it_is() {
+        let run = PathBuf::from("runs/meeting.json");
+        let runs = MemoryRuns::holding(&run, finished);
+        let file = Path::new("runs/meeting.final.txt");
+        runs.write_final_text(file, "Corretto a mano.").unwrap();
+
+        let found = service(&runs).final_text(&run).unwrap().unwrap();
+
+        assert_eq!(found.text, "Corretto a mano.");
+        assert_eq!(runs.texts.lock().unwrap()[file], "Corretto a mano.");
+    }
+
+    #[test]
+    fn an_unfinished_run_has_no_final_text() {
+        let run = PathBuf::from("runs/meeting.json");
+        let runs = MemoryRuns::holding(&run, unfinished);
+
+        assert!(service(&runs).final_text(&run).unwrap().is_none());
+        assert!(runs.texts.lock().unwrap().is_empty());
     }
 
     #[test]

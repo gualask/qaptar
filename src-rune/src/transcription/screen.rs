@@ -174,13 +174,14 @@ impl TranscriptionScreen {
     pub fn select_run(&mut self, path: PathBuf) -> AppResult<()> {
         let mut outcome = Ok(());
         self.clear_run();
-        self.transcript = match self.asr.final_text(&path) {
-            Ok(text) => text,
-            Err(error) => {
-                outcome = Err(error);
-                None
+        match self.asr.final_text(&path) {
+            Ok(Some(found)) => {
+                self.transcript = Some(found.text);
+                outcome = found.not_rewritten.map_or(Ok(()), Err);
             }
-        };
+            Ok(None) => {}
+            Err(error) => outcome = Err(error),
+        }
         match self.asr.load_run(&path) {
             Ok(run) => self.show_run(path, run),
             Err(error) => {
