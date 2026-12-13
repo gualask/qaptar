@@ -5,8 +5,8 @@ use super::RecordingRequest;
 mod diagnostics;
 mod gate_runtime;
 mod meter;
+mod mic_activity;
 mod mic_chain;
-mod mic_input;
 mod recorder;
 mod sync_controller;
 

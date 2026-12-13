@@ -1,3 +1,9 @@
+use std::time::Duration;
+
+/// How long to wait for an answer from the Windows audio service before
+/// treating the call as stuck.
+pub const STUCK_CALL_TIMEOUT: Duration = Duration::from_secs(2);
+
 pub struct ComMtaGuard {
     initialized: bool,
 }

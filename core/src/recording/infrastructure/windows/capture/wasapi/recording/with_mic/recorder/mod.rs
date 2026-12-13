@@ -29,8 +29,6 @@ const DIAG_LOG_INTERVAL: Duration = Duration::from_secs(2);
 /// Owns all runtime buffers, sync state and gain/gate state for a recording session.
 pub(super) struct Recorder<'a> {
     controls: &'a RecordingControls,
-    mic_mode: MicMode,
-    mic_gate_pids: Option<&'a [u32]>,
     mic_enabled: bool,
     master_spec: AudioSpec,
     out_channels: usize,
@@ -74,6 +72,7 @@ impl<'a> Recorder<'a> {
         };
         log_with_mic_init(&master_spec, request.mic_mode);
 
+        let mic_gate_runtime = MicGateRuntime::new(request.mic_mode, request.mic_gate_pids);
         let pipeline = AudioPipeline::create(request.path, master_spec, request.out_spec)?;
         let render_capture = unsafe { client.GetService() }
             .map_err(|e| format!("IAudioClient.GetService(IAudioCaptureClient) failed: {e:?}"))?;
@@ -100,8 +99,6 @@ impl<'a> Recorder<'a> {
 
         Ok(Self {
             controls: request.controls,
-            mic_mode: request.mic_mode,
-            mic_gate_pids: request.mic_gate_pids,
             mic_enabled,
             master_spec,
             out_channels,
@@ -116,7 +113,7 @@ impl<'a> Recorder<'a> {
             },
             mic_gate_mix_gain: 0.0,
             mic_gate_step_per_frame,
-            mic_gate_runtime: MicGateRuntime::new(mic_enabled, Duration::from_millis(250)),
+            mic_gate_runtime,
             mic_only_chunk_samples,
             last_render_packet_at: Instant::now(),
             mic_timeline,
@@ -153,12 +150,9 @@ impl<'a> Recorder<'a> {
         {
             self.refresh_gains();
 
-            let mic_allowed = self.mic_gate_runtime.update(
-                self.mic_mode,
-                self.mic_gate_pids,
-                &mut self.mic_timeline,
-                self.mic_gate_mix_gain,
-            );
+            let mic_allowed = self
+                .mic_gate_runtime
+                .update(&mut self.mic_timeline, self.mic_gate_mix_gain);
             let mic_mix_active = self.mic_enabled && mic_allowed;
 
             let (render_ready, mic_ready) = self.wait_ready_events()?;
