@@ -3,10 +3,10 @@ use super::{
     settings_handlers,
 };
 use crate::ui::{
+    select_chip::SelectChip,
     theme::{self, kit},
     widgets::{
-        SelectChip, Tone, button, chip, danger_button, field, group, primary_button, quiet_button,
-        status,
+        Tone, button, chip, danger_button, field, group, primary_button, quiet_button, status,
     },
 };
 use qaptar_core::recording::{RecordingState, domain::AudioProfile};
@@ -161,6 +161,7 @@ fn toolbar<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
                     width: 120.,
                     enabled: adjustable,
                     open_menu: |state: &mut S| &mut state.recording_mut().open_menu,
+                    on_open: None,
                 }
                 .build(
                     screen.open_menu,
@@ -183,10 +184,15 @@ fn toolbar<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
 fn folder<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
     let screen = state.recording();
     let output = screen.recorder.output_dir();
-    let name = output.file_name().map_or_else(
-        || output.display().to_string(),
-        |name| name.to_string_lossy().into(),
-    );
+    let changing = screen.folder_request.waiting();
+    let name = if changing {
+        "Preparazione cartella…".into()
+    } else {
+        output.file_name().map_or_else(
+            || output.display().to_string(),
+            |name| name.to_string_lossy().into(),
+        )
+    };
     let can_configure = screen.preferences.is_some();
     let open = screen.open_menu == Some("folder");
     let menu = Menu::new("folder")
@@ -224,7 +230,7 @@ fn folder<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
         .item(
             MenuItem::new("Cambia cartella…")
                 .key("change-folder")
-                .disabled(!can_configure || screen.active())
+                .disabled(!can_configure || screen.active() || changing)
                 .on_select_tx(|state: &mut S, tx| {
                     state.recording_mut().open_menu = None;
                     settings_handlers::choose_output(state, tx);

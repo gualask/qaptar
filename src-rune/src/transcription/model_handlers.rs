@@ -6,12 +6,25 @@ use std::sync::Arc;
 use qaptar_core::shared::kernel::error::AppError;
 use qaptar_core::transcription::{
     ModelJob, ModelJobOutcome, ModelJobRequest, ModelProgress,
-    domain::{ModelError, TranscriptionModel},
+    domain::{ModelError, TranscriptionModel, catalog_file},
 };
 use rune::{FileDialogOptions, Tx};
 
 use super::{Progress, TranscriptionHost, messages};
 use crate::ui::Confirmation;
+
+/// Checks again which models are on the computer.
+pub fn refresh_models<S: TranscriptionHost>(state: &mut S) {
+    let asr = Arc::clone(&state.transcription().asr);
+    state.background_last(
+        |state| &mut state.transcription_mut().models_request,
+        move || Ok(asr.model_status()),
+        |state, models, _| match models {
+            Ok(models) => state.transcription_mut().models = models,
+            Err(error) => state.fail(error),
+        },
+    );
+}
 
 /// Makes the model the one new runs use, once the settings are applied.
 pub fn use_model<S: TranscriptionHost>(state: &mut S, model: TranscriptionModel) {
@@ -49,8 +62,7 @@ pub fn ask_for_missing<S: TranscriptionHost>(
     let Some(ModelError::Missing(item)) = error.rule::<ModelError>() else {
         return false;
     };
-    let bytes = state.transcription().asr.missing_bytes(*item).unwrap_or(0);
-    let question = messages::missing_file_question(*item, bytes);
+    let question = messages::missing_file_question(*item, catalog_file(*item).size);
     state.ask(
         Confirmation::offer(question, "Scarica", retry).or("Scegli cartella…", choose_folder::<S>),
     );
@@ -100,6 +112,6 @@ fn finished<S: TranscriptionHost>(state: &mut S, outcome: ModelJobOutcome) {
     let screen = state.transcription_mut();
     screen.model_job = None;
     screen.progress = None;
-    screen.refresh_models();
+    refresh_models(state);
     state.say(messages::model_job_text(&outcome));
 }

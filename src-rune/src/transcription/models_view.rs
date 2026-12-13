@@ -5,7 +5,7 @@ use qaptar_core::transcription::{ModelJob, ModelStatus, domain::TranscriptionMod
 use rune::{El, row};
 
 use super::{Progress, TranscriptionHost, TranscriptionScreen, handlers, messages, model_handlers};
-use crate::ui::widgets::{button, caption, danger_button, field, primary_button};
+use crate::ui::widgets::{block, button, caption, danger_button, field, primary_button};
 
 pub fn rows<S: TranscriptionHost>(
     screen: &TranscriptionScreen,
@@ -16,6 +16,9 @@ pub fn rows<S: TranscriptionHost>(
         .iter()
         .map(|status| model::<S>(screen, status, status.model == selected))
         .collect();
+    if rows.is_empty() {
+        rows.push(block(caption("Ricerca dei modelli…")));
+    }
     rows.push(search::<S>(screen));
     rows
 }
@@ -42,7 +45,7 @@ fn model<S: TranscriptionHost>(
     }
     let description = format!("{} {}.", messages::model_detail(model), words.join(" · "));
     let control = if downloading {
-        danger_button("Annulla", !screen.cancelling(), handlers::cancel::<S>)
+        danger_button("Annulla", screen.cancellable(), handlers::cancel::<S>)
     } else if !status.present {
         primary_button("Scarica", idle, move |state: &mut S, _| {
             model_handlers::download(state, model)
@@ -74,7 +77,7 @@ fn search<S: TranscriptionHost>(screen: &TranscriptionScreen) -> El {
         };
         (
             words,
-            danger_button("Annulla", !screen.cancelling(), handlers::cancel::<S>),
+            danger_button("Annulla", screen.cancellable(), handlers::cancel::<S>),
         )
     } else {
         (

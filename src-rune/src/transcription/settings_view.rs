@@ -5,8 +5,9 @@ use super::{
     TranscriptionHost, TranscriptionScreen, messages, models_view,
     settings::{self, Draft},
 };
-use crate::ui::widgets::{
-    SelectChip, button, field, page, page_header, primary_button, quiet_button, section, switch,
+use crate::ui::{
+    select_chip::SelectChip,
+    widgets::{button, field, page, page_header, primary_button, quiet_button, section, switch},
 };
 
 pub fn render<S: TranscriptionHost>(
@@ -93,6 +94,7 @@ fn language<S: TranscriptionHost>(draft: &Draft, layer: &mut Vec<El>) -> El {
                 .expect("settings editor must be open")
                 .open_menu
         },
+        on_open: None,
     }
     .menu(
         draft.open_menu,

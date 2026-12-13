@@ -1,13 +1,17 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use qaptar_core::shared::kernel::error::{AppError, AppResult};
 use qaptar_core::transcription::{
     RestartOutcome, ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest,
+    TranscriptionService,
     domain::{KEEP_RECENT_RUNS, final_text_path},
 };
 use rune::{FileDialogOptions, Tx};
 
-use super::{Progress, TranscriptionHost, TranscriptionScreen, job_events, model_handlers};
+use super::{Progress, TranscriptionHost, job_events, model_handlers};
 use crate::ui::Confirmation;
 
 pub fn choose_wav<S: TranscriptionHost>(_: &mut S, tx: &mut Tx) {
@@ -30,9 +34,28 @@ pub fn choose_wav<S: TranscriptionHost>(_: &mut S, tx: &mut Tx) {
     );
 }
 
+/// Shows a WAV at once, and its run when it turns out to have one.
 pub fn select_wav<S: TranscriptionHost>(state: &mut S, path: PathBuf) {
-    let result = state.transcription_mut().select_wav(path);
-    state.report(result);
+    *state.message_mut() = None;
+    let screen = state.transcription_mut();
+    screen.show_wav(path.clone());
+    if !screen.has_profile {
+        return;
+    }
+    let asr = Arc::clone(&screen.asr);
+    let wav = path.clone();
+    state.background_last(
+        |state| &mut state.transcription_mut().run_lookup,
+        move || asr.run_for_wav(&wav),
+        |state, run, _| match run {
+            Ok(Some(run)) => {
+                select_run(state, run);
+                state.transcription_mut().wav = Some(path);
+            }
+            Ok(None) => {}
+            Err(error) => state.fail(error),
+        },
+    );
 }
 
 pub fn select_run<S: TranscriptionHost>(state: &mut S, path: PathBuf) {
@@ -59,16 +82,47 @@ fn start_with<S: TranscriptionHost>(state: &mut S, allow_model_download: bool) {
     let Some(request) = start_request(state, allow_model_download) else {
         return;
     };
+    request_job(
+        state,
+        move |asr| asr.start(request),
+        |state, started| match started {
+            Ok(StartOutcome::Started { run_state_path }) => {
+                state.transcription_mut().follow_job(run_state_path);
+            }
+            Ok(StartOutcome::Existing { run_state_path }) => {
+                let screen = state.transcription_mut();
+                let refreshed = screen.refresh_runs();
+                let selected = screen.select_run(run_state_path);
+                state.report(selected.and(refreshed));
+            }
+            Err(error) => refused(state, error, |state, _| start_with(state, true)),
+        },
+    );
+}
+
+/// Asks the service for a transcription. The service checks the WAV and the
+/// model's files before it answers: the screen is busy meanwhile.
+fn request_job<S: TranscriptionHost, T: Send + 'static>(
+    state: &mut S,
+    ask: impl FnOnce(&TranscriptionService) -> AppResult<T> + Send + 'static,
+    answered: impl FnOnce(&mut S, AppResult<T>) + Send + 'static,
+) {
+    *state.message_mut() = None;
     let screen = state.transcription_mut();
-    match screen.asr.start(request) {
-        Ok(StartOutcome::Started { run_state_path }) => job_started(screen, run_state_path),
-        Ok(StartOutcome::Existing { run_state_path }) => {
-            let refreshed = screen.refresh_runs();
-            let selected = screen.select_run(run_state_path);
-            state.report(selected.and(refreshed));
-        }
-        Err(error) => refused(state, error, |state, _| start_with(state, true)),
-    }
+    screen.run_lookup.forget();
+    screen.progress = Some(Progress::Preparing);
+    let asr = Arc::clone(&screen.asr);
+    state.background_last(
+        |state| &mut state.transcription_mut().job_request,
+        move || ask(&asr),
+        |state, answer, _| {
+            let screen = state.transcription_mut();
+            if !screen.busy() {
+                screen.progress = None;
+            }
+            answered(state, answer);
+        },
+    );
 }
 
 /// Reports why a job did not start. A missing model asks first whether to
@@ -130,26 +184,28 @@ fn restart<S: TranscriptionHost>(state: &mut S, path: PathBuf, allow_model_downl
     if !screen.run_needs_recovery || screen.run.as_ref() != Some(&path) {
         return;
     }
-    let (Some(wav), Some(request)) = (
-        screen.wav.clone(),
-        start_request(state, allow_model_download),
-    ) else {
+    let Some(request) = start_request(state, allow_model_download) else {
         return;
     };
-    let screen = state.transcription_mut();
-    match screen.asr.restart(&path, request) {
-        Ok(RestartOutcome::Intact) => select_run(state, path),
-        Ok(RestartOutcome::Restarted { archive }) => {
-            let selected = screen.select_wav(wav);
-            let refreshed = screen.refresh_runs();
-            job_started(screen, path);
-            match selected.and(refreshed) {
-                Ok(()) => state.say(format!("Checkpoint archiviato in {}.", archive.display())),
-                Err(error) => state.fail(error),
+    let run = path.clone();
+    request_job(
+        state,
+        move |asr| asr.restart(&run, request),
+        move |state, restarted| match restarted {
+            Ok(RestartOutcome::Intact) => select_run(state, path),
+            Ok(RestartOutcome::Restarted { archive }) => {
+                let screen = state.transcription_mut();
+                if !screen.follow_job(path) {
+                    return;
+                }
+                match screen.refresh_runs() {
+                    Ok(()) => state.say(format!("Checkpoint archiviato in {}.", archive.display())),
+                    Err(error) => state.fail(error),
+                }
             }
-        }
-        Err(error) => refused(state, error, move |state, _| restart(state, path, true)),
-    }
+            Err(error) => refused(state, error, move |state, _| restart(state, path, true)),
+        },
+    );
 }
 
 pub fn resume<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
@@ -165,20 +221,25 @@ fn resume_with<S: TranscriptionHost>(state: &mut S, allow_model_download: bool) 
         return;
     };
     let (progress, download, chunk, finished) = job_events::callbacks(&window);
-    let result = state
-        .transcription()
-        .asr
-        .resume(ResumeTranscriptionRequest {
-            run_state_path: path.clone(),
-            allow_model_download,
-            on_started: None,
-            on_progress: Some(progress),
-            on_model_download: Some(download),
-            on_event: Some(job_events::event_callback(&window)),
-            on_chunk: Some(chunk),
-            on_finished: Some(finished),
-        });
-    job_requested(state, result, path, |state, _| resume_with(state, true));
+    let request = ResumeTranscriptionRequest {
+        run_state_path: path,
+        allow_model_download,
+        on_started: None,
+        on_progress: Some(progress),
+        on_model_download: Some(download),
+        on_event: Some(job_events::event_callback(&window)),
+        on_chunk: Some(chunk),
+        on_finished: Some(finished),
+    };
+    request_job(
+        state,
+        move |asr| asr.resume(request),
+        |state, resumed| {
+            if let Err(error) = resumed {
+                refused(state, error, |state, _| resume_with(state, true));
+            }
+        },
+    );
 }
 
 pub fn export_txt<S: TranscriptionHost>(state: &mut S, tx: &mut Tx) {
@@ -200,8 +261,21 @@ pub fn export_txt<S: TranscriptionHost>(state: &mut S, tx: &mut Tx) {
         }
         .filter("Testo", &["txt"]),
         move |state: &mut S, answer, _| match answer {
-            Ok(Some(path)) => state.report(std::fs::write(path, text)),
+            Ok(Some(path)) => write_text(state, path, text),
             Ok(None) => {}
+            Err(error) => state.fail(error),
+        },
+    );
+}
+
+fn write_text<S: TranscriptionHost>(state: &mut S, path: PathBuf, text: String) {
+    state.background(
+        move || {
+            std::fs::write(&path, text)
+                .map_err(|error| AppError::io_path("export transcript", path, error))
+        },
+        |state, written, _| match written {
+            Ok(()) => state.say("Testo esportato."),
             Err(error) => state.fail(error),
         },
     );
@@ -284,24 +358,4 @@ fn removed<S: TranscriptionHost>(state: &mut S, outcome: AppResult<String>) {
         (Err(error), _) | (Ok(_), Err(error)) => state.fail(error),
         (Ok(message), Ok(())) => state.say(message),
     }
-}
-
-fn job_requested<S: TranscriptionHost>(
-    state: &mut S,
-    result: AppResult<()>,
-    path: PathBuf,
-    retry: impl FnOnce(&mut S, &mut Tx) + 'static,
-) {
-    match result {
-        Ok(()) => {
-            job_started(state.transcription_mut(), path);
-            *state.message_mut() = None;
-        }
-        Err(error) => refused(state, error, retry),
-    }
-}
-
-fn job_started(screen: &mut TranscriptionScreen, run_state_path: PathBuf) {
-    screen.progress = Some(Progress::Preparing);
-    screen.run = Some(run_state_path);
 }

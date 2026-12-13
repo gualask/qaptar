@@ -32,7 +32,7 @@ core/src/
 src-rune/src/
 ├── main.rs           avvio, tray, uscita
 ├── app/              State con le due schermate, layout, pannello log, manutenzione
-├── ui/               widget, Confirmation, UiHost, testi degli errori comuni
+├── ui/               widget, Confirmation, UiHost, lavoro in background, testi degli errori comuni
 ├── recording/        schermata, handler e viste della registrazione
 └── transcription/    schermata, handler e viste della trascrizione
 ```
@@ -46,6 +46,7 @@ La direzione è unica: nel core `shared` → `recording` → `transcription` →
 - **Capacità**: la shell non sceglie la piattaforma. `RecordingService::capabilities()` dice se si può registrare una singola app e scegliere il dispositivo di uscita, e la shell mostra i controlli di conseguenza.
 - **Regole nel core**: ciclo di vita dei job, timeout di stop, validazione degli input e gestione dei checkpoint stanno nei servizi del core, così non vanno riscritte quando cambia la shell.
 - **Host nella shell**: handler e viste di un modulo sono generici sullo stato dell’app e lo raggiungono solo tramite il proprio host (`RecordingHost`, `TranscriptionHost`, entrambi estensioni di `UiHost`). `app/state.rs` li implementa.
+- **Thread della finestra**: gli handler girano sul thread che disegna la finestra. Ciò che può aspettare un disco, anche di rete, o un dispositivo passa da `UiHost::background`; `background_last` scarta le risposte superate da una richiesta più recente ([background.rs](../src-rune/src/ui/background.rs)). Restano sul thread della finestra le letture e scritture del profilo locale (`config.json` e i checkpoint) e, quando è acceso, il [log di diagnostica](./logging.md) che lo stop scrive accanto al WAV.
 
 Le regole sono verificate da [`core/tests/module_boundaries.rs`](../core/tests/module_boundaries.rs) e [`src-rune/tests/module_boundaries.rs`](../src-rune/tests/module_boundaries.rs), eseguiti da `cargo test --locked`.
 

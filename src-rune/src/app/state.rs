@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use qaptar_core::{recording::domain::CaptureMode, shared::kernel::diagnostic::crash_log};
+use qaptar_core::shared::kernel::diagnostic::crash_log;
 use rune::{AppHandle, Tray, Tx};
 
 use crate::{
@@ -69,7 +69,7 @@ impl State {
         if loaded && let Err(error) = transcription.refresh_runs() {
             message = Some(error.user_text());
         }
-        let mut state = Self {
+        Self {
             window: None,
             tray: None,
             tray_icon: RecordingIcon::Idle,
@@ -80,11 +80,16 @@ impl State {
             message,
             recording: RecordingScreen::new(recorder, system, recording_preferences),
             transcription,
-        };
-        recording::settings_handlers::refresh_render_devices(&mut state);
-        if matches!(state.recording.capture_mode(), CaptureMode::App { .. }) {
-            recording::app_picker_handlers::refresh_apps(&mut state);
         }
+    }
+
+    /// The state of the app that runs in `window`, where its first reads of
+    /// the devices answer.
+    pub fn open(window: AppHandle<Self>, tray: Option<Tray>) -> Self {
+        let mut state = Self::load();
+        state.window = Some(window);
+        state.tray = tray;
+        recording::settings_handlers::refresh_render_devices(&mut state);
         state
     }
 
@@ -154,8 +159,9 @@ impl RecordingHost for State {
     fn transcribe(&mut self, wav: PathBuf, tx: &mut Tx) {
         self.show_workspace(Workspace::Transcription);
         if self.transcription.wav.as_ref() != Some(&wav) {
-            transcription::handlers::select_wav(self, wav);
+            self.transcription.show_wav(wav);
         }
+        // A WAV that turns out to have a run shows it instead.
         if self.transcription.run.is_none() {
             transcription::handlers::start(self, tx);
         }

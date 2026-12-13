@@ -1,13 +1,17 @@
 //! What every screen shares: colours, widgets, the confirmation step and the
 //! texts of errors. Generic over the app's state through `UiHost`.
 
+pub mod background;
 pub mod errors;
+pub mod select_chip;
 pub mod theme;
 pub mod widgets;
 
+use qaptar_core::shared::kernel::error::AppResult;
 use rune::{AppHandle, El, Tx, row};
 use rune_kit::Dialog;
 
+use background::Requests;
 use errors::UserText;
 use widgets::{button, danger_button, primary_button};
 
@@ -36,6 +40,39 @@ pub trait UiHost: Sized + 'static {
     /// Asks the user to confirm before `confirmation` runs.
     fn ask(&mut self, confirmation: Confirmation<Self>) {
         *self.confirmation_mut() = Some(confirmation);
+    }
+
+    /// Runs `work`, which may wait on a disk or a device, off the window's
+    /// thread, then hands its answer to `answered` on it.
+    fn background<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> AppResult<T> + Send + 'static,
+        answered: impl FnOnce(&mut Self, AppResult<T>, &mut Tx) + Send + 'static,
+    ) {
+        if let Some(window) = self.handle() {
+            background::run(work, move |answer| {
+                window.update(move |state, tx| answered(state, answer, tx))
+            });
+        }
+    }
+
+    /// `background` for a request that replaces the earlier ones of its kind:
+    /// `answered` gets the answer only while the request is the last one.
+    fn background_last<T: Send + 'static>(
+        &mut self,
+        requests: fn(&mut Self) -> &mut Requests,
+        work: impl FnOnce() -> AppResult<T> + Send + 'static,
+        answered: impl FnOnce(&mut Self, AppResult<T>, &mut Tx) + Send + 'static,
+    ) {
+        if self.handle().is_none() {
+            return;
+        }
+        let request = requests(self).open();
+        self.background(work, move |state, answer, tx| {
+            if requests(state).settle(request) {
+                answered(state, answer, tx);
+            }
+        });
     }
 }
 

@@ -17,7 +17,7 @@ use crate::transcription::application::types::{
 };
 use crate::transcription::domain::{
     CATALOG, CatalogFile, CatalogItem, ModelError, TranscriptionModel, TranscriptionOptions,
-    catalog_file, catalog_sizes, match_files, run_files,
+    catalog_sizes, match_files, run_files,
 };
 
 use super::TranscriptionService;
@@ -100,13 +100,6 @@ impl ModelLibrary {
                 CatalogItem::SpeechDetector | CatalogItem::Diarizer => None,
             })
             .collect()
-    }
-
-    /// The size of the item's file when it is not on the computer: what
-    /// downloading it would take.
-    pub(super) fn missing_bytes(&self, item: CatalogItem) -> Option<u64> {
-        let file = catalog_file(item);
-        self.locate(file).is_none().then_some(file.size)
     }
 
     /// The files of a run with `options`, where they are, or downloaded
@@ -247,12 +240,6 @@ impl TranscriptionService {
         self.models.status()
     }
 
-    /// The size of the speech detector's or the diarizer's file when it is
-    /// not on the computer.
-    pub fn missing_bytes(&self, item: CatalogItem) -> Option<u64> {
-        self.models.missing_bytes(item)
-    }
-
     /// Downloads a model's files, or looks for the catalog files in a
     /// folder, in the background; `cancel` stops it.
     pub fn start_model_job(&self, req: ModelJobRequest) -> AppResult<()> {
@@ -302,7 +289,7 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
-    use crate::transcription::domain::HashedFile;
+    use crate::transcription::domain::{HashedFile, catalog_file};
 
     const COHERE: TranscriptionModel = TranscriptionModel::Cohere;
     const NANO: TranscriptionModel = TranscriptionModel::CohereNano;
@@ -471,10 +458,6 @@ mod tests {
             Some(ModelError::Missing(CatalogItem::SpeechDetector))
         ));
         assert!(library.status()[0].present, "the model itself is there");
-        assert_eq!(
-            library.missing_bytes(CatalogItem::SpeechDetector),
-            Some(catalog_file(CatalogItem::SpeechDetector).size)
-        );
     }
 
     #[test]
@@ -582,10 +565,6 @@ mod tests {
             error.rule::<ModelError>(),
             Some(ModelError::Missing(CatalogItem::Diarizer))
         ));
-        assert_eq!(
-            library.missing_bytes(CatalogItem::Diarizer),
-            Some(catalog_file(CatalogItem::Diarizer).size)
-        );
 
         let resolved = library
             .resolve(&with_speaker_lines(NANO), true, None, &|| false)

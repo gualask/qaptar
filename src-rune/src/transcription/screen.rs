@@ -17,6 +17,7 @@ use qaptar_core::{
 };
 
 use super::settings::Draft;
+use crate::ui::background::Requests;
 
 pub struct ChunkPreview {
     pub status: ChunkStatus,
@@ -33,7 +34,7 @@ pub enum Progress {
 
 /// What the transcription screen shows, and the service it drives.
 pub struct TranscriptionScreen {
-    pub asr: TranscriptionService,
+    pub asr: Arc<TranscriptionService>,
     /// Missing when the profile could not be loaded.
     pub preferences: Option<Arc<TranscriptionPreferences>>,
     /// Runs are kept in the profile folder: without one there are none.
@@ -43,6 +44,8 @@ pub struct TranscriptionScreen {
     /// The settings being edited.
     pub draft: Option<Draft>,
     pub wav: Option<PathBuf>,
+    /// The look for the run the WAV just chosen has.
+    pub run_lookup: Requests,
     pub run: Option<PathBuf>,
     /// The selected run's checkpoint cannot be read; it can be restarted.
     pub run_needs_recovery: bool,
@@ -54,8 +57,11 @@ pub struct TranscriptionScreen {
     pub chunks: BTreeMap<u32, ChunkPreview>,
     pub show_chunks: bool,
     pub progress: Option<Progress>,
+    /// A transcription was asked for; the service still checks its files.
+    pub job_request: Requests,
     /// The model's variants and whether each is on the computer.
     pub models: Vec<ModelStatus>,
+    pub models_request: Requests,
     /// The download or folder search running instead of a transcription.
     pub model_job: Option<ModelJob>,
 }
@@ -67,12 +73,13 @@ impl TranscriptionScreen {
         has_profile: bool,
     ) -> Self {
         Self {
-            asr,
+            asr: Arc::new(asr),
             preferences,
             has_profile,
             session_defaults: None,
             draft: None,
             wav: None,
+            run_lookup: Requests::default(),
             run: None,
             run_needs_recovery: false,
             run_resumable: false,
@@ -81,24 +88,26 @@ impl TranscriptionScreen {
             chunks: BTreeMap::new(),
             show_chunks: false,
             progress: None,
+            job_request: Requests::default(),
             models: Vec::new(),
+            models_request: Requests::default(),
             model_job: None,
         }
     }
 
-    /// Checks again which variants are on the computer.
-    pub fn refresh_models(&mut self) {
-        self.models = self.asr.model_status();
-    }
-
-    /// A transcription job is running or finishing.
+    /// A transcription job is starting, running or finishing.
     pub fn transcribing(&self) -> bool {
-        self.asr.is_busy() && self.model_job.is_none()
+        self.busy() && self.model_job.is_none()
     }
 
-    /// A transcription, a model download or a folder search is running.
+    /// A transcription, a model download or a folder search is under way.
     pub fn busy(&self) -> bool {
-        self.asr.is_busy()
+        self.asr.is_busy() || self.job_request.waiting()
+    }
+
+    /// The service runs a job the user has not asked to stop yet.
+    pub fn cancellable(&self) -> bool {
+        self.asr.is_busy() && !self.cancelling()
     }
 
     /// The user asked the running transcription to stop and it has not yet.
@@ -170,8 +179,10 @@ impl TranscriptionScreen {
         })
     }
 
-    /// Forgets the selected run and what was shown of it.
+    /// Forgets the selected run and what was shown of it, with any look for
+    /// another.
     pub fn clear_run(&mut self) {
+        self.run_lookup.forget();
         self.run = None;
         self.run_needs_recovery = false;
         self.run_resumable = false;
@@ -179,20 +190,21 @@ impl TranscriptionScreen {
         self.chunks.clear();
     }
 
-    /// Selects a WAV, and its run when it has one.
-    pub fn select_wav(&mut self, path: PathBuf) -> AppResult<()> {
+    /// Shows a WAV, without any run it may have.
+    pub fn show_wav(&mut self, path: PathBuf) {
         self.clear_run();
-        let outcome = if self.has_profile {
-            match self.asr.run_for_wav(&path) {
-                Ok(Some(run)) => self.select_run(run),
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            }
-        } else {
-            Ok(())
-        };
         self.wav = Some(path);
-        outcome
+    }
+
+    /// Shows the run of the job that has just started. `false` when the job
+    /// is already over: its end says what to show.
+    pub fn follow_job(&mut self, run: PathBuf) -> bool {
+        let running = self.asr.is_busy();
+        if running {
+            self.clear_run();
+            self.run = Some(run);
+        }
+        running
     }
 
     /// Follows a deletion: the selected run stays only if it still exists.

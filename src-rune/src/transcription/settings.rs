@@ -1,7 +1,7 @@
 use qaptar_core::transcription::domain::TranscriptionOptions;
 use rune::Tx;
 
-use super::TranscriptionHost;
+use super::{TranscriptionHost, model_handlers};
 use crate::ui::errors::UserText;
 
 pub struct Draft {
@@ -20,9 +20,9 @@ pub fn open<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
             transcription,
             open_menu: None,
         });
-        screen.refresh_models();
         *state.confirmation_mut() = None;
         *state.message_mut() = None;
+        model_handlers::refresh_models(state);
     }
 }
 

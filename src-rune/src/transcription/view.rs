@@ -42,7 +42,7 @@ pub fn render<S: TranscriptionHost>(state: &S) -> El {
 fn primary<S: TranscriptionHost>(state: &S, ready: bool) -> El {
     let screen = state.transcription();
     if screen.busy() {
-        danger_button("Annulla", !screen.cancelling(), handlers::cancel::<S>)
+        danger_button("Annulla", screen.cancellable(), handlers::cancel::<S>)
     } else if screen.run_needs_recovery {
         primary_button(
             "Ricomincia…",
@@ -66,6 +66,9 @@ fn status_of(screen: &TranscriptionScreen) -> El {
     }
     if screen.busy() {
         return busy_status(screen.progress.as_ref());
+    }
+    if screen.run_lookup.waiting() {
+        return status("Lettura del file…", Tone::Busy);
     }
     if screen.run_needs_recovery {
         status("Checkpoint illeggibile", Tone::Error)

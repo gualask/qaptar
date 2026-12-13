@@ -35,12 +35,7 @@ fn main() {
 
     #[cfg(any(debug_assertions, feature = "tooling"))]
     if rune::tooling::Args::parse().headless() {
-        app.init(move || {
-            let mut state = State::load();
-            state.window = Some(handle);
-            state
-        })
-        .run();
+        app.init(move || State::open(handle, None)).run();
         return;
     }
 
@@ -80,11 +75,5 @@ fn main() {
             })
         }
     };
-    app.init(move || {
-        let mut state = State::load();
-        state.window = Some(handle);
-        state.tray = tray.ok();
-        state
-    })
-    .run();
+    app.init(move || State::open(handle, tray.ok())).run();
 }

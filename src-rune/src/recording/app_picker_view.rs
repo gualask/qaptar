@@ -31,7 +31,9 @@ pub fn render<S: RecordingHost>(screen: &RecordingScreen, layer: &mut Vec<El>) {
     }
     if shown == 0 {
         list = list.child(
-            caption(if screen.apps_playing_only {
+            caption(if screen.apps_request.waiting() {
+                "Ricerca delle app…"
+            } else if screen.apps_playing_only {
                 "Nessuna app sta riproducendo audio."
             } else {
                 "Nessuna app trovata."

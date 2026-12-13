@@ -11,11 +11,12 @@ use qaptar_core::{
 use rune::TextEdit;
 
 use super::live::LiveRecording;
+use crate::ui::background::Requests;
 
 /// What the recording screen shows, and the services it drives.
 pub struct RecordingScreen {
-    pub recorder: RecordingService,
-    pub system: SystemQueryService,
+    pub recorder: Arc<RecordingService>,
+    pub system: Arc<SystemQueryService>,
     pub capabilities: CaptureCapabilities,
     /// Missing when the profile could not be loaded: nothing can be recorded.
     pub preferences: Option<Arc<RecordingPreferences>>,
@@ -29,9 +30,14 @@ pub struct RecordingScreen {
     /// The app the running capture records.
     pub recording_app: Option<String>,
     pub apps: Vec<AppEntry>,
+    pub apps_request: Requests,
     pub apps_playing_only: bool,
     pub app_query: TextEdit,
-    pub render_devices: Vec<RenderDeviceInfo>,
+    /// The active output devices; `None` until they are first read.
+    pub render_devices: Option<Vec<RenderDeviceInfo>>,
+    pub devices_request: Requests,
+    /// The change of the output folder: no recording starts meanwhile.
+    pub folder_request: Requests,
     /// The settings menu that is open, by key.
     pub open_menu: Option<&'static str>,
     /// The dialog that picks the app to record is open.
@@ -46,8 +52,8 @@ impl RecordingScreen {
     ) -> Self {
         Self {
             capabilities: recorder.capabilities(),
-            recorder,
-            system,
+            recorder: Arc::new(recorder),
+            system: Arc::new(system),
             preferences,
             state: RecordingState::Idle,
             live: LiveRecording::default(),
@@ -56,9 +62,12 @@ impl RecordingScreen {
             selected_app: None,
             recording_app: None,
             apps: Vec::new(),
+            apps_request: Requests::default(),
             apps_playing_only: true,
             app_query: TextEdit::default(),
-            render_devices: Vec::new(),
+            render_devices: None,
+            devices_request: Requests::default(),
+            folder_request: Requests::default(),
             open_menu: None,
             app_picker_open: false,
         }
@@ -73,9 +82,11 @@ impl RecordingScreen {
         self.recorder.render_device_id()
     }
 
-    /// A recording can start: an app capture needs its app.
+    /// A recording can start: an app capture needs its app, and a folder just
+    /// chosen must be ready to take the WAV.
     pub fn can_record(&self) -> bool {
         self.preferences.is_some()
+            && !self.folder_request.waiting()
             && !matches!(self.capture_mode(), CaptureMode::App { selected_app: None })
     }
 

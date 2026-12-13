@@ -1,5 +1,7 @@
 //! The changes to the recording settings, saved as they are made.
 
+use std::{path::PathBuf, sync::Arc};
+
 use qaptar_core::{
     recording::{
         LogLevel,
@@ -68,14 +70,19 @@ pub fn set_render_device<S: RecordingHost>(state: &mut S, id: Option<String>) {
 }
 
 pub fn refresh_render_devices<S: RecordingHost>(state: &mut S) {
-    let screen = state.recording_mut();
+    let screen = state.recording();
     if !screen.capabilities.output_device_choice {
         return;
     }
-    match screen.system.list_render_devices() {
-        Ok(devices) => screen.render_devices = devices,
-        Err(error) => state.fail(error),
-    }
+    let system = Arc::clone(&screen.system);
+    state.background_last(
+        |state| &mut state.recording_mut().devices_request,
+        move || system.list_render_devices(),
+        |state, devices, _| match devices {
+            Ok(devices) => state.recording_mut().render_devices = Some(devices),
+            Err(error) => state.fail(error),
+        },
+    );
 }
 
 pub fn choose_output<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
@@ -86,24 +93,34 @@ pub fn choose_output<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
             ..Default::default()
         },
         |state: &mut S, answer, _| match answer {
-            Ok(Some(path)) => {
-                let result = state.recording().recorder.set_output_dir(&path);
-                state.report(result);
-            }
+            Ok(Some(path)) => set_output(state, path),
             Ok(None) => {}
             Err(error) => state.fail(error),
         },
     );
 }
 
-pub fn open_output<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
-    match state.recording().recorder.prepare_output_dir() {
-        Ok(path) => {
-            let result = tx.open_path(path);
-            state.report(result);
-        }
-        Err(error) => state.fail(error),
-    }
+fn set_output<S: RecordingHost>(state: &mut S, dir: PathBuf) {
+    let recorder = Arc::clone(&state.recording().recorder);
+    state.background_last(
+        |state| &mut state.recording_mut().folder_request,
+        move || recorder.set_output_dir(&dir),
+        |state, result, _| state.report(result),
+    );
+}
+
+pub fn open_output<S: RecordingHost>(state: &mut S, _: &mut Tx) {
+    let recorder = Arc::clone(&state.recording().recorder);
+    state.background(
+        move || recorder.prepare_output_dir(),
+        |state, dir, tx| match dir {
+            Ok(dir) => {
+                let result = tx.open_path(dir);
+                state.report(result);
+            }
+            Err(error) => state.fail(error),
+        },
+    );
 }
 
 pub fn toggle_debug_log<S: RecordingHost>(state: &mut S, _: &mut Tx) {

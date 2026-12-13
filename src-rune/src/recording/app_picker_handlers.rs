@@ -1,5 +1,7 @@
 //! The choice of the app to record, for this session only.
 
+use std::sync::Arc;
+
 use qaptar_core::recording::domain::AppSelector;
 
 use super::RecordingHost;
@@ -14,15 +16,18 @@ pub fn close_app_picker<S: RecordingHost>(state: &mut S) {
 }
 
 pub fn refresh_apps<S: RecordingHost>(state: &mut S) {
-    let screen = state.recording_mut();
+    let screen = state.recording();
+    let system = Arc::clone(&screen.system);
+    let playing_only = screen.apps_playing_only;
     let render_device_id = screen.render_device_id();
-    match screen
-        .system
-        .list_apps(screen.apps_playing_only, render_device_id.as_deref())
-    {
-        Ok(apps) => screen.apps = apps,
-        Err(error) => state.fail(error),
-    }
+    state.background_last(
+        |state| &mut state.recording_mut().apps_request,
+        move || system.list_apps(playing_only, render_device_id.as_deref()),
+        |state, apps, _| match apps {
+            Ok(apps) => state.recording_mut().apps = apps,
+            Err(error) => state.fail(error),
+        },
+    );
 }
 
 pub fn toggle_apps_playing_only<S: RecordingHost>(state: &mut S) {

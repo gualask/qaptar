@@ -4,10 +4,7 @@
 use std::path::Path;
 
 use rune::{Color, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, Placement, SegmentedControl, Select, SelectAppearance,
-    State, Switch,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, State, Switch};
 
 use super::theme::{accent, hairline, ink, ink_faint, ink_muted, kit, surface};
 
@@ -274,76 +271,6 @@ pub fn switch<S: 'static>(
         .on_toggle(toggle)
         .build(kit())
         .key(format!("switch-{title}"))
-}
-
-/// A setting of a toolbar: its name over a menu of its choices.
-pub struct SelectChip<S> {
-    pub key: &'static str,
-    pub title: &'static str,
-    pub options: Vec<String>,
-    /// What each option means, for screen readers.
-    pub details: Vec<Option<String>>,
-    pub current: usize,
-    pub width: f32,
-    pub enabled: bool,
-    /// Where the state keeps the key of the open menu.
-    pub open_menu: fn(&mut S) -> &mut Option<&'static str>,
-}
-
-impl<S: 'static> SelectChip<S> {
-    pub fn build(
-        self,
-        open: Option<&'static str>,
-        pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
-        layer: &mut Vec<El>,
-    ) -> El {
-        let title = self.title;
-        chip(title, self.menu(open, pick, layer))
-    }
-
-    /// The menu alone, for a row that names the setting itself.
-    pub fn menu(
-        self,
-        open: Option<&'static str>,
-        pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
-        layer: &mut Vec<El>,
-    ) -> El {
-        let Self {
-            key,
-            title,
-            options,
-            details,
-            current,
-            width,
-            enabled,
-            open_menu,
-        } = self;
-        let chosen = options.clone();
-        let mut select = Select::new(key, &options)
-            .label(title)
-            .current(options.get(current).map(String::as_str))
-            .appearance(SelectAppearance::Field)
-            .width(width)
-            .menu_width(width.max(240.))
-            .placement(Placement::BottomStart)
-            .open(open == Some(key))
-            .disabled(!enabled)
-            .on_toggle(move |state: &mut S| {
-                let open = open_menu(state);
-                *open = if *open == Some(key) { None } else { Some(key) };
-            })
-            .on_close(move |state: &mut S| *open_menu(state) = None)
-            .on_choose(move |state: &mut S, value: &str, tx: &mut Tx| {
-                *open_menu(state) = None;
-                if let Some(index) = chosen.iter().position(|option| option == value) {
-                    pick(state, index, tx);
-                }
-            });
-        if details.iter().any(Option::is_some) {
-            select = select.details(&details);
-        }
-        select.build(kit(), layer)
-    }
 }
 
 /// A toolbar setting: its name, small, over its control.
