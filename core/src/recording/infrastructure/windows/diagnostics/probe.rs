@@ -1,68 +1,35 @@
-pub fn probe_startup_formats(
-    mic_mode: crate::recording::domain::MicMode,
-    render_device_id: Option<&str>,
-) -> Vec<String> {
-    use windows::Win32::Media::Audio::IAudioClient;
-    use windows::Win32::System::Com::CLSCTX_ALL;
+use windows::Win32::Media::Audio::IMMDevice;
 
-    use crate::recording::infrastructure::windows::endpoints::{
-        default_microphone, device_enumerator, resolve_render_device,
-    };
+use super::format::format_capture_format;
+use crate::recording::domain::MicMode;
+use crate::recording::infrastructure::windows::capture::wasapi::MixFormat;
+use crate::recording::infrastructure::windows::com::ComMtaGuard;
+use crate::recording::infrastructure::windows::endpoints::{
+    audio_client, default_microphone, device_enumerator, resolve_render_device,
+};
 
-    let mut lines = Vec::<String>::new();
-
-    let _guard = crate::recording::infrastructure::windows::com::ComMtaGuard::try_new();
-
+/// The formats a recording with these settings starts from, a line of the
+/// log for each device.
+pub fn probe_startup_formats(mic_mode: MicMode, render_device_id: Option<&str>) -> Vec<String> {
+    let _com = ComMtaGuard::try_new();
     let enumerator = match device_enumerator() {
         Ok(enumerator) => enumerator,
-        Err(e) => {
-            lines.push(format!("audio_probe: {e}"));
-            return lines;
-        }
+        Err(e) => return vec![format!("audio_probe: {e}")],
     };
 
-    match resolve_render_device(&enumerator, render_device_id) {
-        Ok(device) => {
-            let client: Result<IAudioClient, _> = unsafe { device.Activate(CLSCTX_ALL, None) };
-            match client {
-                Ok(client) => lines.extend(probe_client_mix_format("render_mix_format", &client)),
-                Err(e) => lines.push(format!(
-                    "render_mix_format: error: Activate(IAudioClient) failed: {e:?}"
-                )),
-            }
-        }
-        Err(e) => lines.push(format!("render_mix_format: error: {e}")),
+    let render = resolve_render_device(&enumerator, render_device_id);
+    let mut lines = vec![mix_format_line("render_mix_format", render)];
+    if mic_mode != MicMode::Off {
+        let microphone = default_microphone(&enumerator);
+        lines.push(mix_format_line("mic_mix_format", microphone));
     }
-
-    if mic_mode != crate::recording::domain::MicMode::Off {
-        match default_microphone(&enumerator) {
-            Ok(device) => {
-                let client: Result<IAudioClient, _> = unsafe { device.Activate(CLSCTX_ALL, None) };
-                match client {
-                    Ok(client) => lines.extend(probe_client_mix_format("mic_mix_format", &client)),
-                    Err(e) => lines.push(format!(
-                        "mic_mix_format: error: Activate(IAudioClient) failed: {e:?}"
-                    )),
-                }
-            }
-            Err(e) => lines.push(format!("mic_mix_format: error: {e}")),
-        }
-    }
-
     lines
 }
 
-fn probe_client_mix_format(
-    label: &str,
-    client: &windows::Win32::Media::Audio::IAudioClient,
-) -> Vec<String> {
-    let format = crate::recording::infrastructure::windows::capture::wasapi::MixFormat::of(client)
-        .and_then(|mix| mix.capture_format());
+fn mix_format_line(label: &str, device: Result<IMMDevice, String>) -> String {
+    let format = device.and_then(|device| MixFormat::of(&audio_client(&device)?)?.capture_format());
     match format {
-        Ok(f) => vec![format!(
-            "{label}: {}",
-            super::format::format_capture_format(f)
-        )],
-        Err(e) => vec![format!("{label}: error: {e}")],
+        Ok(format) => format!("{label}: {}", format_capture_format(format)),
+        Err(e) => format!("{label}: error: {e}"),
     }
 }

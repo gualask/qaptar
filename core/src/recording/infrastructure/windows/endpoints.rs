@@ -1,12 +1,19 @@
 //! The audio endpoints a recording uses: the output it captures, which the
 //! user may choose, and the microphone, always the default capture endpoint.
 
-use windows::Win32::Media::Audio::{IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::Media::Audio::{
+    IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
+};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 
 pub(crate) fn device_enumerator() -> Result<IMMDeviceEnumerator, String> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
         .map_err(|e| format!("CoCreateInstance(MMDeviceEnumerator) failed: {e:?}"))
+}
+
+pub(crate) fn audio_client(device: &IMMDevice) -> Result<IAudioClient, String> {
+    unsafe { device.Activate(CLSCTX_ALL, None) }
+        .map_err(|e| format!("Activate(IAudioClient) failed: {e:?}"))
 }
 
 /// The microphone a recording mixes in: Qaptar offers no choice of input,

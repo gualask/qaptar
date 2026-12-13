@@ -12,24 +12,15 @@ pub fn record_system_mix_to_wav(
     controls: &RecordingControls,
 ) -> Result<(), String> {
     use crate::recording::infrastructure::windows::capture::wasapi;
-
-    use windows::Win32::Media::Audio::{IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator};
-    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+    use crate::recording::infrastructure::windows::endpoints::{
+        audio_client, device_enumerator, resolve_render_device,
+    };
 
     let _com = crate::recording::infrastructure::windows::com::ComMtaGuard::new()?;
 
-    // Resolve the render endpoint that defines the loopback source.
-    let enumerator: IMMDeviceEnumerator =
-        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-            .map_err(|e| format!("CoCreateInstance(MMDeviceEnumerator) failed: {e:?}"))?;
-
-    let device = crate::recording::infrastructure::windows::endpoints::resolve_render_device(
-        &enumerator,
-        render_device_id,
-    )?;
-
-    let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
-        .map_err(|e| format!("Activate(IAudioClient) failed: {e:?}"))?;
+    // The output device whose loopback is the source.
+    let device = resolve_render_device(&device_enumerator()?, render_device_id)?;
+    let client = audio_client(&device)?;
 
     wasapi::record_endpoint_loopback_to_wav(
         &client,
