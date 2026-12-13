@@ -33,41 +33,39 @@ pub fn tooltip(state: &RecordingState) -> &'static str {
 }
 
 impl RecordingIcon {
+    const SIZE: usize = 20;
+
     pub fn image(self) -> TrayIcon {
-        const SIZE: usize = 20;
+        let pixels = (0..Self::SIZE)
+            .flat_map(|y| (0..Self::SIZE).flat_map(move |x| self.pixel(x, y)))
+            .collect();
+        TrayIcon::rgba(Self::SIZE as u32, Self::SIZE as u32, pixels).template(self != Self::Active)
+    }
+
+    fn pixel(self, x: usize, y: usize) -> [u8; 4] {
         const INK: [u8; 4] = [255; 4];
         const CLEAR: [u8; 4] = [0; 4];
-        let mut pixels = Vec::with_capacity(SIZE * SIZE * 4);
-        for y in 0..SIZE {
-            for x in 0..SIZE {
-                let pixel = match self {
-                    Self::Idle => {
-                        let bars = [(2, 6), (6, 12), (10, 16), (14, 10), (18, 4)];
-                        if bars.iter().any(|&(left, height)| {
-                            (left..left + 2).contains(&x)
-                                && ((SIZE - height) / 2..(SIZE + height) / 2).contains(&y)
-                        }) {
-                            INK
-                        } else {
-                            CLEAR
-                        }
-                    }
-                    Self::Active => {
-                        let center = (SIZE as f32 - 1.) / 2.;
-                        let distance = (x as f32 - center).hypot(y as f32 - center);
-                        let alpha = ((7. - distance).clamp(0., 1.) * 255.).round() as u8;
-                        [255, 64, 75, alpha]
-                    }
-                    Self::Error => {
-                        let inside =
-                            (2..=17).contains(&y) && x.abs_diff(9).max(x.abs_diff(10)) <= y / 2 + 1;
-                        let mark = (9..=10).contains(&x) && ((7..=11).contains(&y) || y == 14);
-                        if inside && !mark { INK } else { CLEAR }
-                    }
-                };
-                pixels.extend_from_slice(&pixel);
+        let drawn = match self {
+            Self::Idle => {
+                let bars = [(2, 6), (6, 12), (10, 16), (14, 10), (18, 4)];
+                bars.iter().any(|&(left, height)| {
+                    (left..left + 2).contains(&x)
+                        && ((Self::SIZE - height) / 2..(Self::SIZE + height) / 2).contains(&y)
+                })
             }
-        }
-        TrayIcon::rgba(SIZE as u32, SIZE as u32, pixels).template(self != Self::Active)
+            Self::Active => {
+                let center = (Self::SIZE as f32 - 1.) / 2.;
+                let distance = (x as f32 - center).hypot(y as f32 - center);
+                let alpha = ((7. - distance).clamp(0., 1.) * 255.).round() as u8;
+                return [255, 64, 75, alpha];
+            }
+            Self::Error => {
+                let inside =
+                    (2..=17).contains(&y) && x.abs_diff(9).max(x.abs_diff(10)) <= y / 2 + 1;
+                let mark = (9..=10).contains(&x) && ((7..=11).contains(&y) || y == 14);
+                inside && !mark
+            }
+        };
+        if drawn { INK } else { CLEAR }
     }
 }

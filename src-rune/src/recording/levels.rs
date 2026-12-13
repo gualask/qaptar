@@ -6,7 +6,7 @@ use rune_kit::Slider;
 
 use super::{
     RecordingHost, RecordingScreen,
-    live::{HISTORY_MS, PeakHold},
+    live::{HISTORY_MS, History, PeakHold},
     settings_handlers,
 };
 use crate::ui::{
@@ -119,23 +119,9 @@ fn bars(screen: &RecordingScreen) -> El {
             let y = height * row as f32 / 4.;
             shape = shape.stroke([[0., y], [width, y]], 0.5, hairline());
         }
-        let Some((end, _)) = history.back() else {
-            return shape;
-        };
         let columns = ((width / STEP).floor() as usize).max(1);
-        let mut bins = vec![[0f32; 2]; columns];
-        for (at, levels) in &history {
-            let age = end.saturating_sub(*at) as f32 / HISTORY_MS as f32;
-            let Some(column) = columns.checked_sub(1 + (age * columns as f32) as usize) else {
-                continue;
-            };
-            for channel in 0..2 {
-                if let Some(db) = levels[channel] {
-                    bins[column][channel] = bins[column][channel].max(proportion(db));
-                }
-            }
-        }
-        for (column, [system, mic]) in bins.into_iter().enumerate() {
+        let loudest = loudest_by_column(&history, columns);
+        for (column, [system, mic]) in loudest.into_iter().enumerate() {
             let total = system.max(mic) * height;
             if total < 1. {
                 continue;
@@ -156,6 +142,23 @@ fn bars(screen: &RecordingScreen) -> El {
     .w_full()
     .grow(1.)
     .min_h(80.)
+}
+
+/// The last 30 seconds in `columns` equal parts, oldest first: the loudest
+/// level of each channel in each, from 0 for silence to 1.
+fn loudest_by_column(history: &History, columns: usize) -> Vec<[f32; 2]> {
+    let mut loudest = vec![[0f32; 2]; columns];
+    let end = history.back().map_or(0, |(at, _)| *at);
+    for (at, levels) in history {
+        let age = end.saturating_sub(*at) as f32 / HISTORY_MS as f32;
+        let Some(column) = columns.checked_sub(1 + (age * columns as f32) as usize) else {
+            continue;
+        };
+        for (held, level) in loudest[column].iter_mut().zip(levels) {
+            *held = held.max(level.map_or(0., proportion));
+        }
+    }
+    loudest
 }
 
 /// A meter per channel, each with its gain.
@@ -268,4 +271,31 @@ fn led_meter(sample: Option<LevelMeterSample>, hold: PeakHold, enabled: bool) ->
         }
         shape
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_column_holds_the_loudest_level_of_its_seconds() {
+        let start = 100_000;
+        let history = History::from([
+            (start - 1_000, [Some(0.), Some(0.)]),
+            (start + 1, [Some(-30.), None]),
+            (start + 2_000, [Some(-45.), None]),
+            (start + 20_001, [None, Some(-30.)]),
+            (start + HISTORY_MS, [Some(0.), Some(-60.)]),
+        ]);
+
+        assert_eq!(
+            loudest_by_column(&history, 3),
+            [[0.5, 0.], [0., 0.], [1., 0.5]]
+        );
+    }
+
+    #[test]
+    fn without_history_every_column_is_silent() {
+        assert_eq!(loudest_by_column(&History::new(), 2), [[0., 0.], [0., 0.]]);
+    }
 }

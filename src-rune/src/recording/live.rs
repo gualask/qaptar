@@ -24,12 +24,15 @@ const CLIP_HOLD_MS: u64 = 2_000;
 /// A peak at or above this level clips.
 const CLIP_DBFS: f32 = -0.1;
 
+/// The level of each channel in dBFS, with the time it was read at.
+pub type History = VecDeque<(u64, [Option<f32>; 2])>;
+
 #[derive(Default)]
 pub struct LiveRecording {
     samples: Arc<Mutex<[Option<LevelMeterSample>; 2]>>,
     pub elapsed: u64,
     pub levels: [Option<LevelMeterSample>; 2],
-    pub history: VecDeque<(u64, [Option<f32>; 2])>,
+    pub history: History,
     /// Per channel, the peak a meter holds and whether it clipped lately.
     pub holds: [PeakHold; 2],
 }
