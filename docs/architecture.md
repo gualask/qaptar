@@ -58,7 +58,7 @@ La shell risolve la directory di configurazione di `com.andrea.qaptar`, o `QAPTA
 ### Registrazione
 
 1. La shell chiede a `RecordingService` il modo di cattura: l’app scelta o il mix di sistema. Una registrazione di un’app salvata diventa mix di sistema dove la piattaforma non registra le app.
-2. Il servizio risolve il target tramite i port dei processi e delle sessioni audio, sceglie il microfono effettivo e, per un’app, aspetta che l’app produca audio prima di avviare la cattura.
+2. Il servizio risolve il target tramite i port dei processi e delle sessioni audio, sceglie il microfono effettivo e, per un’app, aspetta che l’app produca audio prima di avviare la cattura. A ogni controllo cerca l’app tra i processi di quel momento: se l’app si chiude, l’attesa continua finché l’app torna o l’utente ferma la registrazione ([wait_for_audio.rs](../core/src/recording/application/capture_target/wait_for_audio.rs)).
 3. L’adapter della piattaforma cattura render e microfono, mixa in f32 e passa i campioni alla pipeline, che converte verso il profilo e scrive il WAV in streaming.
 4. Lo stop chiude il WAV; se non termina entro il timeout, il servizio forza l’arresto e segnala il WAV parziale.
 
