@@ -66,12 +66,7 @@ impl MicQueueTimeline {
 
     /// Pushes silence into the queue and returns dropped samples due to capacity.
     pub(in super::super) fn push_zeros(&mut self, samples: usize) -> usize {
-        if samples == 0 {
-            return 0;
-        }
-        self.scratch.clear();
-        self.scratch.resize(samples, 0.0);
-        let dropped = self.queue.push_slice(&self.scratch);
+        let dropped = self.queue.push_zeros(samples);
         self.advance_start_by_samples(dropped);
         dropped
     }

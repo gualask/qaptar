@@ -13,12 +13,39 @@ pub(crate) enum CaptureSampleFormat {
     Pcm32,
 }
 
+impl CaptureSampleFormat {
+    /// Signed integer samples in containers of `bits`.
+    fn pcm(bits: u16) -> Result<Self, String> {
+        match bits {
+            16 => Ok(Self::Pcm16),
+            24 => Ok(Self::Pcm24),
+            32 => Ok(Self::Pcm32),
+            _ => Err(format!("unsupported pcm container: {bits} bits")),
+        }
+    }
+
+    fn float(bits: u16) -> Result<Self, String> {
+        match bits {
+            32 => Ok(Self::Float32),
+            _ => Err(format!("unsupported float format: {bits} bits")),
+        }
+    }
+
+    /// The bytes each sample takes in a packet.
+    pub(crate) fn byte_width(self) -> usize {
+        match self {
+            Self::Pcm16 => 2,
+            Self::Pcm24 => 3,
+            Self::Float32 | Self::Pcm32 => 4,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CaptureFormat {
     pub(crate) sample_rate_hz: u32,
     pub(crate) channels: u16,
     pub(crate) sample_format: CaptureSampleFormat,
-    pub(crate) bytes_per_sample: u16,
     pub(crate) valid_bits_per_sample: u16,
 }
 
@@ -52,86 +79,154 @@ impl Drop for MixFormat {
     }
 }
 
+/// # Safety
+///
+/// `ptr` is a mix format that WASAPI allocated: at least a `WAVEFORMATEX`, and
+/// a `WAVEFORMATEXTENSIBLE` when its tag and extension size say so.
 unsafe fn parse_waveformatex_to_capture_format(
     ptr: *const WAVEFORMATEX,
 ) -> Result<CaptureFormat, String> {
-    // SAFETY: the caller passes a mix format that WASAPI allocated, at least
-    // a `WAVEFORMATEX`, and a `WAVEFORMATEXTENSIBLE` when the tag says so.
+    // SAFETY: the caller passes at least a `WAVEFORMATEX`.
     let fmt: WAVEFORMATEX = unsafe { std::ptr::read_unaligned(ptr) };
-    let channels = fmt.nChannels;
-    if channels == 0 {
-        return Err("invalid channel count in mix format".to_string());
-    }
-    let sample_rate_hz = fmt.nSamplesPerSec;
-    let bits_per_sample = fmt.wBitsPerSample;
+    check_layout(&fmt)?;
+    let bits = fmt.wBitsPerSample;
     let format_tag = fmt.wFormatTag;
-    let bytes_per_sample = (fmt.nBlockAlign / channels).max(1);
-
     let (sample_format, valid_bits_per_sample) = match u32::from(format_tag) {
-        WAVE_FORMAT_IEEE_FLOAT => {
-            if bits_per_sample != 32 {
-                return Err(format!("unsupported float format: {bits_per_sample} bits"));
-            }
-            (CaptureSampleFormat::Float32, 32)
-        }
-        WAVE_FORMAT_PCM => match bits_per_sample {
-            16 => (CaptureSampleFormat::Pcm16, 16),
-            24 => (CaptureSampleFormat::Pcm24, 24),
-            32 => (CaptureSampleFormat::Pcm32, 32),
-            _ => return Err(format!("unsupported pcm format: {bits_per_sample} bits")),
-        },
+        WAVE_FORMAT_IEEE_FLOAT => (CaptureSampleFormat::float(bits)?, bits),
+        WAVE_FORMAT_PCM => (CaptureSampleFormat::pcm(bits)?, bits),
         WAVE_FORMAT_EXTENSIBLE => {
-            // SAFETY: the tag says the format is a `WAVEFORMATEXTENSIBLE`.
-            let ext: WAVEFORMATEXTENSIBLE =
-                unsafe { std::ptr::read_unaligned(ptr.cast::<WAVEFORMATEXTENSIBLE>()) };
-            let ext_format: WAVEFORMATEX = ext.Format;
-            let ext_bits_per_sample = ext_format.wBitsPerSample;
-            let valid_bits = unsafe { ext.Samples.wValidBitsPerSample };
-            let valid_bits = if valid_bits == 0 {
-                ext_bits_per_sample
-            } else {
-                valid_bits
-            };
-
-            let sub = ext.SubFormat;
-            if sub == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT {
-                if ext_bits_per_sample != 32 {
-                    return Err(format!(
-                        "unsupported extensible float format: {ext_bits_per_sample} bits"
-                    ));
-                }
-                (CaptureSampleFormat::Float32, 32)
-            } else if sub == KSDATAFORMAT_SUBTYPE_PCM {
-                match valid_bits {
-                    16 => (CaptureSampleFormat::Pcm16, 16),
-                    24 => (CaptureSampleFormat::Pcm24, 24),
-                    32 => (CaptureSampleFormat::Pcm32, 32),
-                    _ => {
-                        return Err(format!(
-                            "unsupported extensible pcm: valid_bits={valid_bits} container_bits={ext_bits_per_sample}"
-                        ));
-                    }
-                }
-            } else {
-                return Err("unsupported WAVE_FORMAT_EXTENSIBLE subtype".to_string());
+            let extra = size_of::<WAVEFORMATEXTENSIBLE>() - size_of::<WAVEFORMATEX>();
+            if usize::from(fmt.cbSize) < extra {
+                return Err("truncated extensible mix format".into());
             }
+            // SAFETY: the tag and extension size describe a full WAVEFORMATEXTENSIBLE.
+            let ext = unsafe { std::ptr::read_unaligned(ptr.cast::<WAVEFORMATEXTENSIBLE>()) };
+            extensible_sample_format(&ext, bits)?
         }
         _ => return Err(format!("unsupported mix format tag: {format_tag}")),
     };
 
-    if matches!(sample_format, CaptureSampleFormat::Pcm24)
-        && !(bytes_per_sample == 3 || bytes_per_sample == 4)
+    Ok(CaptureFormat {
+        sample_rate_hz: fmt.nSamplesPerSec,
+        channels: fmt.nChannels,
+        sample_format,
+        valid_bits_per_sample,
+    })
+}
+
+/// The packet reader slices raw packets by channels and container width: they
+/// must add up to the frames the device writes.
+fn check_layout(fmt: &WAVEFORMATEX) -> Result<(), String> {
+    let channels = fmt.nChannels;
+    let bits = fmt.wBitsPerSample;
+    if channels == 0 {
+        return Err("invalid channel count in mix format".to_string());
+    }
+    if fmt.nSamplesPerSec == 0
+        || !bits.is_multiple_of(8)
+        || channels.checked_mul(bits / 8) != Some(fmt.nBlockAlign)
     {
-        return Err(format!(
-            "unsupported PCM24 container: {bytes_per_sample} bytes/sample"
+        return Err("invalid sample rate or block alignment in mix format".into());
+    }
+    Ok(())
+}
+
+/// The samples of an extensible format in containers of `bits`, and how many
+/// of those bits carry the signal.
+fn extensible_sample_format(
+    ext: &WAVEFORMATEXTENSIBLE,
+    bits: u16,
+) -> Result<(CaptureSampleFormat, u16), String> {
+    let subtype = ext.SubFormat;
+    if subtype == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT {
+        return Ok((CaptureSampleFormat::float(bits)?, bits));
+    }
+    if subtype != KSDATAFORMAT_SUBTYPE_PCM {
+        return Err("unsupported WAVE_FORMAT_EXTENSIBLE subtype".to_string());
+    }
+    // SAFETY: every member of the union is a `u16`.
+    let valid_bits = match unsafe { ext.Samples.wValidBitsPerSample } {
+        0 => bits,
+        valid_bits => valid_bits,
+    };
+    // Valid PCM bits are left aligned, so decode the entire signed container
+    // at its own scale, including the low zero bits.
+    if valid_bits > bits {
+        return Err("PCM precision exceeds container width".into());
+    }
+    Ok((CaptureSampleFormat::pcm(bits)?, valid_bits))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Media::Audio::WAVEFORMATEXTENSIBLE_0;
+
+    fn pcm(bits: u16, valid: u16) -> WAVEFORMATEXTENSIBLE {
+        WAVEFORMATEXTENSIBLE {
+            Format: WAVEFORMATEX {
+                wFormatTag: WAVE_FORMAT_EXTENSIBLE as u16,
+                nChannels: 2,
+                nSamplesPerSec: 48000,
+                nBlockAlign: 2 * (bits / 8),
+                wBitsPerSample: bits,
+                cbSize: (size_of::<WAVEFORMATEXTENSIBLE>() - size_of::<WAVEFORMATEX>()) as u16,
+                ..Default::default()
+            },
+            Samples: WAVEFORMATEXTENSIBLE_0 {
+                wValidBitsPerSample: valid,
+            },
+            SubFormat: KSDATAFORMAT_SUBTYPE_PCM,
+            ..Default::default()
+        }
+    }
+
+    fn parse(ext: &WAVEFORMATEXTENSIBLE) -> Result<CaptureFormat, String> {
+        // SAFETY: the complete extended format lives through the call.
+        unsafe { parse_waveformatex_to_capture_format(&raw const ext.Format) }
+    }
+
+    #[test]
+    fn pcm_stride_follows_the_container() {
+        for valid in [16, 24, 32] {
+            let format = parse(&pcm(32, valid)).unwrap();
+            assert!(matches!(format.sample_format, CaptureSampleFormat::Pcm32));
+            assert_eq!(format.valid_bits_per_sample, valid);
+        }
+        assert!(matches!(
+            parse(&pcm(24, 24)).unwrap().sample_format,
+            CaptureSampleFormat::Pcm24
         ));
     }
 
-    Ok(CaptureFormat {
-        sample_rate_hz,
-        channels,
-        sample_format,
-        bytes_per_sample,
-        valid_bits_per_sample,
-    })
+    #[test]
+    fn float_samples_are_32_bits_wide() {
+        let mut ext = pcm(32, 32);
+        ext.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+        assert!(matches!(
+            parse(&ext).unwrap().sample_format,
+            CaptureSampleFormat::Float32
+        ));
+        let mut ext = pcm(16, 16);
+        ext.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+        assert!(parse(&ext).is_err());
+        let mut plain = pcm(16, 0);
+        plain.Format.wFormatTag = WAVE_FORMAT_PCM as u16;
+        plain.Format.cbSize = 0;
+        assert!(matches!(
+            parse(&plain).unwrap().sample_format,
+            CaptureSampleFormat::Pcm16
+        ));
+    }
+
+    #[test]
+    fn rejects_inconsistent_packet_layouts() {
+        assert!(parse(&pcm(16, 24)).is_err());
+        let mut ext = pcm(32, 24);
+        ext.Format.nBlockAlign = 6;
+        assert!(parse(&ext).is_err());
+        let mut ext = pcm(32, 24);
+        ext.Format.cbSize = 0;
+        assert!(parse(&ext).is_err());
+    }
 }

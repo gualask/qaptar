@@ -72,7 +72,6 @@ pub(crate) fn initialize_process_loopback(
         sample_rate_hz: spec.sample_rate_hz,
         channels: spec.channels,
         sample_format: CaptureSampleFormat::Float32,
-        bytes_per_sample: FLOAT32_BYTES,
         valid_bits_per_sample: FLOAT32_BYTES * 8,
     })
 }

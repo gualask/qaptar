@@ -28,6 +28,10 @@ impl SampleQueue {
         }
 
         self.buf.extend_from_slice(samples);
+        self.trim_to_limit()
+    }
+
+    fn trim_to_limit(&mut self) -> usize {
         self.compact_if_needed();
 
         let mut dropped = 0usize;
@@ -38,6 +42,18 @@ impl SampleQueue {
             dropped = to_drop;
         }
         dropped
+    }
+
+    /// Insert a gap without allocating samples that the queue would discard.
+    pub fn push_zeros(&mut self, count: usize) -> usize {
+        if self.max_len > 0 && count >= self.max_len {
+            let dropped = (count - self.max_len).saturating_add(self.available());
+            self.clear();
+            self.buf.resize(self.max_len, 0.);
+            return dropped;
+        }
+        self.buf.resize(self.buf.len() + count, 0.);
+        self.trim_to_limit()
     }
 
     pub fn pop_prefix_into(&mut self, out: &mut [f32]) -> usize {
@@ -66,6 +82,19 @@ impl SampleQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_gaps_only_allocate_the_retained_silence() {
+        let mut queue = SampleQueue::new(4);
+        queue.push_slice(&[1., 2., 3.]);
+        assert_eq!(queue.push_zeros(2), 1);
+        let mut out = [1.; 4];
+        assert_eq!(queue.pop_prefix_into(&mut out[..1]), 1);
+        assert_eq!(out[0], 2.);
+        assert_eq!(queue.push_zeros(usize::MAX), usize::MAX - 1);
+        assert_eq!(queue.pop_prefix_into(&mut out), 4);
+        assert_eq!(out, [0.; 4]);
+    }
 
     #[test]
     fn sample_queue_respects_max_len() {
