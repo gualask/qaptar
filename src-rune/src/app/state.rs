@@ -100,8 +100,10 @@ impl State {
 
     pub fn show_workspace(&mut self, workspace: Workspace) {
         self.workspace = workspace;
-        self.transcription.draft = None;
         self.confirmation = None;
+        if workspace == Workspace::Maintenance {
+            transcription::model_handlers::refresh_models(self);
+        }
     }
 }
 
@@ -148,7 +150,7 @@ impl RecordingHost for State {
 
     fn recording_saved(&mut self, wav: &Path) {
         if !self.transcription.busy() {
-            transcription::handlers::select_wav(self, wav.to_path_buf());
+            transcription::wav_handlers::select_wav(self, wav.to_path_buf());
         }
     }
 

@@ -6,12 +6,8 @@ use qaptar_core::recording::domain::{
 };
 use rune::El;
 
-use super::{RecordingHost, RecordingScreen, app_picker_handlers, settings_handlers};
+use super::{RecordingHost, RecordingScreen, app_picker_handlers, open_menu, settings_handlers};
 use crate::ui::{select_chip::SelectChip, widgets::name as name_of};
-
-fn open_menu<S: RecordingHost>(state: &mut S) -> &mut Option<&'static str> {
-    &mut state.recording_mut().open_menu
-}
 
 /// The source and output device settings, where the platform has them.
 pub fn chips<S: RecordingHost>(

@@ -65,15 +65,6 @@ pub enum StartOutcome {
     },
 }
 
-#[derive(Debug)]
-pub enum RestartOutcome {
-    /// The checkpoint loads: nothing to restart.
-    Intact,
-    /// The broken files went to `archive` and a new run started.
-    Restarted { archive: PathBuf },
-}
-
-pub type OnTranscriptionStarted = Arc<dyn Fn(PathBuf) + Send + Sync + 'static>;
 pub type OnTranscriptionProgress = Arc<dyn Fn(TranscriptionProgress) + Send + Sync + 'static>;
 pub type OnModelProgress = Arc<dyn Fn(ModelProgress) + Send + Sync + 'static>;
 /// Called once the job is over, with the run's checkpoint path.
@@ -84,34 +75,32 @@ pub type OnTranscriptionEvent = Arc<dyn Fn(TranscriptionEvent) + Send + Sync + '
 pub type OnTranscriptionChunk =
     Arc<dyn Fn(u32, crate::transcription::domain::ChunkStatus, String) + Send + Sync + 'static>;
 
-pub struct StartTranscriptionRequest {
-    pub wav_path: PathBuf,
-    /// What the new run is transcribed with.
-    pub options: TranscriptionOptions,
-    pub on_started: Option<OnTranscriptionStarted>,
+/// What a transcription job tells the app, from the job's threads.
+#[derive(Clone, Default)]
+pub struct TranscriptionCallbacks {
     pub on_progress: Option<OnTranscriptionProgress>,
-    /// Whether the job may download the model and the speech detector it
-    /// needs and lacks; without that consent it fails before starting, with
-    /// the `ModelError` that names what is missing.
-    pub allow_model_download: bool,
     pub on_model_download: Option<OnModelProgress>,
     pub on_event: Option<OnTranscriptionEvent>,
     pub on_chunk: Option<OnTranscriptionChunk>,
     pub on_finished: Option<OnTranscriptionFinished>,
 }
 
-pub struct ResumeTranscriptionRequest {
-    pub run_state_path: PathBuf,
-    pub on_started: Option<OnTranscriptionStarted>,
-    pub on_progress: Option<OnTranscriptionProgress>,
+pub struct StartTranscriptionRequest {
+    pub wav_path: PathBuf,
+    /// What the new run is transcribed with.
+    pub options: TranscriptionOptions,
     /// Whether the job may download the model and the speech detector it
     /// needs and lacks; without that consent it fails before starting, with
     /// the `ModelError` that names what is missing.
     pub allow_model_download: bool,
-    pub on_model_download: Option<OnModelProgress>,
-    pub on_event: Option<OnTranscriptionEvent>,
-    pub on_chunk: Option<OnTranscriptionChunk>,
-    pub on_finished: Option<OnTranscriptionFinished>,
+    pub callbacks: TranscriptionCallbacks,
+}
+
+pub struct ResumeTranscriptionRequest {
+    pub run_state_path: PathBuf,
+    /// As in [`StartTranscriptionRequest`].
+    pub allow_model_download: bool,
+    pub callbacks: TranscriptionCallbacks,
 }
 
 /// A job on the model's files instead of a recording's.

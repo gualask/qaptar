@@ -6,8 +6,7 @@ use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::DEBUG_LOG;
 use crate::transcription::application::ports::{ENGINE_SAMPLE_RATE_HZ, TranscriptionPorts};
 use crate::transcription::application::types::{
-    OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionFinished,
-    OnTranscriptionProgress, OnTranscriptionStarted, TranscriptionState,
+    OnTranscriptionFinished, TranscriptionCallbacks, TranscriptionState,
 };
 use crate::transcription::domain::{
     RunError, Transcript, TranscriptionEvent, TranscriptionOptions, TranscriptionRunState,
@@ -20,18 +19,11 @@ use super::models::JobModel;
 
 const TRANSCRIPTION_DEBUG_COMPONENT: &str = "transcription";
 
-pub(super) struct WorkerCallbacks {
-    pub on_started: Option<OnTranscriptionStarted>,
-    pub on_progress: Option<OnTranscriptionProgress>,
-    pub on_model_download: Option<OnModelProgress>,
-    pub on_event: Option<OnTranscriptionEvent>,
-    pub on_chunk: Option<OnTranscriptionChunk>,
-}
-
 struct RunStartNewArgs<'a> {
     wav_path: PathBuf,
     run_state_path: PathBuf,
     base_options: TranscriptionOptions,
+    replaces_run: bool,
     env: WorkerEnv,
     stop: &'a Arc<AtomicBool>,
     stop_honored: &'a Arc<AtomicBool>,
@@ -39,7 +31,7 @@ struct RunStartNewArgs<'a> {
 
 /// What every kind of job works with.
 pub(super) struct WorkerEnv {
-    pub callbacks: WorkerCallbacks,
+    pub callbacks: TranscriptionCallbacks,
     pub ports: TranscriptionPorts,
     pub model: JobModel,
 }
@@ -49,6 +41,8 @@ pub(super) enum RunWorkerMode {
         wav_path: PathBuf,
         run_state_path: PathBuf,
         base_options: TranscriptionOptions,
+        /// The WAV has a run, which the new one takes the place of.
+        replaces_run: bool,
     },
     Resume {
         run_state_path: PathBuf,
@@ -63,39 +57,22 @@ pub(super) struct FinalizeJobCtx {
     pub wav_path: String,
 }
 
-impl WorkerCallbacks {
-    /// Also writes the job's events to the diagnostic log, in a session
-    /// opened for the WAV once the job knows it.
-    fn with_debug_log(self) -> Self {
-        let WorkerCallbacks {
-            on_started,
-            on_progress,
-            on_model_download,
-            on_event,
-            on_chunk,
-        } = self;
-        Self {
-            on_started: Some(Arc::new(move |wav_path: PathBuf| {
-                DEBUG_LOG.start_session_for_wav(&wav_path);
-                if let Some(cb) = &on_started {
-                    cb(wav_path);
-                }
-            })),
-            on_event: Some(Arc::new(move |event: TranscriptionEvent| {
-                DEBUG_LOG.event(
-                    event.level().as_str(),
-                    TRANSCRIPTION_DEBUG_COMPONENT,
-                    event.to_string(),
-                    &[],
-                );
-                if let Some(cb) = &on_event {
-                    cb(event);
-                }
-            })),
-            on_progress,
-            on_model_download,
-            on_chunk,
-        }
+/// `callbacks` whose events also go to the diagnostic log.
+fn with_debug_log(callbacks: TranscriptionCallbacks) -> TranscriptionCallbacks {
+    let on_event = callbacks.on_event.clone();
+    TranscriptionCallbacks {
+        on_event: Some(Arc::new(move |event: TranscriptionEvent| {
+            DEBUG_LOG.event(
+                event.level().as_str(),
+                TRANSCRIPTION_DEBUG_COMPONENT,
+                event.to_string(),
+                &[],
+            );
+            if let Some(cb) = &on_event {
+                cb(event);
+            }
+        })),
+        ..callbacks
     }
 }
 
@@ -106,7 +83,7 @@ pub(super) fn run_worker(
     stop_honored: &Arc<AtomicBool>,
 ) -> AppResult<Transcript> {
     let env = WorkerEnv {
-        callbacks: env.callbacks.with_debug_log(),
+        callbacks: with_debug_log(env.callbacks),
         ..env
     };
     match mode {
@@ -114,10 +91,12 @@ pub(super) fn run_worker(
             wav_path,
             run_state_path,
             base_options,
+            replaces_run,
         } => run_start_new(RunStartNewArgs {
             wav_path,
             run_state_path,
             base_options,
+            replaces_run,
             env,
             stop,
             stop_honored,
@@ -193,6 +172,7 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         wav_path,
         run_state_path,
         base_options,
+        replaces_run,
         env: WorkerEnv {
             callbacks,
             ports,
@@ -201,9 +181,7 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
         stop,
         stop_honored,
     } = args;
-    if let Some(cb) = callbacks.on_started {
-        cb(wav_path.clone());
-    }
+    DEBUG_LOG.start_session_for_wav(&wav_path);
 
     if stop.load(Ordering::Relaxed) {
         stop_honored.store(true, Ordering::Relaxed);
@@ -216,19 +194,19 @@ fn run_start_new(args: RunStartNewArgs<'_>) -> AppResult<Transcript> {
     }
 
     let mut run_state = planned_run(&ports, &wav_path, &audio, base_options.clone())?;
-    ports.run_store.save(&run_state_path, &run_state)?;
+    if !replaces_run {
+        ports.run_store.save(&run_state_path, &run_state)?;
+    }
 
     finish_run(FinishRunArgs {
         audio: &audio,
         run_state: &mut run_state,
         run_state_path: run_state_path.as_path(),
         base_options: &base_options,
+        replaces_run,
         ports: &ports,
         model: &model,
-        on_model_download: callbacks.on_model_download.as_ref(),
-        on_progress: callbacks.on_progress.as_ref(),
-        on_event: callbacks.on_event.as_ref(),
-        on_chunk: callbacks.on_chunk.as_ref(),
+        callbacks: &callbacks,
         stop,
         stop_honored,
     })
@@ -265,9 +243,7 @@ fn run_resume(
     let mut run_state = ports.run_store.load(&run_state_path)?;
     let wav_path = PathBuf::from(&run_state.wav.path);
 
-    if let Some(cb) = callbacks.on_started {
-        cb(wav_path.clone());
-    }
+    DEBUG_LOG.start_session_for_wav(&wav_path);
     ensure_wav_matches(&ports.wav_source.fingerprint(&wav_path)?, &run_state.wav)?;
 
     let audio = decode_wav(&ports, &wav_path, callbacks.on_event.as_ref())?;
@@ -278,12 +254,10 @@ fn run_resume(
         run_state: &mut run_state,
         run_state_path: run_state_path.as_path(),
         base_options: &base_options,
+        replaces_run: false,
         ports: &ports,
         model: &model,
-        on_model_download: callbacks.on_model_download.as_ref(),
-        on_progress: callbacks.on_progress.as_ref(),
-        on_event: callbacks.on_event.as_ref(),
-        on_chunk: callbacks.on_chunk.as_ref(),
+        callbacks: &callbacks,
         stop,
         stop_honored,
     })

@@ -4,10 +4,12 @@ use qaptar_core::shared::kernel::error::AppError;
 use qaptar_core::transcription::{
     ModelJobOutcome, ModelProgress,
     domain::{
-        CatalogItem, EngineWarning, ModelError, RunError, TranscriptionEvent, TranscriptionModel,
+        CatalogItem, EngineWarning, ModelError, REPLACED_RUNS_DIR, RunError, TranscriptionEvent,
+        TranscriptionModel, TranscriptionOptions,
     },
 };
 
+use super::{Progress, RunStage};
 use crate::ui::errors::UserText;
 
 /// The text of a transcription rule error, when `error` is one.
@@ -53,15 +55,39 @@ pub fn model_name(model: TranscriptionModel) -> &'static str {
     }
 }
 
-/// What the model is and what it trades, under its name.
-pub fn model_detail(model: TranscriptionModel) -> &'static str {
+/// What the model trades, under its name in a menu.
+pub fn model_trade(model: TranscriptionModel) -> &'static str {
     match model {
-        TranscriptionModel::Cohere => "Cohere Transcribe 2: il più preciso.",
-        TranscriptionModel::CohereNano => {
-            "Cohere Transcribe 2 nano: circa tre volte più veloce e più leggero; perde \
-             qualche parola in più."
-        }
+        TranscriptionModel::Cohere => "Il più preciso",
+        TranscriptionModel::CohereNano => "Circa tre volte più veloce, perde qualche parola in più",
     }
+}
+
+/// What the model is and what it trades, where there is room for both.
+pub fn model_detail(model: TranscriptionModel) -> String {
+    let family = match model {
+        TranscriptionModel::Cohere => "Cohere Transcribe 2",
+        TranscriptionModel::CohereNano => "Cohere Transcribe 2 nano",
+    };
+    format!("{family}. {}.", model_trade(model))
+}
+
+/// What a transcription is made with, in a few words.
+pub fn options_text(options: &TranscriptionOptions) -> String {
+    let mut text = format!(
+        "{} · {}",
+        model_name(options.model),
+        language_name(&options.language)
+    );
+    if options.speaker_lines {
+        text.push_str(" · a capo");
+    }
+    text
+}
+
+/// How much choosing a file that is not on the computer would download.
+pub fn to_download_text(bytes: u64) -> String {
+    format!("{} da scaricare", size_text(bytes))
 }
 
 /// A language's name, from its code in `LANGUAGES`.
@@ -126,17 +152,80 @@ pub fn missing_file_question(item: CatalogItem, bytes: u64) -> String {
     )
 }
 
-pub fn download_progress_text(progress: &ModelProgress) -> String {
-    format!(
-        "Download · {}% ({} di {})",
-        progress.percent,
-        size_text(progress.done_bytes),
-        size_text(progress.total_bytes)
+/// The question before transcribing a WAV again in place of the run it has,
+/// at `stage`, and the label of its confirmation.
+pub fn restart_question(stage: RunStage, options: &TranscriptionOptions) -> (String, &'static str) {
+    if matches!(stage, RunStage::Unreadable { .. }) {
+        return (
+            format!(
+                "Il checkpoint e gli eventuali risultati verranno conservati nella cartella \
+                 {REPLACED_RUNS_DIR}. Qaptar avvierà una nuova trascrizione dallo stesso WAV."
+            ),
+            "Archivia e trascrivi",
+        );
+    }
+    (
+        format!(
+            "Trascrivere di nuovo il file con queste scelte: {}? Il testo nuovo prende il posto \
+             di quello attuale, che resta nella cartella {REPLACED_RUNS_DIR} dei lavori.",
+            options_text(options)
+        ),
+        "Trascrivi di nuovo",
     )
 }
 
-pub fn scan_progress_text(progress: &ModelProgress) -> String {
-    format!("Verifica della cartella · {}%", progress.percent)
+/// What the user is told when a transcription was stopped, with `left` as
+/// the stage of the run the WAV has then.
+pub fn stopped_text(left: Option<RunStage>) -> &'static str {
+    match left {
+        Some(RunStage::Unfinished) => "Trascrizione interrotta. Puoi riprendere dal checkpoint.",
+        // It was to replace a run, which it had not touched yet.
+        Some(RunStage::Finished) => "Trascrizione annullata: resta il testo di prima.",
+        Some(RunStage::Unreadable { .. }) | None => "Trascrizione annullata.",
+    }
+}
+
+/// What a job under way is doing, in a few words.
+pub fn progress_text(progress: Option<&Progress>) -> String {
+    match progress {
+        Some(Progress::Download(progress)) => format!("Download · {}%", progress.percent),
+        Some(Progress::Scan(progress)) => {
+            format!("Verifica della cartella · {}%", progress.percent)
+        }
+        Some(Progress::Chunks(progress)) => format!("In corso · {}%", progress.percent),
+        Some(Progress::Preparing) | None => "Preparazione…".into(),
+    }
+}
+
+/// `progress_text` of a job on the models' files, with how much of a download
+/// is done.
+pub fn model_progress_text(progress: Option<&Progress>) -> String {
+    let text = progress_text(progress);
+    match progress {
+        Some(Progress::Download(ModelProgress {
+            done_bytes,
+            total_bytes,
+            ..
+        })) => format!(
+            "{text} ({} di {})",
+            size_text(*done_bytes),
+            size_text(*total_bytes)
+        ),
+        _ => text,
+    }
+}
+
+/// How many of a run's chunks are done, left and failed.
+pub fn chunks_text(total: usize, done: usize, failed: usize) -> String {
+    let mut text = format!("{done} di {total} blocchi completati");
+    let pending = total.saturating_sub(done + failed);
+    if pending > 0 {
+        text.push_str(&format!(" · {pending} in attesa"));
+    }
+    if failed > 0 {
+        text.push_str(&format!(" · {failed} con errori"));
+    }
+    text
 }
 
 /// What the user is told once a download or a folder search ends.
@@ -178,6 +267,7 @@ pub fn event_text(event: &TranscriptionEvent) -> String {
         TranscriptionEvent::ModelReady { device, .. } => {
             format!("Modello pronto su {}", device_name(device))
         }
+        TranscriptionEvent::OldRunArchived { .. } => "Lavoro precedente archiviato".into(),
         TranscriptionEvent::TranscribingChunk { number, total } => {
             format!("Trascrizione del blocco {number}/{total}")
         }
@@ -227,6 +317,7 @@ fn device_name(device: &str) -> String {
 pub fn event_path(event: &TranscriptionEvent) -> Option<String> {
     match event {
         TranscriptionEvent::DecodingWav { wav_path } => Some(wav_path.display().to_string()),
+        TranscriptionEvent::OldRunArchived { dir } => Some(dir.display().to_string()),
         _ => None,
     }
 }
@@ -251,6 +342,42 @@ mod tests {
     fn sizes_read_in_megabytes_then_in_gigabytes_with_a_comma() {
         assert_eq!(size_text(724_798_831), "725 MB");
         assert_eq!(size_text(2_549_805_858), "2,5 GB");
+    }
+
+    #[test]
+    fn a_job_says_the_model_the_language_and_only_the_line_breaks_it_has() {
+        let options = TranscriptionOptions {
+            model: TranscriptionModel::CohereNano,
+            language: "en".into(),
+            speaker_lines: false,
+        };
+        assert_eq!(options_text(&options), "Veloce · Inglese");
+        let with_lines = TranscriptionOptions {
+            speaker_lines: true,
+            ..options
+        };
+        assert_eq!(options_text(&with_lines), "Veloce · Inglese · a capo");
+    }
+
+    #[test]
+    fn a_stopped_job_offers_to_resume_only_a_run_that_can_be() {
+        assert!(stopped_text(Some(RunStage::Unfinished)).contains("riprendere"));
+        for left in [
+            None,
+            Some(RunStage::Finished),
+            Some(RunStage::Unreadable { recoverable: true }),
+        ] {
+            assert!(!stopped_text(left).contains("riprendere"), "{left:?}");
+        }
+    }
+
+    #[test]
+    fn the_chunks_left_and_failed_are_said_only_when_there_are_some() {
+        assert_eq!(chunks_text(3, 3, 0), "3 di 3 blocchi completati");
+        assert_eq!(
+            chunks_text(5, 2, 1),
+            "2 di 5 blocchi completati · 2 in attesa · 1 con errori"
+        );
     }
 
     #[test]

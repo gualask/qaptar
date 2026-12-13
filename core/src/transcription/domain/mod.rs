@@ -16,7 +16,7 @@ pub use errors::{ModelError, RunError};
 pub use events::{EngineWarning, TranscriptionEvent};
 pub use merge_chunks::{join_texts, merge_chunks};
 pub use model_catalog::{
-    CATALOG, CatalogFile, CatalogItem, HashedFile, RunFiles, catalog_file, catalog_sizes,
+    CatalogFile, CatalogItem, HashedFile, RunFiles, catalog_file, catalog_models, catalog_sizes,
     match_files, run_files,
 };
 pub use run_plan::{
@@ -28,8 +28,8 @@ pub use run_state::{
     TranscriptionRunWavRef, chunk_number,
 };
 pub use runs::{
-    KEEP_RECENT_RUNS, RUN_LIST_LIMIT, TranscriptionRunListItem, checkpoint_is_recoverable,
-    final_text_path,
+    KEEP_RECENT_RUNS, REPLACED_RUNS_DIR, RUN_LIST_LIMIT, TranscriptionRunListItem,
+    checkpoint_is_recoverable, final_text_path,
 };
 pub use speaker_lines::{LineWord, SpeakerTurn, speaker_lines};
 pub use transcript_filters::{filter_transcript, without_loop};

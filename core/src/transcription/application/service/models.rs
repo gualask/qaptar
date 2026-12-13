@@ -16,7 +16,7 @@ use crate::transcription::application::types::{
     TranscriptionState,
 };
 use crate::transcription::domain::{
-    CATALOG, CatalogFile, CatalogItem, ModelError, TranscriptionModel, TranscriptionOptions,
+    CatalogFile, CatalogItem, ModelError, TranscriptionModel, TranscriptionOptions, catalog_models,
     catalog_sizes, match_files, run_files,
 };
 
@@ -89,15 +89,11 @@ impl ModelLibrary {
     }
 
     pub(super) fn status(&self) -> Vec<ModelStatus> {
-        CATALOG
-            .iter()
-            .filter_map(|file| match file.item {
-                CatalogItem::Model(model) => Some(ModelStatus {
-                    model,
-                    total_bytes: file.size,
-                    present: self.locate(file).is_some(),
-                }),
-                CatalogItem::SpeechDetector | CatalogItem::Diarizer => None,
+        catalog_models()
+            .map(|(model, file)| ModelStatus {
+                model,
+                total_bytes: file.size,
+                present: self.locate(file).is_some(),
             })
             .collect()
     }

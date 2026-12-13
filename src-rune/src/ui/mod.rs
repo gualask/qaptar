@@ -2,7 +2,10 @@
 //! texts of errors. Generic over the app's state through `UiHost`.
 
 pub mod background;
+pub mod buttons;
 pub mod errors;
+pub mod layout;
+pub mod menu_chip;
 pub mod select_chip;
 pub mod theme;
 pub mod widgets;
@@ -12,8 +15,8 @@ use rune::{AppHandle, El, Tx, row};
 use rune_kit::Dialog;
 
 use background::Requests;
+use buttons::{button, danger_button, primary_button};
 use errors::UserText;
-use widgets::{button, danger_button, primary_button};
 
 /// What the shared widgets and the screens ask of the app's state.
 pub trait UiHost: Sized + 'static {

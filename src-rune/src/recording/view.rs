@@ -1,17 +1,17 @@
 use super::{
-    RecordingHost, app_picker_view, capture_target_view, handlers, levels, messages,
-    settings_handlers,
+    RecordingHost, RecordingScreen, app_picker_view, capture_target_view, handlers, levels,
+    messages, open_menu, settings_handlers,
 };
 use crate::ui::{
+    buttons::{button, danger_button, primary_button, quiet_button},
+    layout::{field, group, toolbar},
+    menu_chip::{MenuChip, MenuRow},
     select_chip::SelectChip,
-    theme::{self, kit},
-    widgets::{
-        Tone, button, chip, danger_button, field, group, primary_button, quiet_button, status,
-    },
+    widgets::{Tone, name, status},
 };
 use qaptar_core::recording::{RecordingState, domain::AudioProfile};
-use rune::{El, col, el, row};
-use rune_kit::{Menu, MenuItem, Placement};
+use rune::{El, col, row};
+use rune_kit::MenuItem;
 
 const PROFILES: [(AudioProfile, &str, &str); 3] = [
     (
@@ -45,7 +45,7 @@ pub fn render<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
         .w_full()
         .h_full()
         .gap(16.)
-        .child(toolbar::<S>(state, layer));
+        .child(settings::<S>(state, layer));
     if let Some(outcome) = outcome::<S>(state) {
         page = page.child(outcome.key("outcome"));
     }
@@ -89,10 +89,9 @@ fn outcome<S: RecordingHost>(state: &S) -> Option<El> {
         .last_recording
         .as_ref()
         .filter(|_| !screen.active())?;
-    let filename = path.file_name().unwrap_or(path.as_os_str());
     Some(group([field(
         "Ultima registrazione",
-        Some(&filename.to_string_lossy()),
+        Some(&name(path)),
         row()
             .gap(6.)
             .child(quiet_button("Mostra", true, handlers::reveal_last::<S>))
@@ -120,64 +119,53 @@ pub fn status_of<S: RecordingHost>(state: &S) -> El {
 }
 
 /// The settings, each a menu, and the button that starts or stops.
-fn toolbar<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
+fn settings<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
     let screen = state.recording();
     let adjustable = !screen.active();
-    let mut bar = row()
-        .key("recording-toolbar")
-        .w_full()
-        .gap(14.)
-        .px(14.)
-        .py(12.)
-        .radius(kit().radius.lg)
-        .fill(theme::surface())
-        .border(1., theme::hairline());
-    for chip in capture_target_view::chips::<S>(screen, adjustable, layer) {
-        bar = bar.child(chip);
+    let mut chips = capture_target_view::chips::<S>(screen, adjustable, layer);
+    if let Some(preferences) = &screen.preferences {
+        let profile = preferences.get().profile;
+        chips.push(format::<S>(screen, profile, adjustable, layer));
+        chips.push(capture_target_view::microphone::<S>(
+            screen, adjustable, layer,
+        ));
     }
-    if let Some(settings) = screen
-        .preferences
-        .as_ref()
-        .map(|preferences| preferences.get())
-    {
-        let current = PROFILES
+    chips.push(folder::<S>(state, layer));
+    toolbar("recording-toolbar", chips, record_button(state))
+}
+
+/// The format of the WAV.
+fn format<S: RecordingHost>(
+    screen: &RecordingScreen,
+    current: AudioProfile,
+    adjustable: bool,
+    layer: &mut Vec<El>,
+) -> El {
+    SelectChip {
+        key: "format",
+        title: "Formato",
+        options: PROFILES
             .iter()
-            .position(|(profile, ..)| *profile == settings.profile)
-            .unwrap_or(0);
-        bar = bar
-            .child(
-                SelectChip {
-                    key: "format",
-                    title: "Formato",
-                    options: PROFILES
-                        .iter()
-                        .map(|(_, title, _)| title.to_string())
-                        .collect(),
-                    details: PROFILES
-                        .iter()
-                        .map(|(.., detail)| Some(detail.to_string()))
-                        .collect(),
-                    current,
-                    width: 120.,
-                    enabled: adjustable,
-                    open_menu: |state: &mut S| &mut state.recording_mut().open_menu,
-                    on_open: None,
-                }
-                .build(
-                    screen.open_menu,
-                    |state: &mut S, index, _| {
-                        settings_handlers::set_profile(state, PROFILES[index].0)
-                    },
-                    layer,
-                ),
-            )
-            .child(capture_target_view::microphone::<S>(
-                screen, adjustable, layer,
-            ));
+            .map(|(_, title, _)| title.to_string())
+            .collect(),
+        details: PROFILES
+            .iter()
+            .map(|(.., detail)| Some(detail.to_string()))
+            .collect(),
+        current: PROFILES
+            .iter()
+            .position(|(profile, ..)| *profile == current)
+            .unwrap_or(0),
+        width: 120.,
+        enabled: adjustable,
+        open_menu: open_menu::<S>,
+        on_open: None,
     }
-    bar.child(folder::<S>(state, layer))
-        .child(el().grow(1.))
-        .child(record_button(state).mt(18.))
+    .build(
+        screen.open_menu,
+        |state: &mut S, index, _| settings_handlers::set_profile(state, PROFILES[index].0),
+        layer,
+    )
 }
 
 /// The output folder, with a menu that opens or changes it.
@@ -185,59 +173,36 @@ fn folder<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
     let screen = state.recording();
     let output = screen.recorder.output_dir();
     let changing = screen.folder_request.waiting();
-    let name = if changing {
-        "Preparazione cartella…".into()
-    } else {
-        output.file_name().map_or_else(
-            || output.display().to_string(),
-            |name| name.to_string_lossy().into(),
-        )
-    };
     let can_configure = screen.preferences.is_some();
-    let open = screen.open_menu == Some("folder");
-    let menu = Menu::new("folder")
-        .label("Cartella")
-        .trigger(
-            rune_kit::Button::new(name)
-                .icon(&rune_kit::glyphs::FOLDER)
-                .expanded(open)
-                .on_press(|state: &mut S| {
-                    let open = &mut state.recording_mut().open_menu;
-                    *open = if *open == Some("folder") {
-                        None
-                    } else {
-                        Some("folder")
-                    };
-                })
-                .build(kit())
-                .key("folder-button")
-                .label(format!("Cartella: {}", output.display())),
-        )
-        .open(open)
-        .placement(Placement::BottomStart)
-        .min_width(260.)
-        .on_close(|state: &mut S| state.recording_mut().open_menu = None)
-        .group_label(output.display().to_string())
-        .item(
-            MenuItem::new("Apri cartella")
-                .key("open-folder")
-                .disabled(!can_configure)
-                .on_select_tx(|state: &mut S, tx| {
-                    state.recording_mut().open_menu = None;
-                    settings_handlers::open_output(state, tx);
-                }),
-        )
-        .item(
-            MenuItem::new("Cambia cartella…")
-                .key("change-folder")
-                .disabled(!can_configure || screen.active() || changing)
-                .on_select_tx(|state: &mut S, tx| {
-                    state.recording_mut().open_menu = None;
-                    settings_handlers::choose_output(state, tx);
-                }),
-        )
-        .build(kit(), layer);
-    chip("Cartella", menu)
+    MenuChip {
+        key: "folder",
+        title: "Cartella",
+        value: (!changing).then(|| name(&output)),
+        placeholder: "Preparazione…",
+        heading: Some(output.display().to_string()),
+        width: 170.,
+        enabled: true,
+        open_menu: open_menu::<S>,
+        on_open: None,
+    }
+    .build(
+        screen.open_menu,
+        vec![
+            MenuRow::new(
+                MenuItem::new("Apri cartella")
+                    .key("open-folder")
+                    .disabled(!can_configure),
+                settings_handlers::open_output::<S>,
+            ),
+            MenuRow::new(
+                MenuItem::new("Cambia cartella…")
+                    .key("change-folder")
+                    .disabled(!can_configure || screen.active() || changing),
+                settings_handlers::choose_output::<S>,
+            ),
+        ],
+        layer,
+    )
 }
 
 /// Starts the capture, or stops it.

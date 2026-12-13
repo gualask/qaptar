@@ -24,7 +24,7 @@ use qaptar_core::transcription::domain::{
     TranscriptionEvent, TranscriptionModel, TranscriptionOptions,
 };
 use qaptar_core::transcription::{
-    OnTranscriptionChunk, StartTranscriptionRequest, TranscriptionService,
+    OnTranscriptionChunk, StartTranscriptionRequest, TranscriptionCallbacks, TranscriptionService,
 };
 
 fn main() {
@@ -107,27 +107,28 @@ fn transcribe(
     let outcome = service.start(StartTranscriptionRequest {
         wav_path: PathBuf::from(wav),
         options,
-        on_started: None,
-        on_progress: None,
         allow_model_download: true,
-        on_model_download: Some(Arc::new(move |progress| {
-            let mut last = downloaded.lock().unwrap();
-            if progress.percent >= *last + 10 {
-                *last = progress.percent;
-                println!("download {}%", progress.percent);
-            }
-        })),
-        on_event: Some(Arc::new(move |event| print_event(&event, started, &seen))),
-        on_chunk: std::env::var("CHUNKS").is_ok_and(|v| v == "1").then(
-            || -> OnTranscriptionChunk {
-                Arc::new(|index, status, text| println!("chunk {index} {status:?}: {text}"))
-            },
-        ),
-        on_finished: Some(Arc::new(move |state, _| {
-            if let Some(tx) = done_tx.lock().unwrap().take() {
-                let _ = tx.send(state);
-            }
-        })),
+        callbacks: TranscriptionCallbacks {
+            on_progress: None,
+            on_model_download: Some(Arc::new(move |progress| {
+                let mut last = downloaded.lock().unwrap();
+                if progress.percent >= *last + 10 {
+                    *last = progress.percent;
+                    println!("download {}%", progress.percent);
+                }
+            })),
+            on_event: Some(Arc::new(move |event| print_event(&event, started, &seen))),
+            on_chunk: std::env::var("CHUNKS").is_ok_and(|v| v == "1").then(
+                || -> OnTranscriptionChunk {
+                    Arc::new(|index, status, text| println!("chunk {index} {status:?}: {text}"))
+                },
+            ),
+            on_finished: Some(Arc::new(move |state, _| {
+                if let Some(tx) = done_tx.lock().unwrap().take() {
+                    let _ = tx.send(state);
+                }
+            })),
+        },
     });
     match outcome {
         Ok(StartOutcome::Started { .. }) => {}

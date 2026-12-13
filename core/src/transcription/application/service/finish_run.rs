@@ -10,9 +10,7 @@ use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::ports::{
     ResolvedModel, TranscriptionEngineRequest, TranscriptionPorts,
 };
-use crate::transcription::application::types::{
-    OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionProgress,
-};
+use crate::transcription::application::types::TranscriptionCallbacks;
 use crate::transcription::domain::{
     CatalogItem, ChunkRunState, ChunkStatus, RunStep, SpeakerTurn, Speakers, Transcript,
     TranscriptionEvent, TranscriptionOptions, TranscriptionRunState, catalog_file, chunk_number,
@@ -28,12 +26,12 @@ pub(super) struct FinishRunArgs<'a> {
     pub(super) run_state: &'a mut TranscriptionRunState,
     pub(super) run_state_path: &'a Path,
     pub(super) base_options: &'a TranscriptionOptions,
+    /// The WAV has another run at `run_state_path`, which this one takes the
+    /// place of once it is ready to transcribe.
+    pub(super) replaces_run: bool,
     pub(super) ports: &'a TranscriptionPorts,
     pub(super) model: &'a JobModel,
-    pub(super) on_model_download: Option<&'a OnModelProgress>,
-    pub(super) on_progress: Option<&'a OnTranscriptionProgress>,
-    pub(super) on_event: Option<&'a OnTranscriptionEvent>,
-    pub(super) on_chunk: Option<&'a OnTranscriptionChunk>,
+    pub(super) callbacks: &'a TranscriptionCallbacks,
     pub(super) stop: &'a Arc<AtomicBool>,
     pub(super) stop_honored: &'a Arc<AtomicBool>,
 }
@@ -42,11 +40,14 @@ pub(super) struct FinishRunArgs<'a> {
 /// order, and stops at the first that fails; then finds the speakers when
 /// that is the run's next step. Writes the final text once the run is done.
 pub(super) fn finish_run(mut args: FinishRunArgs<'_>) -> AppResult<Transcript> {
-    let Some(model) = args.prepare_model()? else {
-        // Stopped while downloading: the run stays as it was.
+    let Some(model) = args.prepare_model()?.filter(|_| !args.honor_stop()) else {
+        // Stopped before the first chunk: what the WAV has stays as it was.
         args.stop_honored.store(true, Ordering::Relaxed);
         return Ok(merge_chunks(args.run_state));
     };
+    if args.replaces_run {
+        args.replace_old_run()?;
+    }
 
     args.transcribe_chunks(&model)?;
     if !args.find_speakers(&model)? {
@@ -84,7 +85,7 @@ impl FinishRunArgs<'_> {
         let model = match self.model.library.resolve(
             self.base_options,
             self.model.allow_download,
-            self.on_model_download,
+            self.callbacks.on_model_download.as_ref(),
             &should_cancel,
         ) {
             Err(AppError::Cancelled { .. }) => return Ok(None),
@@ -99,6 +100,15 @@ impl FinishRunArgs<'_> {
             device,
         });
         Ok(Some(model))
+    }
+
+    /// Archives the run the WAV has and writes this one in its place.
+    fn replace_old_run(&self) -> AppResult<()> {
+        let dir = self.ports.run_store.archive(self.run_state_path)?;
+        self.report_event(TranscriptionEvent::OldRunArchived { dir });
+        self.ports
+            .run_store
+            .save(self.run_state_path, self.run_state)
     }
 
     /// Transcribes the chunks that await a transcript, saving the run after
@@ -240,20 +250,20 @@ impl FinishRunArgs<'_> {
         self.ports
             .run_store
             .save(self.run_state_path, self.run_state)?;
-        if let Some(cb) = self.on_chunk {
+        if let Some(cb) = &self.callbacks.on_chunk {
             cb(index, ChunkStatus::Error, String::new());
         }
         Err(error)
     }
 
     fn report_event(&self, event: TranscriptionEvent) {
-        if let Some(cb) = self.on_event {
+        if let Some(cb) = &self.callbacks.on_event {
             cb(event);
         }
     }
 
     fn report_chunk(&self, i: usize) {
-        let Some(cb) = self.on_chunk else {
+        let Some(cb) = &self.callbacks.on_chunk else {
             return;
         };
         let chunk = &self.run_state.chunks[i];
@@ -266,7 +276,7 @@ impl FinishRunArgs<'_> {
     }
 
     fn report_progress(&self, total_chunks: u32) {
-        let Some(cb) = self.on_progress else {
+        let Some(cb) = &self.callbacks.on_progress else {
             return;
         };
         let done_chunks = self

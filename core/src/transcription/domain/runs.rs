@@ -4,7 +4,12 @@ use serde::Serialize;
 
 use crate::shared::kernel::error::AppError;
 
-use super::{ChunkRunState, ChunkStatus, RunError, RunStep, TranscriptionRunState};
+use super::{
+    ChunkRunState, ChunkStatus, RunError, RunStep, TranscriptionOptions, TranscriptionRunState,
+};
+
+/// The folder, in that of the runs, with those a newer one replaced.
+pub const REPLACED_RUNS_DIR: &str = "recovery";
 
 /// Runs kept by "clean old runs"; older ones are deleted.
 pub const KEEP_RECENT_RUNS: u32 = 8;
@@ -17,9 +22,9 @@ pub fn final_text_path(run_state_path: &Path) -> PathBuf {
     run_state_path.with_extension("final.txt")
 }
 
-/// Whether a checkpoint that failed to load can be archived and the run
-/// started again: it is missing, unreadable or not a valid checkpoint, as
-/// opposed to a permission or disk failure that a restart would not fix.
+/// Whether a run whose checkpoint failed to load can be archived and started
+/// again: it is missing, unreadable or not a valid checkpoint, as opposed to
+/// a permission or disk failure that a restart would not fix.
 pub fn checkpoint_is_recoverable(error: &AppError) -> bool {
     use std::io::ErrorKind::{InvalidData, NotFound};
     matches!(
@@ -36,43 +41,26 @@ pub fn checkpoint_is_recoverable(error: &AppError) -> bool {
 pub struct TranscriptionRunListItem {
     pub run_state_path: String,
     pub wav_path: String,
+    pub options: TranscriptionOptions,
     pub total_chunks: u32,
     pub done_chunks: u32,
-    pub pending_chunks: u32,
-    pub error_chunks: u32,
     /// What the run has to do next, `None` once it is done.
     pub next_step: Option<RunStep>,
 }
 
 impl TranscriptionRunListItem {
     pub fn from_state(run_state_path: &Path, state: TranscriptionRunState) -> Self {
-        let (total, done, pending, error) = summarize_chunk_counts(&state.chunks);
-        let next_step = state.next_step();
+        let done = |chunk: &&ChunkRunState| chunk.status == ChunkStatus::Done;
+        let count = |chunks: usize| u32::try_from(chunks).unwrap_or(u32::MAX);
         Self {
             run_state_path: run_state_path.display().to_string(),
+            total_chunks: count(state.chunks.len()),
+            done_chunks: count(state.chunks.iter().filter(done).count()),
+            next_step: state.next_step(),
             wav_path: state.wav.path,
-            total_chunks: total,
-            done_chunks: done,
-            pending_chunks: pending,
-            error_chunks: error,
-            next_step,
+            options: state.base_options,
         }
     }
-}
-
-fn summarize_chunk_counts(chunks: &[ChunkRunState]) -> (u32, u32, u32, u32) {
-    let mut done: u32 = 0;
-    let mut pending: u32 = 0;
-    let mut error: u32 = 0;
-    for c in chunks {
-        match c.status {
-            ChunkStatus::Done => done = done.saturating_add(1),
-            ChunkStatus::Pending => pending = pending.saturating_add(1),
-            ChunkStatus::Error => error = error.saturating_add(1),
-        }
-    }
-    let total = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
-    (total, done, pending, error)
 }
 
 #[cfg(test)]
@@ -137,7 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn summarize_chunk_counts_returns_expected_totals() {
+    fn map_run_list_item_maps_typed_fields() {
         let state = build_state(
             "C:\\audio\\meeting.wav",
             &[
@@ -147,24 +135,10 @@ mod tests {
                 ChunkStatus::Done,
             ],
         );
-        let (total, done, pending, error) = summarize_chunk_counts(&state.chunks);
-        assert_eq!(total, 4);
-        assert_eq!(done, 2);
-        assert_eq!(pending, 1);
-        assert_eq!(error, 1);
-    }
-
-    #[test]
-    fn map_run_list_item_maps_typed_fields() {
-        let state = build_state(
-            "C:\\audio\\meeting.wav",
-            &[ChunkStatus::Done, ChunkStatus::Pending],
-        );
         let item = TranscriptionRunListItem::from_state(Path::new("C:\\runs\\state.json"), state);
         assert_eq!(item.run_state_path, "C:\\runs\\state.json");
-        assert_eq!(item.total_chunks, 2);
-        assert_eq!(item.done_chunks, 1);
-        assert_eq!(item.pending_chunks, 1);
-        assert_eq!(item.error_chunks, 0);
+        assert_eq!(item.total_chunks, 4);
+        assert_eq!(item.done_chunks, 2);
+        assert_eq!(item.next_step, Some(RunStep::Chunks));
     }
 }

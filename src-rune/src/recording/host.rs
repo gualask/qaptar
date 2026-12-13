@@ -19,3 +19,8 @@ pub trait RecordingHost: UiHost {
     /// Hands `wav` to transcription and shows it.
     fn transcribe(&mut self, wav: PathBuf, tx: &mut Tx);
 }
+
+/// Where the state keeps the key of the open settings menu.
+pub(super) fn open_menu<S: RecordingHost>(state: &mut S) -> &mut Option<&'static str> {
+    &mut state.recording_mut().open_menu
+}

@@ -8,6 +8,6 @@ pub use application::service::TranscriptionService;
 pub use application::types::{
     ModelJob, ModelJobOutcome, ModelJobRequest, ModelProgress, ModelStatus, OnModelJobFinished,
     OnModelProgress, OnTranscriptionChunk, OnTranscriptionEvent, OnTranscriptionFinished,
-    OnTranscriptionProgress, OnTranscriptionStarted, RestartOutcome, ResumeTranscriptionRequest,
-    StartOutcome, StartTranscriptionRequest, TranscriptionProgress, TranscriptionState,
+    OnTranscriptionProgress, ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest,
+    TranscriptionCallbacks, TranscriptionProgress, TranscriptionState,
 };

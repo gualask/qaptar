@@ -16,7 +16,6 @@ use qaptar_core::{
     },
 };
 
-use super::settings::Draft;
 use crate::ui::background::Requests;
 
 pub struct ChunkPreview {
@@ -32,6 +31,28 @@ pub enum Progress {
     Chunks(TranscriptionProgress),
 }
 
+/// How far a run has gone, which says what can be done with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunStage {
+    /// Its checkpoint cannot be read; when `recoverable`, the run can be made
+    /// again in its place.
+    Unreadable {
+        recoverable: bool,
+    },
+    /// A chunk awaits its transcript, or its speakers are still to be found:
+    /// it can be resumed.
+    Unfinished,
+    Finished,
+}
+
+/// The run on the screen.
+pub struct SelectedRun {
+    pub path: PathBuf,
+    pub stage: RunStage,
+    /// What it is made with, unless its checkpoint cannot be read.
+    pub options: Option<TranscriptionOptions>,
+}
+
 /// What the transcription screen shows, and the service it drives.
 pub struct TranscriptionScreen {
     pub asr: Arc<TranscriptionService>,
@@ -39,19 +60,12 @@ pub struct TranscriptionScreen {
     pub preferences: Option<Arc<TranscriptionPreferences>>,
     /// Runs are kept in the profile folder: without one there are none.
     pub has_profile: bool,
-    /// Options for this session's new runs, in place of the saved ones.
-    pub session_defaults: Option<TranscriptionOptions>,
-    /// The settings being edited.
-    pub draft: Option<Draft>,
+    /// The key of the open menu of the toolbar.
+    pub open_menu: Option<&'static str>,
     pub wav: Option<PathBuf>,
     /// The look for the run the WAV just chosen has.
     pub run_lookup: Requests,
-    pub run: Option<PathBuf>,
-    /// The selected run's checkpoint cannot be read; it can be restarted.
-    pub run_needs_recovery: bool,
-    /// The selected run is not finished: a chunk awaits its transcript, or
-    /// its speakers are still to be found. It can be resumed.
-    pub run_resumable: bool,
+    pub run: Option<SelectedRun>,
     pub runs: Vec<TranscriptionRunListItem>,
     pub transcript: Option<String>,
     pub chunks: BTreeMap<u32, ChunkPreview>,
@@ -76,13 +90,10 @@ impl TranscriptionScreen {
             asr: Arc::new(asr),
             preferences,
             has_profile,
-            session_defaults: None,
-            draft: None,
+            open_menu: None,
             wav: None,
             run_lookup: Requests::default(),
             run: None,
-            run_needs_recovery: false,
-            run_resumable: false,
             runs: Vec::new(),
             transcript: None,
             chunks: BTreeMap::new(),
@@ -115,18 +126,45 @@ impl TranscriptionScreen {
         self.asr.is_cancelling()
     }
 
-    /// The options of a new run: this session's, or the saved ones.
-    pub fn defaults(&self) -> Option<TranscriptionOptions> {
-        self.session_defaults.clone().or_else(|| {
-            self.preferences
-                .as_ref()
-                .map(|preferences| preferences.get())
-        })
+    /// Nothing is under way: the WAV, its run and the options can change.
+    pub fn ready(&self) -> bool {
+        self.preferences.is_some() && !self.busy()
+    }
+
+    /// What a new run would be made with.
+    pub fn options(&self) -> Option<TranscriptionOptions> {
+        self.preferences
+            .as_ref()
+            .map(|preferences| preferences.get())
+    }
+
+    pub fn run_path(&self) -> Option<&PathBuf> {
+        self.run.as_ref().map(|run| &run.path)
+    }
+
+    /// Where the selected run stands.
+    pub fn run_stage(&self) -> Option<RunStage> {
+        self.run.as_ref().map(|run| run.stage)
     }
 
     pub fn refresh_runs(&mut self) -> AppResult<()> {
         if self.has_profile {
             self.runs = self.asr.list_runs()?;
+        }
+        Ok(())
+    }
+
+    /// Lists the run of the job under way, whose checkpoint is written a
+    /// little after the job starts.
+    pub fn list_running_run(&mut self) -> AppResult<()> {
+        let missing = self.run_path().is_some_and(|path| {
+            !self
+                .runs
+                .iter()
+                .any(|listed| Path::new(&listed.run_state_path) == path)
+        });
+        if missing {
+            return self.refresh_runs();
         }
         Ok(())
     }
@@ -144,20 +182,33 @@ impl TranscriptionScreen {
             }
         };
         match self.asr.load_run(&path) {
-            Ok(run) => self.show_run(run),
+            Ok(run) => self.show_run(path, run),
             Err(error) => {
-                self.run_needs_recovery = checkpoint_is_recoverable(&error);
                 self.wav = self.listed_wav(&path);
+                self.run = Some(SelectedRun {
+                    path,
+                    stage: RunStage::Unreadable {
+                        recoverable: checkpoint_is_recoverable(&error),
+                    },
+                    options: None,
+                });
                 outcome = Err(error);
             }
         }
-        self.run = Some(path);
         outcome
     }
 
-    /// Shows the run's WAV and chunks, and whether it can be resumed.
-    fn show_run(&mut self, run: TranscriptionRunState) {
-        self.run_resumable = !run.is_finished();
+    /// Shows the run at `path` with its WAV and its chunks.
+    fn show_run(&mut self, path: PathBuf, run: TranscriptionRunState) {
+        self.run = Some(SelectedRun {
+            path,
+            stage: if run.is_finished() {
+                RunStage::Finished
+            } else {
+                RunStage::Unfinished
+            },
+            options: Some(run.base_options),
+        });
         self.wav = Some(PathBuf::from(run.wav.path));
         self.chunks = run
             .chunks
@@ -184,8 +235,6 @@ impl TranscriptionScreen {
     pub fn clear_run(&mut self) {
         self.run_lookup.forget();
         self.run = None;
-        self.run_needs_recovery = false;
-        self.run_resumable = false;
         self.transcript = None;
         self.chunks.clear();
     }
@@ -196,21 +245,23 @@ impl TranscriptionScreen {
         self.wav = Some(path);
     }
 
-    /// Shows the run of the job that has just started. `false` when the job
-    /// is already over: its end says what to show.
-    pub fn follow_job(&mut self, run: PathBuf) -> bool {
-        let running = self.asr.is_busy();
-        if running {
+    /// Shows the run of the job that has just started, made with `options`,
+    /// unless the job is already over: its end says what to show.
+    pub fn follow_job(&mut self, path: PathBuf, options: TranscriptionOptions) {
+        if self.asr.is_busy() {
             self.clear_run();
-            self.run = Some(run);
+            self.run = Some(SelectedRun {
+                path,
+                stage: RunStage::Unfinished,
+                options: Some(options),
+            });
         }
-        running
     }
 
     /// Follows a deletion: the selected run stays only if it still exists.
     pub fn refresh_after_removal(&mut self) -> AppResult<()> {
         let mut outcome = Ok(());
-        if let Some(path) = self.run.clone() {
+        if let Some(path) = self.run_path().cloned() {
             if self.asr.run_exists(&path) {
                 outcome = self.select_run(path);
             } else {
@@ -222,11 +273,68 @@ impl TranscriptionScreen {
         outcome.and(refreshed)
     }
 
-    pub fn reset_preferences(&mut self) -> AppResult<()> {
-        self.session_defaults = None;
+    pub fn reset_preferences(&self) -> AppResult<()> {
         match &self.preferences {
             Some(preferences) => preferences.reset().map(|_| ()),
             None => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use qaptar_core::transcription::domain::{
+        ChunkRunState, RUN_STATE_SCHEMA_VERSION, TranscriptionRunWavRef,
+    };
+
+    use super::*;
+
+    fn screen() -> TranscriptionScreen {
+        let (_, _, asr) = qaptar_core::wiring::build_app_services(None, None);
+        TranscriptionScreen::new(asr, None, false)
+    }
+
+    /// A run with one chunk at `status`.
+    fn run(status: ChunkStatus) -> TranscriptionRunState {
+        TranscriptionRunState {
+            schema_version: RUN_STATE_SCHEMA_VERSION,
+            created_unix_ms: 0,
+            wav: TranscriptionRunWavRef {
+                path: "meeting.wav".into(),
+                size_bytes: 0,
+                modified_unix_ms: 0,
+            },
+            sample_rate_hz: 16_000,
+            base_options: TranscriptionOptions::default(),
+            chunks: vec![ChunkRunState {
+                index: 0,
+                start_sample: 0,
+                len_samples: 16_000,
+                status,
+                options_used: TranscriptionOptions::default(),
+                result: None,
+                error: None,
+            }],
+            speakers: None,
+        }
+    }
+
+    #[test]
+    fn a_finished_run_is_finished_also_when_its_text_file_is_gone() {
+        let mut screen = screen();
+
+        screen.show_run("runs/meeting.json".into(), run(ChunkStatus::Done));
+
+        assert_eq!(screen.transcript, None);
+        assert_eq!(screen.run_stage(), Some(RunStage::Finished));
+    }
+
+    #[test]
+    fn a_run_with_a_chunk_to_do_can_be_resumed() {
+        for status in [ChunkStatus::Pending, ChunkStatus::Error] {
+            let mut screen = screen();
+            screen.show_run("runs/meeting.json".into(), run(status));
+            assert_eq!(screen.run_stage(), Some(RunStage::Unfinished));
         }
     }
 }

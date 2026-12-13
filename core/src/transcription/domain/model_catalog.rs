@@ -26,7 +26,7 @@ pub struct CatalogFile {
     pub blake3: &'static str,
 }
 
-pub const CATALOG: [CatalogFile; 4] = [
+const CATALOG: [CatalogFile; 4] = [
     CatalogFile {
         item: CatalogItem::Model(TranscriptionModel::Cohere),
         repo_id: "handy-computer/cohere-transcribe-2.0-gguf",
@@ -66,6 +66,14 @@ pub fn catalog_file(item: CatalogItem) -> &'static CatalogFile {
         .iter()
         .find(|file| file.item == item)
         .expect("every item is in the catalog")
+}
+
+/// The models to choose from, each with its file.
+pub fn catalog_models() -> impl Iterator<Item = (TranscriptionModel, &'static CatalogFile)> {
+    CATALOG.iter().filter_map(|file| match file.item {
+        CatalogItem::Model(model) => Some((model, file)),
+        CatalogItem::SpeechDetector | CatalogItem::Diarizer => None,
+    })
 }
 
 /// The files of a run, each in its role: the model's, the speech

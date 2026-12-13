@@ -1,5 +1,6 @@
-//! The model list's actions: choose a model, download it, look for the
-//! models in a folder, and the question a job asks when its model is missing.
+//! The models' actions: check which are on the computer, download one, look
+//! for them in a folder, free their memory, and the question a job asks when
+//! its model is missing.
 
 use std::sync::Arc;
 
@@ -26,13 +27,6 @@ pub fn refresh_models<S: TranscriptionHost>(state: &mut S) {
     );
 }
 
-/// Makes the model the one new runs use, once the settings are applied.
-pub fn use_model<S: TranscriptionHost>(state: &mut S, model: TranscriptionModel) {
-    if let Some(draft) = &mut state.transcription_mut().draft {
-        draft.transcription.model = model;
-    }
-}
-
 pub fn download<S: TranscriptionHost>(state: &mut S, model: TranscriptionModel) {
     run(state, ModelJob::Download(model));
 }
@@ -49,6 +43,16 @@ pub fn choose_folder<S: TranscriptionHost>(_: &mut S, tx: &mut Tx) {
             Err(error) => state.fail(error),
         },
     );
+}
+
+pub fn release_model<S: TranscriptionHost>(state: &mut S, _: &mut Tx) {
+    if state.transcription().busy() {
+        return;
+    }
+    match state.transcription().asr.release_resources() {
+        Ok(()) => state.say("Modello rilasciato dalla memoria."),
+        Err(error) => state.fail(error),
+    }
 }
 
 /// When `error` says a file the job needs is missing, asks whether to

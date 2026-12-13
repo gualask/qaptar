@@ -67,6 +67,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
 
+    use crate::shared::audio::{AudioSpec, SampleFormat};
     use crate::shared::kernel::error::{AppError, AppResult};
     use crate::transcription::application::ports::{
         EngineTranscript, ModelFilesPort, ModelStorePort, ResolvedModel, RunStorePort,
@@ -75,27 +76,29 @@ mod tests {
     };
     use crate::transcription::application::service::TranscriptionService;
     use crate::transcription::application::types::{
-        RestartOutcome, StartOutcome, StartTranscriptionRequest,
+        OnTranscriptionEvent, StartOutcome, StartTranscriptionRequest, TranscriptionCallbacks,
+        TranscriptionState,
     };
     use crate::transcription::domain::{
         CatalogFile, CatalogItem, HashedFile, ModelError, RunError, SpeakerTurn,
-        TranscriptionModel, TranscriptionOptions, TranscriptionRunListItem, TranscriptionRunState,
-        TranscriptionRunWavRef,
+        TranscriptionEvent, TranscriptionModel, TranscriptionOptions, TranscriptionRunListItem,
+        TranscriptionRunState, TranscriptionRunWavRef, new_run_state,
     };
 
-    struct NoEngine;
+    /// An engine that loads any model and hears no speech.
+    struct SilentEngine;
 
-    impl TranscriptionEnginePort for NoEngine {
+    impl TranscriptionEnginePort for SilentEngine {
         fn load(&self, _model: &ResolvedModel) -> AppResult<String> {
-            unreachable!("these tests never load a model")
+            Ok("CPU".into())
         }
 
         fn has_speech(&self, _model: &ResolvedModel, _audio: &[f32]) -> AppResult<bool> {
-            unreachable!("these tests never listen for speech")
+            Ok(false)
         }
 
         fn transcribe(&self, _req: TranscriptionEngineRequest<'_>) -> AppResult<EngineTranscript> {
-            unreachable!("these tests never transcribe")
+            unreachable!("the engine hears no speech")
         }
 
         fn find_speakers(
@@ -108,7 +111,7 @@ mod tests {
         }
     }
 
-    /// A store that holds every catalog file, or none.
+    /// A store that holds every catalog file, or none and is offline.
     struct Store {
         has_model: bool,
     }
@@ -122,13 +125,18 @@ mod tests {
             &self,
             _file: &CatalogFile,
             _on_bytes: &mut dyn FnMut(u64),
-            _should_cancel: &dyn Fn() -> bool,
+            should_cancel: &dyn Fn() -> bool,
         ) -> AppResult<PathBuf> {
-            unreachable!("these tests never download")
+            if should_cancel() {
+                return Err(AppError::cancelled("download"));
+            }
+            Err(AppError::from_rule(ModelError::Download("offline".into())))
         }
     }
 
-    impl ModelFilesPort for NoEngine {
+    struct NoFiles;
+
+    impl ModelFilesPort for NoFiles {
         fn has_file(&self, _path: &Path, _size: u64) -> bool {
             false
         }
@@ -144,14 +152,42 @@ mod tests {
         }
     }
 
-    impl WavSourcePort for NoEngine {
-        fn is_file(&self, _path: &Path) -> bool {
-            true
+    /// Every WAV is a second of silence, but `moved.wav` is gone and
+    /// `broken.wav` cannot be read.
+    struct Wavs;
+
+    struct Silence {
+        left: usize,
+    }
+
+    impl WavFrames for Silence {
+        fn spec(&self) -> AudioSpec {
+            AudioSpec {
+                sample_rate_hz: 16_000,
+                channels: 1,
+                sample_format: SampleFormat::Float32,
+            }
+        }
+        fn total_frames(&self) -> u64 {
+            self.left as u64
+        }
+        fn read_next(&mut self, frames: usize) -> AppResult<Vec<f32>> {
+            let read = frames.min(self.left);
+            self.left -= read;
+            Ok(vec![0.; read])
+        }
+    }
+
+    impl WavSourcePort for Wavs {
+        fn is_file(&self, path: &Path) -> bool {
+            path != Path::new("moved.wav")
         }
 
-        fn open_frames(&self, _path: &Path) -> AppResult<Box<dyn WavFrames>> {
-            // A started job ends here, before reaching the engine.
-            Err(AppError::invalid_input("no audio in these tests"))
+        fn open_frames(&self, path: &Path) -> AppResult<Box<dyn WavFrames>> {
+            if path == Path::new("broken.wav") {
+                return Err(AppError::invalid_input("not a WAV"));
+            }
+            Ok(Box::new(Silence { left: 16_000 }))
         }
 
         fn fingerprint(&self, path: &Path) -> AppResult<TranscriptionRunWavRef> {
@@ -163,12 +199,26 @@ mod tests {
         }
     }
 
-    /// Runs in memory: each checkpoint loads, or fails with the error given.
+    /// What loading a checkpoint gives.
+    type Checkpoint = fn() -> AppResult<TranscriptionRunState>;
+
+    /// Runs in memory, each with its checkpoint.
     #[derive(Default)]
     struct MemoryRuns {
-        checkpoints: Mutex<HashMap<PathBuf, fn() -> AppError>>,
+        checkpoints: Mutex<HashMap<PathBuf, Checkpoint>>,
         archived: Mutex<Vec<PathBuf>>,
         deleted: Mutex<Vec<PathBuf>>,
+    }
+
+    impl MemoryRuns {
+        fn holding(run_state_path: &Path, checkpoint: Checkpoint) -> Arc<Self> {
+            let runs = Self::default();
+            runs.checkpoints
+                .lock()
+                .unwrap()
+                .insert(run_state_path.to_path_buf(), checkpoint);
+            Arc::new(runs)
+        }
     }
 
     impl RunStorePort for MemoryRuns {
@@ -189,7 +239,7 @@ mod tests {
         }
         fn load(&self, run_state_path: &Path) -> AppResult<TranscriptionRunState> {
             match self.checkpoints.lock().unwrap().get(run_state_path) {
-                Some(error) => Err(error()),
+                Some(checkpoint) => checkpoint(),
                 None => Err(AppError::io_path(
                     "read run state",
                     run_state_path,
@@ -197,7 +247,11 @@ mod tests {
                 )),
             }
         }
-        fn save(&self, _: &Path, _: &TranscriptionRunState) -> AppResult<()> {
+        fn save(&self, run_state_path: &Path, _: &TranscriptionRunState) -> AppResult<()> {
+            self.checkpoints
+                .lock()
+                .unwrap()
+                .insert(run_state_path.to_path_buf(), finished);
             Ok(())
         }
         fn read_final_text(&self, _: &Path) -> AppResult<Option<String>> {
@@ -236,10 +290,10 @@ mod tests {
     fn service_with(runs: &Arc<MemoryRuns>, has_model: bool) -> TranscriptionService {
         TranscriptionService::new(
             TranscriptionPorts {
-                engine: Arc::new(NoEngine),
+                engine: Arc::new(SilentEngine),
                 model_store: Arc::new(Store { has_model }),
-                model_files: Arc::new(NoEngine),
-                wav_source: Arc::new(NoEngine),
+                model_files: Arc::new(NoFiles),
+                wav_source: Arc::new(Wavs),
                 run_store: Arc::clone(runs) as Arc<dyn RunStorePort>,
             },
             None,
@@ -258,35 +312,38 @@ mod tests {
             wav_path: PathBuf::from(wav),
             options: TranscriptionOptions::default(),
             allow_model_download: false,
-            on_started: None,
-            on_progress: None,
-            on_model_download: None,
-            on_event: None,
-            on_chunk: None,
-            on_finished: None,
+            callbacks: TranscriptionCallbacks::default(),
         }
     }
 
-    fn invalid_json() -> AppError {
-        AppError::from_rule(RunError::CheckpointInvalid("expected value".into()))
+    fn invalid_json() -> AppResult<TranscriptionRunState> {
+        Err(AppError::from_rule(RunError::CheckpointInvalid(
+            "expected value".into(),
+        )))
     }
 
-    fn permission_denied() -> AppError {
-        AppError::io_path(
+    fn finished() -> AppResult<TranscriptionRunState> {
+        let wav = Wavs.fingerprint(Path::new("meeting.wav"))?;
+        Ok(new_run_state(
+            wav,
+            16_000,
+            TranscriptionOptions::default(),
+            Vec::new(),
+        ))
+    }
+
+    fn permission_denied() -> AppResult<TranscriptionRunState> {
+        Err(AppError::io_path(
             "read run state",
             "runs/meeting.json",
             std::io::Error::from(std::io::ErrorKind::PermissionDenied),
-        )
+        ))
     }
 
     #[test]
     fn starting_a_wav_that_has_a_run_opens_that_run() {
-        let runs = Arc::new(MemoryRuns::default());
         let run = PathBuf::from("runs/meeting.json");
-        runs.checkpoints
-            .lock()
-            .unwrap()
-            .insert(run.clone(), invalid_json);
+        let runs = MemoryRuns::holding(&run, invalid_json);
 
         let outcome = service(&runs).start(request("meeting.wav")).unwrap();
 
@@ -297,12 +354,8 @@ mod tests {
 
     #[test]
     fn restart_refuses_the_checkpoint_of_another_wav() {
-        let runs = Arc::new(MemoryRuns::default());
         let other = PathBuf::from("runs/other.json");
-        runs.checkpoints
-            .lock()
-            .unwrap()
-            .insert(other.clone(), invalid_json);
+        let runs = MemoryRuns::holding(&other, invalid_json);
 
         let result = service(&runs).restart(&other, request("meeting.wav"));
 
@@ -315,12 +368,8 @@ mod tests {
 
     #[test]
     fn restart_keeps_a_checkpoint_it_cannot_recover() {
-        let runs = Arc::new(MemoryRuns::default());
         let run = PathBuf::from("runs/meeting.json");
-        runs.checkpoints
-            .lock()
-            .unwrap()
-            .insert(run.clone(), permission_denied);
+        let runs = MemoryRuns::holding(&run, permission_denied);
 
         let result = service(&runs).restart(&run, request("meeting.wav"));
 
@@ -328,21 +377,109 @@ mod tests {
         assert!(runs.archived.lock().unwrap().is_empty());
     }
 
+    /// Transcribes the WAV again, allowed to download, and waits for the end.
+    fn restart_to_its_end(
+        service: &TranscriptionService,
+        run: &Path,
+        wav: &str,
+        on_event: OnTranscriptionEvent,
+    ) -> TranscriptionState {
+        let (ended_tx, ended_rx) = std::sync::mpsc::channel();
+        let ended_tx = Mutex::new(ended_tx);
+        let request = StartTranscriptionRequest {
+            allow_model_download: true,
+            callbacks: TranscriptionCallbacks {
+                on_event: Some(on_event),
+                on_finished: Some(Arc::new(move |state, _| {
+                    ended_tx.lock().unwrap().send(state).unwrap();
+                })),
+                ..Default::default()
+            },
+            ..request(wav)
+        };
+        service.restart(run, request).unwrap();
+        ended_rx.recv().unwrap()
+    }
+
     #[test]
-    fn restart_archives_a_broken_checkpoint_before_starting_again() {
-        let runs = Arc::new(MemoryRuns::default());
+    fn restart_puts_the_new_run_in_place_of_a_finished_or_broken_one() {
+        for checkpoint in [finished, invalid_json] {
+            let run = PathBuf::from("runs/meeting.json");
+            let runs = MemoryRuns::holding(&run, checkpoint);
+            let archive = Arc::new(Mutex::new(None));
+            let reported = Arc::clone(&archive);
+
+            let end = restart_to_its_end(
+                &service(&runs),
+                &run,
+                "meeting.wav",
+                Arc::new(move |event| {
+                    if let TranscriptionEvent::OldRunArchived { dir } = event {
+                        *reported.lock().unwrap() = Some(dir);
+                    }
+                }),
+            );
+
+            assert!(matches!(end, TranscriptionState::Completed { .. }));
+            assert_eq!(*runs.archived.lock().unwrap(), vec![run.clone()]);
+            assert_eq!(
+                archive.lock().unwrap().as_deref(),
+                Some(Path::new("runs/recovery/1"))
+            );
+            assert!(runs.exists(&run));
+        }
+    }
+
+    #[test]
+    fn a_restart_that_fails_before_transcribing_keeps_the_run() {
+        for (wav, has_model) in [("meeting.wav", false), ("broken.wav", true)] {
+            let run = Path::new("runs").join(Path::new(wav).with_extension("json"));
+            let runs = MemoryRuns::holding(&run, finished);
+            let service = service_with(&runs, has_model);
+
+            let end = restart_to_its_end(&service, &run, wav, Arc::new(|_| {}));
+
+            assert!(matches!(end, TranscriptionState::Error { .. }), "{wav}");
+            assert!(runs.archived.lock().unwrap().is_empty(), "{wav}");
+        }
+    }
+
+    #[test]
+    fn a_restart_stopped_during_the_download_keeps_the_run() {
         let run = PathBuf::from("runs/meeting.json");
-        runs.checkpoints
-            .lock()
-            .unwrap()
-            .insert(run.clone(), invalid_json);
+        let runs = MemoryRuns::holding(&run, finished);
+        let service = Arc::new(service_with(&runs, false));
+        let stopping = Arc::clone(&service);
+
+        let end = restart_to_its_end(
+            &service,
+            &run,
+            "meeting.wav",
+            Arc::new(move |event| {
+                if matches!(event, TranscriptionEvent::ResolvingModel) {
+                    stopping.cancel().unwrap();
+                }
+            }),
+        );
+
+        assert!(matches!(end, TranscriptionState::Cancelled { .. }));
+        assert!(runs.archived.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn restart_keeps_the_run_of_a_wav_that_is_gone() {
+        let run = PathBuf::from("runs/moved.json");
+        let runs = MemoryRuns::holding(&run, finished);
         let service = service(&runs);
 
-        let outcome = service.restart(&run, request("meeting.wav")).unwrap();
+        let error = service.restart(&run, request("moved.wav")).unwrap_err();
 
-        assert!(matches!(outcome, RestartOutcome::Restarted { .. }));
-        assert_eq!(*runs.archived.lock().unwrap(), vec![run]);
-        assert!(service.is_busy());
+        assert!(matches!(
+            error.rule::<RunError>(),
+            Some(RunError::WavMissing(_))
+        ));
+        assert!(runs.archived.lock().unwrap().is_empty());
+        assert!(!service.is_busy());
     }
 
     #[test]
@@ -366,13 +503,9 @@ mod tests {
     }
 
     #[test]
-    fn restart_without_the_model_keeps_the_checkpoint() {
-        let runs = Arc::new(MemoryRuns::default());
+    fn restart_without_the_model_keeps_the_run() {
         let run = PathBuf::from("runs/meeting.json");
-        runs.checkpoints
-            .lock()
-            .unwrap()
-            .insert(run.clone(), invalid_json);
+        let runs = MemoryRuns::holding(&run, finished);
 
         let result = service_with(&runs, false).restart(&run, request("meeting.wav"));
 

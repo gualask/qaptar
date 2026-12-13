@@ -25,6 +25,10 @@ pub enum TranscriptionEvent {
         revision: String,
         device: String,
     },
+    /// The WAV is being transcribed again: its old run went to `dir`.
+    OldRunArchived {
+        dir: PathBuf,
+    },
     /// `number` is the chunk's `chunk_number`: it counts from 1.
     TranscribingChunk {
         number: u32,
@@ -114,6 +118,7 @@ impl fmt::Display for TranscriptionEvent {
                 revision,
                 device,
             } => write!(f, "model ready: {repo_id}@{revision} on {device}"),
+            Self::OldRunArchived { dir } => write!(f, "old run archived in {}", dir.display()),
             Self::TranscribingChunk { number, total } => {
                 write!(f, "transcribing chunk {number}/{total}")
             }

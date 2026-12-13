@@ -1,241 +1,12 @@
-//! The building blocks of every screen: page header, sections and their
-//! rows, buttons, choices and status.
+//! The controls and the words of every screen: choices, switches, lists,
+//! status and texts.
 
 use std::path::Path;
 
-use rune::{Color, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, State, Switch};
+use rune::{Color, El, Tx, col, el, row, text};
+use rune_kit::{ControlSize, SegmentedControl, State, Switch};
 
-use super::theme::{accent, hairline, ink, ink_faint, ink_muted, kit, surface};
-
-/// The top of a workspace, whose tab already names it: its status, and its
-/// actions on the right.
-pub fn status_header(status: El, actions: El) -> El {
-    row()
-        .w_full()
-        .gap(12.)
-        .center_y()
-        .min_h(40.)
-        .child(status)
-        .child(el().grow(1.))
-        .child(actions)
-}
-
-/// A screen's title, its status beside it and its actions on the right; the
-/// actions move under the title when the window is too narrow for both.
-pub fn page_header(title: &str, status: Option<El>, actions: El) -> El {
-    let mut heading = row().gap(12.).center_y().grow(1.).child(
-        text(title)
-            .font(TextStyle::new(24., 680.))
-            .color(Color::WHITE),
-    );
-    if let Some(status) = status {
-        heading = heading.child(status);
-    }
-    row()
-        .w_full()
-        .gap(12.)
-        .flex_wrap()
-        .center_y()
-        .min_h(40.)
-        .child(heading)
-        .child(actions)
-}
-
-/// A titled group of rows on one card, divided by hairlines.
-pub fn section(title: &str, rows: impl IntoIterator<Item = El>) -> El {
-    col()
-        .w_full()
-        .gap(8.)
-        .child(section_title(title))
-        .child(group(rows))
-}
-
-/// A section whose card takes the height left to it; the row that should
-/// stretch, such as a chart or a list, grows inside it.
-pub fn section_fill(title: &str, rows: impl IntoIterator<Item = El>) -> El {
-    col()
-        .w_full()
-        .grow(1.)
-        .min_h(0.)
-        .gap(8.)
-        .child(section_title(title))
-        .child(group(rows).grow(1.).min_h(0.))
-}
-
-/// A section that takes the height left to it; its rows scroll inside the
-/// card when they do not fit.
-pub fn section_scroll(key: &str, title: &str, rows: impl IntoIterator<Item = El>) -> El {
-    col()
-        .w_full()
-        .grow(1.)
-        .min_h(0.)
-        .gap(8.)
-        .child(section_title(title))
-        .child(
-            card(
-                col()
-                    .key(key)
-                    .w_full()
-                    .grow(1.)
-                    .min_h(0.)
-                    .scroll(ScrollSpec::default())
-                    .child(divided(rows)),
-            )
-            .grow(1.)
-            .min_h(0.),
-        )
-}
-
-fn section_title(title: &str) -> El {
-    text(title)
-        .font(kit().ty.small_medium)
-        .color(ink_muted())
-        .ml(4.)
-}
-
-/// A screen: its header, then its content in the height left.
-pub fn page(header: El, content: El) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .gap(16.)
-        .child(header)
-        .child(content.grow(1.).min_h(0.))
-}
-
-/// A wide column that grows and a narrow one of `side` points, side by side
-/// and as tall as the screen.
-pub fn columns(main: El, side_width: f32, side: El) -> El {
-    row()
-        .w_full()
-        .gap(16.)
-        .child(main.grow(1.).min_w(0.).h_full())
-        .child(side.w(side_width).h_full())
-}
-
-/// Rows on one card, divided by hairlines.
-pub fn group(rows: impl IntoIterator<Item = El>) -> El {
-    card(divided(rows))
-}
-
-/// The surface of a section.
-fn card(content: El) -> El {
-    col()
-        .w_full()
-        .padding(4.)
-        .radius(kit().radius.lg)
-        .fill(surface())
-        .border(1., hairline())
-        .child(content.grow(1.).min_h(0.))
-}
-
-/// Rows divided by hairlines.
-fn divided(rows: impl IntoIterator<Item = El>) -> El {
-    let mut card = col().w_full();
-    for (index, row) in rows.into_iter().enumerate() {
-        if index > 0 {
-            card = card.child(
-                el().key(format!("rule-{index}"))
-                    .h(1.)
-                    .mx(12.)
-                    .fill(hairline())
-                    .a11y_hidden(),
-            );
-        }
-        card = card.child(row);
-    }
-    card
-}
-
-/// A setting: what it is on the left, with an optional explanation under it,
-/// and its control on the right.
-pub fn field(title: &str, description: Option<&str>, control: El) -> El {
-    let mut words = col().gap(2.).grow(1.).min_w(0.).child(label(title));
-    if let Some(description) = description {
-        words = words.child(caption(description).wrap());
-    }
-    row()
-        .w_full()
-        .min_h(48.)
-        .px(12.)
-        .py(8.)
-        .gap(16.)
-        .center_y()
-        .child(words)
-        .child(control)
-}
-
-/// A setting for a narrow column: what it is, an optional explanation, and its
-/// control under them.
-pub fn stacked_field(title: &str, description: Option<&str>, control: El) -> El {
-    let mut body = col()
-        .w_full()
-        .px(12.)
-        .py(9.)
-        .gap(4.)
-        .child(label(title).wrap());
-    if let Some(description) = description {
-        body = body.child(caption(description).wrap());
-    }
-    body.child(control.mt(4.))
-}
-
-/// Content that fills a row of a group, such as a list or a chart.
-pub fn block(content: El) -> El {
-    col().w_full().px(12.).py(10.).gap(8.).child(content)
-}
-
-fn kit_button<S: 'static>(
-    variant: ButtonVariant,
-    title: impl Into<String>,
-    enabled: bool,
-    action: impl Fn(&mut S, &mut Tx) + 'static,
-) -> El {
-    let title = title.into();
-    Button::new(title.clone())
-        .variant(variant)
-        .control_size(ControlSize::Large)
-        .disabled(!enabled)
-        .on_press_tx(action)
-        .build(kit())
-        .key(title)
-}
-
-/// The one action a screen is for.
-pub fn primary_button<S: 'static>(
-    title: impl Into<String>,
-    enabled: bool,
-    action: impl Fn(&mut S, &mut Tx) + 'static,
-) -> El {
-    kit_button(ButtonVariant::Submit, title, enabled, action)
-}
-
-pub fn button<S: 'static>(
-    title: impl Into<String>,
-    enabled: bool,
-    action: impl Fn(&mut S, &mut Tx) + 'static,
-) -> El {
-    kit_button(ButtonVariant::Neutral, title, enabled, action)
-}
-
-/// A secondary action that should not draw the eye.
-pub fn quiet_button<S: 'static>(
-    title: impl Into<String>,
-    enabled: bool,
-    action: impl Fn(&mut S, &mut Tx) + 'static,
-) -> El {
-    kit_button(ButtonVariant::Ghost, title, enabled, action)
-}
-
-/// An action that stops or deletes something.
-pub fn danger_button<S: 'static>(
-    title: impl Into<String>,
-    enabled: bool,
-    action: impl Fn(&mut S, &mut Tx) + 'static,
-) -> El {
-    kit_button(ButtonVariant::Danger, title, enabled, action)
-}
+use super::theme::{accent, ink, ink_faint, ink_muted, kit};
 
 /// One choice among a few, each a segment.
 pub fn choice<S: 'static>(
@@ -286,7 +57,8 @@ pub fn chip(title: &str, control: El) -> El {
         .child(control)
 }
 
-/// A row of a list the user picks from; the chosen one is marked.
+/// A row of a list the user picks from, with an optional detail under its
+/// title; the chosen one is marked.
 pub fn list_item<S: 'static>(
     key: impl Into<String>,
     title: impl Into<String>,
@@ -311,34 +83,18 @@ pub fn list_item<S: 'static>(
         .center_y()
         .radius(k.radius.md)
         .focus_ring(2., 1., accent())
-        .child(
-            el().key("mark")
-                .size(3., 16.)
-                .radius(1.5)
-                .fill(if selected {
-                    accent()
-                } else {
-                    Color::TRANSPARENT
-                })
-                .a11y_hidden(),
-        )
-        .child(
-            text(title)
-                .font(if selected { k.ty.ui_medium } else { k.ty.ui })
-                .color(if !enabled {
-                    ink_faint()
-                } else if selected {
-                    ink()
-                } else {
-                    ink_muted()
-                })
-                .grow(1.)
-                .min_w(0.)
-                .a11y_hidden(),
-        );
+        .child(chosen_mark(selected));
+    let mut words = col()
+        .gap(2.)
+        .grow(1.)
+        .min_w(0.)
+        .a11y_hidden()
+        .child(list_title(title, selected, enabled));
     if let Some(detail) = detail {
-        item = item.child(caption(detail).a11y_hidden());
+        words = words.child(caption(detail.clone()).truncate());
+        item = item.description(detail).py(6.);
     }
+    item = item.child(words);
     if selected {
         item = item.fill(k.c.layer_02);
     }
@@ -347,6 +103,31 @@ pub fn list_item<S: 'static>(
     } else {
         item
     }
+}
+
+/// The bar beside the chosen row of a list; the others keep its place empty.
+fn chosen_mark(selected: bool) -> El {
+    let colour = if selected {
+        accent()
+    } else {
+        Color::TRANSPARENT
+    };
+    el().key("mark")
+        .size(3., 16.)
+        .radius(1.5)
+        .fill(colour)
+        .a11y_hidden()
+}
+
+fn list_title(title: String, selected: bool, enabled: bool) -> El {
+    let ty = &kit().ty;
+    let (font, colour) = match (enabled, selected) {
+        (false, true) => (ty.ui_medium, ink_faint()),
+        (false, false) => (ty.ui, ink_faint()),
+        (true, true) => (ty.ui_medium, ink()),
+        (true, false) => (ty.ui, ink_muted()),
+    };
+    text(title).font(font).color(colour)
 }
 
 /// How a status reads at a glance.
@@ -400,11 +181,22 @@ pub fn caption(value: impl Into<String>) -> El {
     text(value).font(kit().ty.caption()).color(ink_muted())
 }
 
-/// The file name of a path, for lists.
-pub fn name(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(path)
-        .to_owned()
+/// The last name of a path, which is how the user sees a file or a folder.
+pub fn name(path: impl AsRef<Path>) -> String {
+    let path = path.as_ref();
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_without_a_last_name_is_shown_whole() {
+        assert_eq!(name("recordings/meeting.wav"), "meeting.wav");
+        assert_eq!(name("/"), "/");
+    }
 }

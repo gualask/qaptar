@@ -28,17 +28,6 @@ impl<S: 'static> SelectChip<S> {
         pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
         layer: &mut Vec<El>,
     ) -> El {
-        let title = self.title;
-        chip(title, self.menu(open, pick, layer))
-    }
-
-    /// The menu alone, for a row that names the setting itself.
-    pub fn menu(
-        self,
-        open: Option<&'static str>,
-        pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
-        layer: &mut Vec<El>,
-    ) -> El {
         let Self {
             key,
             title,
@@ -60,21 +49,11 @@ impl<S: 'static> SelectChip<S> {
             .current(Some(&current.to_string()))
             .appearance(SelectAppearance::Field)
             .width(width)
-            .menu_width(width.max(240.))
+            .menu_width(menu_width(width))
             .placement(Placement::BottomStart)
             .open(open == Some(key))
             .disabled(!enabled)
-            .on_toggle(move |state: &mut S| {
-                let menu = open_menu(state);
-                if *menu == Some(key) {
-                    *menu = None;
-                    return;
-                }
-                *menu = Some(key);
-                if let Some(on_open) = on_open {
-                    on_open(state);
-                }
-            })
+            .on_toggle(toggle_menu(key, open_menu, on_open))
             .on_close(move |state: &mut S| *open_menu(state) = None)
             .on_choose(move |state: &mut S, id: &str, tx: &mut Tx| {
                 *open_menu(state) = None;
@@ -85,7 +64,33 @@ impl<S: 'static> SelectChip<S> {
         if details.iter().any(Option::is_some) {
             select = select.details(&details);
         }
-        select.build(kit(), layer)
+        chip(title, select.build(kit(), layer))
+    }
+}
+
+/// The least width of a chip's menu, whose rows say more than its field of
+/// `width` points.
+pub(super) fn menu_width(width: f32) -> f32 {
+    width.max(240.)
+}
+
+/// Opens the menu `key`, or closes it when it is the open one; `on_open` runs
+/// only as it opens.
+pub(super) fn toggle_menu<S>(
+    key: &'static str,
+    open_menu: fn(&mut S) -> &mut Option<&'static str>,
+    on_open: Option<fn(&mut S)>,
+) -> impl Fn(&mut S) {
+    move |state| {
+        let menu = open_menu(state);
+        if *menu == Some(key) {
+            *menu = None;
+            return;
+        }
+        *menu = Some(key);
+        if let Some(on_open) = on_open {
+            on_open(state);
+        }
     }
 }
 

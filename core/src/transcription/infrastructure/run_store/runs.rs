@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use crate::shared::fs::copy_to_disk;
 use crate::shared::kernel::error::{AppError, AppResult};
-use crate::transcription::domain::{TranscriptionRunListItem, final_text_path};
+use crate::transcription::domain::{REPLACED_RUNS_DIR, TranscriptionRunListItem, final_text_path};
 
 use super::{load_run_state, tmp_sibling_path};
 
@@ -96,7 +96,7 @@ pub(super) fn archive_run_files(run_state_path: &Path) -> AppResult<PathBuf> {
     let runs_dir = run_state_path
         .parent()
         .ok_or_else(|| AppError::invalid_input("invalid run_state_path"))?;
-    let recovery_dir = runs_dir.join("recovery");
+    let recovery_dir = runs_dir.join(REPLACED_RUNS_DIR);
     let archive = recovery_dir.join(format!(
         "{}-{}",
         crate::shared::kernel::clock::now_ms(),

@@ -14,4 +14,5 @@ pub mod tray_icon;
 pub mod view;
 
 pub use host::RecordingHost;
+use host::open_menu;
 pub use screen::RecordingScreen;

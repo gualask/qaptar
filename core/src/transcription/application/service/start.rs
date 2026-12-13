@@ -6,120 +6,88 @@ use std::thread;
 use crate::shared::kernel::error::{AppError, AppResult};
 use crate::transcription::application::service::state::TranscriptionJob;
 use crate::transcription::application::types::{
-    OnTranscriptionFinished, RestartOutcome, ResumeTranscriptionRequest, StartOutcome,
-    StartTranscriptionRequest, TranscriptionState,
+    OnTranscriptionFinished, ResumeTranscriptionRequest, StartOutcome, StartTranscriptionRequest,
+    TranscriptionCallbacks, TranscriptionState,
 };
 use crate::transcription::domain::{RunError, Transcript, checkpoint_is_recoverable};
 
 use super::TranscriptionService;
-use super::job_runner::{
-    FinalizeJobCtx, RunWorkerMode, WorkerCallbacks, WorkerEnv, finalize_job, run_worker,
-};
+use super::job_runner::{FinalizeJobCtx, RunWorkerMode, WorkerEnv, finalize_job, run_worker};
 use super::models::JobModel;
 
 impl TranscriptionService {
     /// Starts a run for the WAV, or returns the run it already has: a WAV
     /// keeps one checkpoint, resumed rather than started again.
     pub fn start(&self, req: StartTranscriptionRequest) -> AppResult<StartOutcome> {
-        let StartTranscriptionRequest {
-            wav_path,
-            options: base_options,
-            allow_model_download,
-            on_started,
-            on_progress,
-            on_model_download,
-            on_event,
-            on_chunk,
-            on_finished,
-        } = req;
-
-        if !self.ports.wav_source.is_file(&wav_path) {
-            return Err(AppError::from_rule(RunError::WavMissing(wav_path)));
-        }
-        let run_state_path = self.ports.run_store.run_state_path(&wav_path)?;
+        self.ensure_wav(&req.wav_path)?;
+        let run_state_path = self.ports.run_store.run_state_path(&req.wav_path)?;
         if self.ports.run_store.exists(&run_state_path) {
             return Ok(StartOutcome::Existing { run_state_path });
         }
-        self.models
-            .ensure_available(&base_options, allow_model_download)?;
-
-        let wav_path_display = wav_path.display().to_string();
-        let mode = RunWorkerMode::StartNew {
-            wav_path,
-            run_state_path: run_state_path.clone(),
-            base_options,
-        };
-        let callbacks = WorkerCallbacks {
-            on_started,
-            on_progress,
-            on_model_download,
-            on_event,
-            on_chunk,
-        };
-        self.launch(
-            mode,
-            wav_path_display,
-            run_state_path.clone(),
-            callbacks,
-            allow_model_download,
-            on_finished,
-        )?;
+        self.start_new(run_state_path.clone(), req, false)?;
         Ok(StartOutcome::Started { run_state_path })
     }
 
-    /// Starts the WAV's run again when its checkpoint cannot be read: the
-    /// broken files are archived first. A checkpoint that loads is kept.
-    pub fn restart(
-        &self,
-        run_state_path: &Path,
-        req: StartTranscriptionRequest,
-    ) -> AppResult<RestartOutcome> {
+    /// Transcribes the WAV again from the start, in place of the run it has,
+    /// whole or with a checkpoint that cannot be read. The old run stays
+    /// where it is until the job has read the WAV and loaded the model; then
+    /// it is archived, which the job reports.
+    pub fn restart(&self, run_state_path: &Path, req: StartTranscriptionRequest) -> AppResult<()> {
         self.ensure_no_job()?;
+        self.ensure_wav(&req.wav_path)?;
         if self.ports.run_store.run_state_path(&req.wav_path)? != run_state_path {
             return Err(AppError::from_rule(RunError::CheckpointOfAnotherWav));
         }
-        match self.ports.run_store.load(run_state_path) {
-            Ok(_) => return Ok(RestartOutcome::Intact),
-            Err(error) if checkpoint_is_recoverable(&error) => {}
-            Err(error) => return Err(error),
+        if let Err(error) = self.ports.run_store.load(run_state_path)
+            && !checkpoint_is_recoverable(&error)
+        {
+            return Err(error);
         }
+        self.start_new(run_state_path.to_path_buf(), req, true)
+    }
+
+    fn ensure_wav(&self, wav_path: &Path) -> AppResult<()> {
+        if self.ports.wav_source.is_file(wav_path) {
+            return Ok(());
+        }
+        Err(AppError::from_rule(RunError::WavMissing(
+            wav_path.to_path_buf(),
+        )))
+    }
+
+    /// Starts the job of a new run; `replaces_run` when the WAV has one.
+    fn start_new(
+        &self,
+        run_state_path: PathBuf,
+        req: StartTranscriptionRequest,
+        replaces_run: bool,
+    ) -> AppResult<()> {
         self.models
             .ensure_available(&req.options, req.allow_model_download)?;
-        let archive = self.ports.run_store.archive(run_state_path)?;
-        self.start(req)?;
-        Ok(RestartOutcome::Restarted { archive })
+        self.launch(
+            req.wav_path.display().to_string(),
+            run_state_path.clone(),
+            RunWorkerMode::StartNew {
+                wav_path: req.wav_path,
+                run_state_path,
+                base_options: req.options,
+                replaces_run,
+            },
+            req.callbacks,
+            req.allow_model_download,
+        )
     }
 
     pub fn resume(&self, req: ResumeTranscriptionRequest) -> AppResult<()> {
-        let ResumeTranscriptionRequest {
-            run_state_path,
-            allow_model_download,
-            on_started,
-            on_progress,
-            on_model_download,
-            on_event,
-            on_chunk,
-            on_finished,
-        } = req;
-
-        let wav_path = self.checked_run(&run_state_path, allow_model_download)?;
-        let mode = RunWorkerMode::Resume {
-            run_state_path: run_state_path.clone(),
-        };
-        let callbacks = WorkerCallbacks {
-            on_started,
-            on_progress,
-            on_model_download,
-            on_event,
-            on_chunk,
-        };
+        let wav_path = self.checked_run(&req.run_state_path, req.allow_model_download)?;
         self.launch(
-            mode,
             wav_path,
-            run_state_path,
-            callbacks,
-            allow_model_download,
-            on_finished,
+            req.run_state_path.clone(),
+            RunWorkerMode::Resume {
+                run_state_path: req.run_state_path,
+            },
+            req.callbacks,
+            req.allow_model_download,
         )
     }
 
@@ -127,16 +95,16 @@ impl TranscriptionService {
     /// finalizes it once the worker ends; fails when a job is running.
     fn launch(
         &self,
-        mode: RunWorkerMode,
         wav_path: String,
         run_state_path: PathBuf,
-        callbacks: WorkerCallbacks,
+        mode: RunWorkerMode,
+        callbacks: TranscriptionCallbacks,
         allow_download: bool,
-        on_finished: Option<OnTranscriptionFinished>,
     ) -> AppResult<()> {
         let job_id = self.ensure_idle()?;
         let (stop, stop_requested_by_user) = self.init_running_job(job_id, wav_path.clone());
         let stop_honored = Arc::new(AtomicBool::new(false));
+        let on_finished = callbacks.on_finished.clone();
         let env = WorkerEnv {
             callbacks,
             ports: self.ports.clone(),

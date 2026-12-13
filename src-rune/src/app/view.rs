@@ -10,8 +10,10 @@ use crate::{
     recording, transcription,
     ui::{
         UiHost,
+        buttons::quiet_button,
+        layout::{block, group},
         theme::{self, kit},
-        widgets::{block, caption, group, label, quiet_button},
+        widgets::{caption, label},
     },
 };
 
@@ -29,22 +31,7 @@ pub fn render(state: &State, cx: &mut Cx<State>) -> El {
         body = body.child(notice(message));
     }
     let mut overlays = Vec::new();
-    // Each screen has its own key, so Rune never hands one screen's elements
-    // to the next.
-    let screen = match state.workspace {
-        Workspace::Recording => recording::view::render(state, &mut overlays).key("recording"),
-        Workspace::Transcription => match &state.transcription.draft {
-            Some(draft) => transcription::settings_view::render::<State>(
-                &state.transcription,
-                draft,
-                &mut overlays,
-            )
-            .key("transcription-settings"),
-            None => transcription::view::render(state).key("transcription"),
-        },
-        Workspace::Maintenance => maintenance::render(state).key("maintenance"),
-    };
-    body = body.child(screen.grow(1.).min_h(0.));
+    body = body.child(screen(state, &mut overlays).grow(1.).min_h(0.));
     if state.show_logs && has_logs(state) {
         body = body.child(logs(state));
     }
@@ -61,6 +48,16 @@ pub fn render(state: &State, cx: &mut Cx<State>) -> El {
             .child(body),
         overlays,
     )
+}
+
+/// The chosen workspace. Each has its own key, so Rune never hands one
+/// screen's elements to the next.
+fn screen(state: &State, layer: &mut Vec<El>) -> El {
+    match state.workspace {
+        Workspace::Recording => recording::view::render(state, layer).key("recording"),
+        Workspace::Transcription => transcription::view::render(state, layer).key("transcription"),
+        Workspace::Maintenance => maintenance::render(state).key("maintenance"),
+    }
 }
 
 /// A message about the last operation, until the user closes it.
@@ -84,11 +81,10 @@ fn notice(message: &str) -> El {
         }))
 }
 
-/// The screens with an event log: recording and the transcription page.
+/// The screens with an event log: the two capabilities.
 pub(super) fn has_logs(state: &State) -> bool {
     match state.workspace {
-        Workspace::Recording => true,
-        Workspace::Transcription => state.transcription.draft.is_none(),
+        Workspace::Recording | Workspace::Transcription => true,
         Workspace::Maintenance => false,
     }
 }

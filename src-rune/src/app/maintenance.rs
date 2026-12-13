@@ -1,11 +1,12 @@
-use rune::{El, Tx, col};
+use rune::{El, ScrollSpec, Tx, col};
 
 use super::state::State;
 use crate::{
     transcription,
     ui::{
         Confirmation, UiHost,
-        widgets::{button, field, page_header, section},
+        buttons::button,
+        layout::{field, page_header, section},
     },
 };
 
@@ -15,10 +16,15 @@ pub fn render(state: &State) -> El {
     col()
         .w_full()
         .gap(20.)
-        .child(page_header("Manutenzione", None, col()))
+        .scroll(ScrollSpec::default())
+        .child(page_header("Manutenzione"))
         .child(section(
             "Trascrizioni",
             transcription::runs_view::fields(state, idle),
+        ))
+        .child(section(
+            "Modelli di trascrizione",
+            transcription::models_view::fields::<State>(&state.transcription),
         ))
         .child(section(
             "Impostazioni",
@@ -28,17 +34,18 @@ pub fn render(state: &State) -> El {
                 button(
                     "Ripristina…",
                     idle && state.has_preferences(),
-                    |state: &mut State, _| {
-                        state.ask(Confirmation::new(
-                            "Ripristinare le preferenze predefinite di registrazione e \
-                             trascrizione?",
-                            "Ripristina",
-                            reset_settings,
-                        ))
-                    },
+                    request_reset_settings,
                 ),
             )],
         ))
+}
+
+fn request_reset_settings(state: &mut State, _: &mut Tx) {
+    state.ask(Confirmation::new(
+        "Ripristinare le preferenze predefinite di registrazione e trascrizione?",
+        "Ripristina",
+        reset_settings,
+    ));
 }
 
 fn reset_settings(state: &mut State, _: &mut Tx) {

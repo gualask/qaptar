@@ -3,8 +3,9 @@ use rune_kit::Dialog;
 
 use super::{RecordingHost, RecordingScreen, app_picker_handlers};
 use crate::ui::{
+    buttons::{button, quiet_button},
     theme::{ink, ink_faint, kit},
-    widgets::{button, caption, list_item, quiet_button, switch},
+    widgets::{caption, list_item, switch},
 };
 
 /// The dialog that picks the app to record, with a search and the apps that

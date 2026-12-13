@@ -6,12 +6,14 @@ mod job_events;
 mod job_view;
 pub mod messages;
 pub mod model_handlers;
-mod models_view;
+pub mod models_view;
+mod runs_handlers;
 pub mod runs_view;
 mod screen;
-pub mod settings;
-pub mod settings_view;
+mod settings_handlers;
+mod toolbar_view;
 pub mod view;
+pub mod wav_handlers;
 
 pub use host::TranscriptionHost;
-pub use screen::{ChunkPreview, Progress, TranscriptionScreen};
+pub use screen::{ChunkPreview, Progress, RunStage, TranscriptionScreen};
