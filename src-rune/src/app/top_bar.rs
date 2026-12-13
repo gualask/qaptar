@@ -118,8 +118,10 @@ fn recording_badge(state: &State) -> El {
             theme::recording(),
             screen.live.elapsed % 2 == 1,
         ),
-        RecordingState::Starting { .. } => ("In attesa".into(), theme::warning(), false),
-        RecordingState::Stopping { .. } => ("Salvataggio…".into(), theme::warning(), false),
+        RecordingState::Preparing | RecordingState::Starting => {
+            ("In attesa".into(), theme::warning(), false)
+        }
+        RecordingState::Stopping => ("Salvataggio…".into(), theme::warning(), false),
         _ => return el(),
     };
     let k = kit();

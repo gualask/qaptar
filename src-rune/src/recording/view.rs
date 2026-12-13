@@ -1,4 +1,7 @@
-use super::{RecordingHost, capture_target_view, handlers, levels, messages};
+use super::{
+    RecordingHost, app_picker_view, capture_target_view, handlers, levels, messages,
+    settings_handlers,
+};
 use crate::ui::{
     theme::{self, kit},
     widgets::{
@@ -36,7 +39,7 @@ const METERS_WIDTH: f32 = 280.;
 pub fn render<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
     let screen = state.recording();
     if screen.app_picker_open {
-        capture_target_view::app_dialog::<S>(screen, layer);
+        app_picker_view::render::<S>(screen, layer);
     }
     let mut page = col()
         .w_full()
@@ -105,12 +108,13 @@ pub fn status_of<S: RecordingHost>(state: &S) -> El {
     let screen = state.recording();
     match &screen.state {
         RecordingState::Idle => status("Pronto", Tone::Idle),
-        RecordingState::Starting { .. } => match &screen.recording_app {
+        RecordingState::Preparing => status("Preparazione cartella…", Tone::Busy),
+        RecordingState::Starting => match &screen.recording_app {
             Some(app) => status(format!("In attesa dell'audio di {app}"), Tone::Warning),
             None => status("Avvio…", Tone::Busy),
         },
         RecordingState::Recording { .. } => status("In registrazione", Tone::Live),
-        RecordingState::Stopping { .. } => status("Salvataggio…", Tone::Busy),
+        RecordingState::Stopping => status("Salvataggio…", Tone::Busy),
         RecordingState::Error { .. } => status("Errore", Tone::Error),
     }
 }
@@ -160,7 +164,9 @@ fn toolbar<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
                 }
                 .build(
                     screen.open_menu,
-                    |state: &mut S, index, _| handlers::set_profile(state, PROFILES[index].0),
+                    |state: &mut S, index, _| {
+                        settings_handlers::set_profile(state, PROFILES[index].0)
+                    },
                     layer,
                 ),
             )
@@ -212,7 +218,7 @@ fn folder<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
                 .disabled(!can_configure)
                 .on_select_tx(|state: &mut S, tx| {
                     state.recording_mut().open_menu = None;
-                    handlers::open_output(state, tx);
+                    settings_handlers::open_output(state, tx);
                 }),
         )
         .item(
@@ -221,7 +227,7 @@ fn folder<S: RecordingHost>(state: &S, layer: &mut Vec<El>) -> El {
                 .disabled(!can_configure || screen.active())
                 .on_select_tx(|state: &mut S, tx| {
                     state.recording_mut().open_menu = None;
-                    handlers::choose_output(state, tx);
+                    settings_handlers::choose_output(state, tx);
                 }),
         )
         .build(kit(), layer);
@@ -235,9 +241,9 @@ fn record_button<S: RecordingHost>(state: &S) -> El {
         RecordingState::Idle | RecordingState::Error { .. } => {
             primary_button("Registra", screen.can_record(), handlers::start::<S>)
         }
-        RecordingState::Starting { .. } | RecordingState::Recording { .. } => {
+        RecordingState::Preparing | RecordingState::Starting | RecordingState::Recording { .. } => {
             danger_button("Ferma", true, handlers::stop::<S>)
         }
-        RecordingState::Stopping { .. } => danger_button("Ferma", false, handlers::stop::<S>),
+        RecordingState::Stopping => danger_button("Ferma", false, handlers::stop::<S>),
     }
 }

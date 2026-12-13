@@ -1,10 +1,11 @@
-use crate::recording::domain::{CaptureMode, MicMode};
+use crate::recording::domain::MicMode;
 
 pub trait StartupProbePort: Send + Sync {
+    /// The formats of the devices a recording opens, or why they cannot be
+    /// read: one line each, in English, for the diagnostic log.
     fn probe_startup_formats(
         &self,
-        mode: &CaptureMode,
-        mic_mode_effective: MicMode,
+        mic_mode: MicMode,
         render_device_id: Option<&str>,
     ) -> Vec<String>;
 }

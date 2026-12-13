@@ -1,18 +1,17 @@
 use cpal::traits::{DeviceTrait, HostTrait};
 
 use crate::recording::application::ports::startup_probe::StartupProbePort;
-use crate::recording::domain::{CaptureMode, MicMode};
+use crate::recording::domain::MicMode;
 
 pub struct MacStartupProbePort;
 
 impl StartupProbePort for MacStartupProbePort {
     fn probe_startup_formats(
         &self,
-        _mode: &CaptureMode,
-        mic_mode_effective: MicMode,
+        mic_mode: MicMode,
         render_device_id: Option<&str>,
     ) -> Vec<String> {
-        probe_startup_formats(mic_mode_effective, render_device_id)
+        probe_startup_formats(mic_mode, render_device_id)
     }
 }
 

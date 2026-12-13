@@ -5,10 +5,7 @@ use crate::recording::RecordingPreferences;
 use crate::recording::application::ports::PlatformRecordingPorts;
 use crate::recording::infrastructure::output_dir::FsRecordingOutput;
 use crate::recording::infrastructure::preferences::StoredRecordingPreferences;
-use crate::recording::{
-    DiagnosticsPorts, DiagnosticsService, RecordingPorts, RecordingService, SystemQueryPorts,
-    SystemQueryService,
-};
+use crate::recording::{RecordingPorts, RecordingService, SystemQueryPorts, SystemQueryService};
 use crate::shared::kernel::error::AppResult;
 use crate::shared::preferences::PreferencesStore;
 use crate::transcription::TranscriptionPreferences;
@@ -37,12 +34,7 @@ pub use crate::recording::infrastructure::windows::recording_ports;
 pub fn build_app_services(
     config_dir: Option<&Path>,
     preferences: Option<&AppPreferences>,
-) -> (
-    RecordingService,
-    SystemQueryService,
-    DiagnosticsService,
-    TranscriptionService,
-) {
+) -> (RecordingService, SystemQueryService, TranscriptionService) {
     let PlatformRecordingPorts {
         recorder,
         processes,
@@ -59,6 +51,7 @@ pub fn build_app_services(
             audio_sessions: Arc::clone(&audio_sessions),
             process_loopback,
             output: Arc::new(FsRecordingOutput),
+            startup_probe,
         },
         preferences.map(|p| Arc::clone(&p.recording)),
     );
@@ -69,7 +62,6 @@ pub fn build_app_services(
         render_devices,
     });
 
-    let diagnostics_service = DiagnosticsService::new(DiagnosticsPorts { startup_probe });
     let model_store: Arc<dyn ModelStorePort> = match HfHubModelStore::from_env() {
         Some(store) => Arc::new(store),
         None => Arc::new(UnsupportedModelStore),
@@ -88,7 +80,6 @@ pub fn build_app_services(
     (
         recording_service,
         system_query_service,
-        diagnostics_service,
         transcription_service,
     )
 }

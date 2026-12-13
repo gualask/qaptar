@@ -28,12 +28,17 @@ pub fn resolve_render_device(
     enumerator: &IMMDeviceEnumerator,
     render_device_id: Option<&str>,
 ) -> Result<IMMDevice, String> {
-    use windows::Win32::Media::Audio::{eConsole, eRender};
+    use crate::recording::domain::COMMUNICATIONS_DEVICE;
+    use windows::Win32::Media::Audio::{eCommunications, eConsole, eRender};
     use windows::core::PCWSTR;
 
     match render_device_id.filter(|id| !id.trim().is_empty()) {
         None => unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
             .map_err(|e| format!("GetDefaultAudioEndpoint(eRender,eConsole) failed: {e:?}")),
+        Some(COMMUNICATIONS_DEVICE) => unsafe {
+            enumerator.GetDefaultAudioEndpoint(eRender, eCommunications)
+        }
+        .map_err(|e| format!("GetDefaultAudioEndpoint(eRender,eCommunications) failed: {e:?}")),
         Some(id) => {
             let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
             unsafe { enumerator.GetDevice(PCWSTR(wide.as_ptr())) }

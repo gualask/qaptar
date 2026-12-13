@@ -10,17 +10,15 @@ pub const STOP_TIMEOUT: Duration = Duration::from_secs(8);
 pub enum RecordingState {
     #[default]
     Idle,
-    Starting {
-        path: String,
-    },
+    /// Creating the output folder, which may be on a slow remote disk, and
+    /// choosing the WAV's name.
+    Preparing,
+    /// Getting the capture ready; for an app, waiting for its audio.
+    Starting,
     Recording {
-        path: String,
         started_at_ms: u64,
     },
-    Stopping {
-        path: String,
-        requested_at_ms: u64,
-    },
+    Stopping,
     Error {
         failure: RecordingFailure,
     },
@@ -29,18 +27,20 @@ pub enum RecordingState {
 /// How a recording job ended.
 #[derive(Debug, Clone)]
 pub enum RecordingOutcome {
-    /// The capture ran and its WAV was closed.
-    Saved,
+    /// The capture ran and its WAV, at `path`, was closed.
+    Saved { path: String },
     /// Stopped before the capture started, for example while waiting for
     /// the app's audio: no WAV was written.
     StoppedBeforeCapture,
-    Failed(RecordingFailure),
+    Failed {
+        failure: RecordingFailure,
+        /// The WAV the job would have written; none when the folder failed.
+        path: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone)]
 pub enum RecordingFailure {
-    /// Stopped by force on reset, without waiting for the WAV to be finished.
-    ForceStopped,
     /// The stop did not finish within `STOP_TIMEOUT`.
     StopTimedOut,
     Capture(Arc<AppError>),

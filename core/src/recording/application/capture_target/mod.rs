@@ -119,7 +119,6 @@ fn resolve_app_target(
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::AtomicBool;
-    use std::time::Duration;
 
     use super::{ResolvedCaptureTarget, resolve_target_for_recording};
     use crate::recording::application::capture_target::per_app::Deps;
@@ -178,7 +177,7 @@ mod tests {
     struct Loopback;
 
     impl ProcessLoopbackPort for Loopback {
-        fn probe_activation(&self, _pid: u32, _timeout: Duration) -> AppResult<()> {
+        fn probe_activation(&self, _pid: u32) -> AppResult<()> {
             Ok(())
         }
     }

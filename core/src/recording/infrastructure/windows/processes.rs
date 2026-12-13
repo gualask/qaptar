@@ -1,12 +1,6 @@
-#[derive(Debug, Clone)]
-pub struct ProcessEntry {
-    pub pid: u32,
-    pub parent_pid: u32,
-    pub name: String,
-    pub exe_path: Option<String>,
-}
+use crate::recording::domain::ProcessInfo;
 
-pub fn list_processes() -> Result<Vec<ProcessEntry>, String> {
+pub fn list_processes() -> Result<Vec<ProcessInfo>, String> {
     use std::mem::size_of;
 
     use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -15,7 +9,7 @@ pub fn list_processes() -> Result<Vec<ProcessEntry>, String> {
         TH32CS_SNAPPROCESS,
     };
 
-    let mut results = Vec::<ProcessEntry>::new();
+    let mut results = Vec::<ProcessInfo>::new();
 
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
@@ -37,7 +31,7 @@ pub fn list_processes() -> Result<Vec<ProcessEntry>, String> {
             let exe_path = query_exe_path(pid);
 
             if !name.trim().is_empty() && pid != 0 {
-                results.push(ProcessEntry {
+                results.push(ProcessInfo {
                     pid,
                     parent_pid,
                     name,

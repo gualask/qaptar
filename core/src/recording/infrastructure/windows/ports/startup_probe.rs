@@ -1,17 +1,16 @@
 use crate::recording::application::ports::startup_probe::StartupProbePort;
+use crate::recording::domain::MicMode;
 
 pub struct WindowsStartupProbePort;
 
 impl StartupProbePort for WindowsStartupProbePort {
     fn probe_startup_formats(
         &self,
-        mode: &crate::recording::domain::CaptureMode,
-        mic_mode_effective: crate::recording::domain::MicMode,
+        mic_mode: MicMode,
         render_device_id: Option<&str>,
     ) -> Vec<String> {
         crate::recording::infrastructure::windows::diagnostics::probe_startup_formats(
-            mode,
-            mic_mode_effective,
+            mic_mode,
             render_device_id,
         )
     }

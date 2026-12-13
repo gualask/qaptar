@@ -51,7 +51,7 @@ impl State {
                 Some("Cartella di configurazione non disponibile.".into()),
             ),
         };
-        let (recorder, system, diagnostics, asr) =
+        let (recorder, system, asr) =
             qaptar_core::wiring::build_app_services(profile_dir.as_deref(), preferences.as_ref());
         if let Some(dir) = &profile_dir {
             let output = preferences
@@ -78,12 +78,12 @@ impl State {
             menu_open: false,
             confirmation: None,
             message,
-            recording: RecordingScreen::new(recorder, system, diagnostics, recording_preferences),
+            recording: RecordingScreen::new(recorder, system, recording_preferences),
             transcription,
         };
-        recording::handlers::refresh_render_devices(&mut state);
+        recording::settings_handlers::refresh_render_devices(&mut state);
         if matches!(state.recording.capture_mode(), CaptureMode::App { .. }) {
-            recording::handlers::refresh_apps(&mut state);
+            recording::app_picker_handlers::refresh_apps(&mut state);
         }
         state
     }

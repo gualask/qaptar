@@ -40,7 +40,7 @@ fn main() {
     );
 
     let profile = ThrowawayProfile::create();
-    let (_, _, _, service) = qaptar_core::wiring::build_app_services(Some(&profile.0), None);
+    let (_, _, service) = qaptar_core::wiring::build_app_services(Some(&profile.0), None);
 
     let started = Instant::now();
     let (state, warnings) = transcribe(&service, &wav, options, started);

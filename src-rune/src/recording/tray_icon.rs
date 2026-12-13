@@ -12,9 +12,10 @@ impl From<&RecordingState> for RecordingIcon {
     fn from(state: &RecordingState) -> Self {
         match state {
             RecordingState::Idle => Self::Idle,
-            RecordingState::Starting { .. }
+            RecordingState::Preparing
+            | RecordingState::Starting
             | RecordingState::Recording { .. }
-            | RecordingState::Stopping { .. } => Self::Active,
+            | RecordingState::Stopping => Self::Active,
             RecordingState::Error { .. } => Self::Error,
         }
     }
@@ -24,9 +25,9 @@ impl From<&RecordingState> for RecordingIcon {
 pub fn tooltip(state: &RecordingState) -> &'static str {
     match state {
         RecordingState::Idle => "Qaptar · Pronto",
-        RecordingState::Starting { .. } => "Qaptar · Avvio registrazione",
+        RecordingState::Preparing | RecordingState::Starting => "Qaptar · Avvio registrazione",
         RecordingState::Recording { .. } => "Qaptar · Registrazione in corso",
-        RecordingState::Stopping { .. } => "Qaptar · Salvataggio WAV",
+        RecordingState::Stopping => "Qaptar · Salvataggio WAV",
         RecordingState::Error { .. } => "Qaptar · Errore di registrazione",
     }
 }

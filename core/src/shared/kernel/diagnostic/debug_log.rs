@@ -87,22 +87,39 @@ impl DebugLog {
         msg: impl AsRef<str>,
         fields: &[(&str, &str)],
     ) {
-        self.event_at(now_ms(), level, component, msg, fields);
+        self.write_event(level, component, msg.as_ref(), fields, write_line);
     }
 
-    pub fn event_at(
+    /// Writes an event of `wav_path` that may come after its session ended, as
+    /// a diagnostic of a capture that failed at once does: it goes to the log
+    /// of that WAV, never to the session another job has opened meanwhile.
+    pub fn event_for_wav(
         &self,
-        ts_ms: u64,
+        wav_path: impl AsRef<Path>,
         level: &str,
         component: &str,
         msg: impl AsRef<str>,
         fields: &[(&str, &str)],
     ) {
+        self.write_event(level, component, msg.as_ref(), fields, |slot, line| {
+            write_line_for_wav(slot, wav_path.as_ref(), line);
+        });
+    }
+
+    /// Hands the event's line to `write`, unless the log is off.
+    fn write_event(
+        &self,
+        level: &str,
+        component: &str,
+        msg: &str,
+        fields: &[(&str, &str)],
+        write: impl FnOnce(&mut Slot, &str),
+    ) {
         if !is_enabled() {
             return;
         }
-        let line = format_line(ts_ms, level, component, msg.as_ref(), fields);
-        write_line(&mut self.slot.lock().unwrap(), &line);
+        let line = format_line(now_ms(), level, component, msg, fields);
+        write(&mut self.slot.lock().unwrap(), &line);
     }
 }
 
@@ -159,12 +176,30 @@ fn open_file(slot: &mut Slot) {
     write_line(slot, &line);
 }
 
+fn write_line(slot: &mut Slot, line: &str) {
+    if let Some(file) = &mut slot.file {
+        append_line(file, line);
+    }
+}
+
+/// Writes to the session of `wav_path`, or to the log it left once ended.
+fn write_line_for_wav(slot: &mut Slot, wav_path: &Path, line: &str) {
+    if slot.wav.as_deref() == Some(wav_path) {
+        write_line(slot, line);
+        return;
+    }
+    let ended = OpenOptions::new()
+        .append(true)
+        .open(wav_path_to_debug_path(wav_path));
+    if let Ok(mut file) = ended {
+        append_line(&mut file, line);
+    }
+}
+
 /// One write per line, so two sessions appending to the same file do not
 /// split each other's lines.
-fn write_line(slot: &mut Slot, line: &str) {
-    if let Some(file) = slot.file.as_mut() {
-        let _ = file.write_all(format!("{line}\n").as_bytes());
-    }
+fn append_line(file: &mut File, line: &str) {
+    let _ = file.write_all(format!("{line}\n").as_bytes());
 }
 
 fn write_escaped_value(out: &mut String, value: &str) {
@@ -289,6 +324,35 @@ mod tests {
                 "transcription ended".into(),
             ]
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_late_line_goes_to_the_log_of_its_own_wav() {
+        let dir = temp_dir("late-line");
+        let failed_wav = dir.join("failed.wav");
+        let next_wav = dir.join("next.wav");
+        let mut slot = Slot::default();
+
+        start_slot(&mut slot, &failed_wav, true);
+        write_line_for_wav(&mut slot, &failed_wav, "during");
+        end_slot(&mut slot, &failed_wav, "ended");
+        start_slot(&mut slot, &next_wav, true);
+        write_line_for_wav(&mut slot, &failed_wav, "late");
+        let unlogged_wav = dir.join("unlogged.wav");
+        write_line_for_wav(&mut slot, &unlogged_wav, "late");
+
+        assert_eq!(
+            read(&failed_wav),
+            [
+                start_line(&failed_wav),
+                "during".into(),
+                "ended".into(),
+                "late".into(),
+            ]
+        );
+        assert_eq!(read(&next_wav), [start_line(&next_wav)]);
+        assert!(!wav_path_to_debug_path(&unlogged_wav).exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 

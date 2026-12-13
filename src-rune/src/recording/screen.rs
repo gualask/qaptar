@@ -2,8 +2,8 @@ use std::{path::PathBuf, sync::Arc};
 
 use qaptar_core::{
     recording::{
-        CaptureCapabilities, DiagnosticsService, RecordingPreferences, RecordingService,
-        RecordingState, SystemQueryService,
+        CaptureCapabilities, RecordingPreferences, RecordingService, RecordingState,
+        SystemQueryService,
         domain::{AppEntry, AppSelector, CaptureMode, MicMode, RenderDeviceInfo},
     },
     shared::kernel::error::AppResult,
@@ -17,7 +17,6 @@ pub struct RecordingScreen {
     pub recorder: RecordingService,
     pub system: SystemQueryService,
     pub capabilities: CaptureCapabilities,
-    pub diagnostics: DiagnosticsService,
     /// Missing when the profile could not be loaded: nothing can be recorded.
     pub preferences: Option<Arc<RecordingPreferences>>,
     pub state: RecordingState,
@@ -43,14 +42,12 @@ impl RecordingScreen {
     pub fn new(
         recorder: RecordingService,
         system: SystemQueryService,
-        diagnostics: DiagnosticsService,
         preferences: Option<Arc<RecordingPreferences>>,
     ) -> Self {
         Self {
             capabilities: recorder.capabilities(),
             recorder,
             system,
-            diagnostics,
             preferences,
             state: RecordingState::Idle,
             live: LiveRecording::default(),
@@ -86,13 +83,13 @@ impl RecordingScreen {
     pub fn active(&self) -> bool {
         matches!(
             self.state,
-            RecordingState::Starting { .. }
+            RecordingState::Preparing
+                | RecordingState::Starting
                 | RecordingState::Recording { .. }
-                | RecordingState::Stopping { .. }
+                | RecordingState::Stopping
         )
     }
 
-    /// Output and microphone gains in dB, as the sliders show them.
     /// The capture takes the microphone, or would with these settings.
     pub fn records_mic(&self) -> bool {
         self.preferences.as_ref().is_some_and(|preferences| {
@@ -104,6 +101,7 @@ impl RecordingScreen {
         })
     }
 
+    /// Output and microphone gains in dB, as the sliders show them.
     pub fn gains(&self) -> [f32; 2] {
         self.pending_gains.unwrap_or_else(|| {
             let (output, mic) = self

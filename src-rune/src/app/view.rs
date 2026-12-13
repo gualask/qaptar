@@ -148,7 +148,7 @@ fn logs(state: &State) -> El {
                             "Attiva file di log"
                         },
                         true,
-                        recording::handlers::toggle_debug_log::<State>,
+                        recording::settings_handlers::toggle_debug_log::<State>,
                     ))
                     .child(quiet_button(
                         "Svuota log",

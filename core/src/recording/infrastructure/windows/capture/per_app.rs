@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use crate::recording::domain::{MicMode, RecordingControls};
+use crate::recording::domain::{MicMode, ProcessInfo, ProcessTree, RecordingControls};
+use crate::recording::infrastructure::windows::processes::list_processes;
 use crate::shared::audio::AudioSpec;
 
 const COMPONENT: &str = "per_app";
@@ -10,6 +11,17 @@ struct MicGateCandidates {
     pids: Vec<u32>,
     root_pid: u32,
     strategy: &'static str,
+}
+
+impl MicGateCandidates {
+    /// Without a snapshot that holds the selected process, only that process.
+    fn only(selected_pid: u32) -> Self {
+        Self {
+            pids: vec![selected_pid],
+            root_pid: selected_pid,
+            strategy: "fallback_selected_pid",
+        }
+    }
 }
 
 /// RAII handle closer for process liveness watcher.
@@ -77,7 +89,10 @@ fn collect_and_log_mic_gate_candidates(
         return None;
     }
 
-    let candidates = collect_mic_gate_candidate_pids(selected_pid);
+    let candidates = match list_processes() {
+        Ok(processes) => mic_gate_candidates(selected_pid, &processes),
+        Err(_) => MicGateCandidates::only(selected_pid),
+    };
     let gate_count_s = candidates.pids.len().to_string();
     let gate_first_s = candidates
         .pids
@@ -181,91 +196,85 @@ fn spawn_process_liveness_watcher(
     (Some(HandleGuard(handle)), Some(thread_handle))
 }
 
-/// Collects same-identity processes rooted in the selected process tree.
-fn collect_mic_gate_candidate_pids(selected_pid: u32) -> MicGateCandidates {
-    use std::collections::{HashMap, HashSet};
-
-    let processes = match crate::recording::infrastructure::windows::processes::list_processes() {
-        Ok(v) => v,
-        Err(_) => {
-            return MicGateCandidates {
-                pids: vec![selected_pid],
-                root_pid: selected_pid,
-                strategy: "fallback_selected_pid",
-            };
-        }
+/// The processes of the selected app around the selected one: those under the
+/// highest ancestor that is still the same app.
+fn mic_gate_candidates(selected_pid: u32, processes: &[ProcessInfo]) -> MicGateCandidates {
+    let tree = ProcessTree::new(processes);
+    let Some(selected) = tree.get(selected_pid) else {
+        return MicGateCandidates::only(selected_pid);
     };
-    let Some(selected) = processes.iter().find(|p| p.pid == selected_pid) else {
-        return MicGateCandidates {
-            pids: vec![selected_pid],
-            root_pid: selected_pid,
-            strategy: "fallback_selected_pid",
-        };
+    let same_app = |pid: &u32| {
+        tree.get(*pid)
+            .is_some_and(|process| is_same_app(process, selected))
     };
 
-    let same_identity =
-        |entry: &crate::recording::infrastructure::windows::processes::ProcessEntry| -> bool {
-            if let Some(selected_exe_path) = selected.exe_path.as_deref()
-                && entry
-                    .exe_path
-                    .as_deref()
-                    .is_some_and(|path| path.eq_ignore_ascii_case(selected_exe_path))
-            {
-                return true;
-            }
-            entry.name.eq_ignore_ascii_case(selected.name.as_str())
-        };
-
-    let by_pid: HashMap<u32, &crate::recording::infrastructure::windows::processes::ProcessEntry> =
-        processes.iter().map(|p| (p.pid, p)).collect();
-    let mut by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
-    for p in &processes {
-        by_parent.entry(p.parent_pid).or_default().push(p.pid);
-    }
-
-    // Find the highest ancestor that still matches the selected app identity.
-    let mut root_pid = selected_pid;
-    let mut cursor = selected_pid;
-    while let Some(current) = by_pid.get(&cursor) {
-        let parent_pid = current.parent_pid;
-        let Some(parent) = by_pid.get(&parent_pid) else {
-            break;
-        };
-        if parent_pid == 0 || parent_pid == cursor || !same_identity(parent) {
-            break;
-        }
-        root_pid = parent_pid;
-        cursor = parent_pid;
-    }
-
-    // Collect only processes in the selected process tree branch that match the app identity.
-    let mut visited: HashSet<u32> = HashSet::new();
-    let mut stack = vec![root_pid];
-    let mut candidates: Vec<u32> = Vec::new();
-    while let Some(pid) = stack.pop() {
-        if !visited.insert(pid) {
-            continue;
-        }
-        let Some(entry) = by_pid.get(&pid) else {
-            continue;
-        };
-        if same_identity(entry) {
-            candidates.push(pid);
-        }
-        if let Some(children) = by_parent.get(&pid) {
-            stack.extend(children.iter().copied());
-        }
-    }
-
-    if candidates.is_empty() || !candidates.contains(&selected_pid) {
-        candidates.push(selected_pid);
-    }
-    candidates.sort_unstable();
-    candidates.dedup();
-
+    let root_pid = tree
+        .lineage(selected_pid)
+        .into_iter()
+        .take_while(same_app)
+        .last()
+        .unwrap_or(selected_pid);
+    let pids = tree
+        .with_descendants(&[root_pid])
+        .into_iter()
+        .filter(same_app)
+        .collect();
     MicGateCandidates {
-        pids: candidates,
+        pids,
         root_pid,
         strategy: "same_identity_in_selected_tree",
+    }
+}
+
+/// Whether two processes run the same executable, or have the same name.
+fn is_same_app(process: &ProcessInfo, selected: &ProcessInfo) -> bool {
+    let same_exe = match (&process.exe_path, &selected.exe_path) {
+        (Some(path), Some(selected_path)) => path.eq_ignore_ascii_case(selected_path),
+        _ => false,
+    };
+    same_exe || process.name.eq_ignore_ascii_case(&selected.name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn process(pid: u32, parent_pid: u32, name: &str) -> ProcessInfo {
+        ProcessInfo {
+            pid,
+            parent_pid,
+            name: name.into(),
+            exe_path: None,
+        }
+    }
+
+    #[test]
+    fn candidates_are_the_same_app_under_its_highest_ancestor() {
+        let processes = [
+            process(10, 0, "explorer.exe"),
+            process(20, 10, "Meeting.exe"),
+            process(21, 20, "meeting.exe"),
+            process(22, 20, "crashpad.exe"),
+            process(23, 22, "meeting.exe"),
+            process(30, 10, "meeting.exe"),
+        ];
+        let candidates = mic_gate_candidates(21, &processes);
+        assert_eq!(candidates.root_pid, 20);
+        assert_eq!(candidates.pids, [20, 21, 23]);
+    }
+
+    #[test]
+    fn cyclic_parent_links_cannot_trap_auto_mic_startup() {
+        let processes =
+            [(1, 2), (2, 1), (3, 1), (4, 0)].map(|(pid, parent)| process(pid, parent, "a.exe"));
+        let candidates = mic_gate_candidates(1, &processes);
+        assert_eq!(candidates.pids, [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_process_missing_from_the_snapshot_is_its_own_candidate() {
+        let candidates = mic_gate_candidates(7, &[process(1, 0, "a.exe")]);
+        assert_eq!(candidates.pids, [7]);
+        assert_eq!(candidates.strategy, "fallback_selected_pid");
     }
 }

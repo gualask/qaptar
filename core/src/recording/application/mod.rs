@@ -1,5 +1,4 @@
 pub(crate) mod capture_target;
-pub mod diagnostics;
 pub mod ports;
 pub mod preferences;
 pub mod service;

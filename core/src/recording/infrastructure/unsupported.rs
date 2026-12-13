@@ -7,8 +7,7 @@ use crate::recording::application::ports::processes::ProcessesPort;
 use crate::recording::application::ports::recorder::{RecordToWavRequest, RecorderPort};
 use crate::recording::application::ports::render_devices::RenderDevicesPort;
 use crate::recording::application::ports::startup_probe::StartupProbePort;
-use crate::recording::domain::{CaptureMode, MicMode};
-use crate::recording::domain::{ProcessInfo, RenderDeviceInfo};
+use crate::recording::domain::{MicMode, ProcessInfo, RenderDeviceInfo};
 use crate::shared::kernel::error::{AppError, AppResult};
 
 pub struct UnsupportedRecorderPort;
@@ -57,7 +56,7 @@ impl AudioSessionsPort for UnsupportedAudioSessionsPort {
 pub struct UnsupportedProcessLoopbackPort;
 
 impl ProcessLoopbackPort for UnsupportedProcessLoopbackPort {
-    fn probe_activation(&self, _pid: u32, _timeout: std::time::Duration) -> AppResult<()> {
+    fn probe_activation(&self, _pid: u32) -> AppResult<()> {
         Err(AppError::unsupported_platform(
             "process loopback activation",
         ))
@@ -77,8 +76,7 @@ pub struct UnsupportedStartupProbePort;
 impl StartupProbePort for UnsupportedStartupProbePort {
     fn probe_startup_formats(
         &self,
-        _mode: &CaptureMode,
-        _mic_mode_effective: MicMode,
+        _mic_mode: MicMode,
         _render_device_id: Option<&str>,
     ) -> Vec<String> {
         vec!["unsupported platform: recording".to_string()]

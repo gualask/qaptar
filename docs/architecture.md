@@ -17,7 +17,7 @@ core/src/
 │   └── preferences/  config.json diviso in sezioni (PreferenceSection)
 ├── recording/
 │   ├── domain/       regole pure: profili, modi del microfono, target di cattura, errori tipizzati
-│   ├── application/  servizi e port: RecordingService, SystemQueryService, DiagnosticsService
+│   ├── application/  servizi e port: RecordingService, SystemQueryService
 │   └── infrastructure/
 │       ├── windows/  WASAPI: mix di sistema, cattura per app, gating del microfono
 │       ├── macos/    CoreAudio process tap, solo mix di sistema

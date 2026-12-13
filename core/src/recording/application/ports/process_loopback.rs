@@ -1,5 +1,7 @@
 use crate::shared::kernel::error::AppResult;
 
 pub trait ProcessLoopbackPort: Send + Sync {
-    fn probe_activation(&self, pid: u32, timeout: std::time::Duration) -> AppResult<()>;
+    /// Fails when the process cannot be captured, or the system does not
+    /// answer in time.
+    fn probe_activation(&self, pid: u32) -> AppResult<()>;
 }

@@ -78,7 +78,7 @@ Per `mic_mode=auto`:
 - `component=per_app msg="mic_gate_candidates"`
   - include dimensione set candidati e strategia di matching process tree.
 - `component=wasapi msg="mic_gate_state_changed"`
-  - include `reason` e `matched_pid` quando il gate cambia stato.
+  - include `reason`, `matched_pid` ed `error` quando il gate cambia stato. `reason` è `activity_detected`, `no_active_capture_sessions`, `check_failed` (controllo delle sessioni fallito, con il motivo in `error`) o `check_timed_out` (nessun controllo concluso da 2 s); negli ultimi due casi il gate si apre, per non perdere la voce dell’utente.
 
 Questi eventi sono emessi su transizioni stato (non in loop ad alta frequenza), quindi l’impatto prestazionale è trascurabile.
 
@@ -90,7 +90,7 @@ Registrazione:
 
 - `msg="config"` con i dettagli (job_id, out_dir, label, filestamp, profile, mic_mode, wait_for_audio, render_device_id, target e, per un’app, selector_type e selector_value)
 - `msg="capture started"`, quando la cattura parte (per un’app, dopo l’attesa del suo audio)
-- `component=startup_probe`, una riga per ogni formato rilevato all’avvio
+- `component=startup_probe`, una riga per ogni formato rilevato all’avvio, letto solo se il log è già attivo; se la cattura fallisce subito può comparire dopo la riga di chiusura
 - `msg="stop requested"`
 - in chiusura: `finished` con `outcome="saved"`, `outcome="stopped_before_capture"` (fermata prima che la cattura partisse, senza WAV) o `outcome="error"` ed `error`; oppure `force stopped` o `stop timed out` con `partial_wav`
 

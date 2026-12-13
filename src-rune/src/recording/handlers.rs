@@ -1,13 +1,9 @@
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use qaptar_core::{
-    recording::{
-        LogLevel, RecordingOutcome, StartRecordingRequest,
-        domain::{AppSelector, AudioProfile, CaptureMode, MicMode},
-    },
-    shared::kernel::diagnostic::debug_log,
+use qaptar_core::recording::{
+    LogLevel, RecordingOutcome, StartRecordingRequest, domain::CaptureMode,
 };
-use rune::{FileDialogOptions, Tx};
+use rune::Tx;
 
 use super::{RecordingHost, messages};
 
@@ -31,92 +27,69 @@ pub fn start<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
     };
     screen.live.reset();
     screen.recorder.set_meter_enabled(true);
+    let prepared = window.clone();
     let started = window.clone();
     let finished = window.clone();
     let forced = window;
     let result = screen.recorder.start(StartRecordingRequest {
         profile: settings.profile,
-        mode: mode.clone(),
+        mode,
         mic_mode: settings.mic_mode,
         output_dir: settings.output_dir,
-        filestamp: None,
-        render_device_id: render_device_id.clone(),
+        render_device_id,
+        on_prepared: Some(Arc::new(move || {
+            prepared.update(|state: &mut S, _| sync(state))
+        })),
         on_started: Some(Arc::new(move |path| {
-            started.update(move |state: &mut S, tx| {
-                state.recording().recorder.append_log(
-                    LogLevel::Info,
-                    "Registrazione avviata",
-                    Some(path),
-                );
-                sync(state);
-                tx.wake_after(Duration::ZERO);
-            })
+            started.update(move |state: &mut S, tx| recording_started(state, path, tx))
         })),
-        on_finished: Some(Arc::new(move |outcome, _, path| {
-            finished.update(move |state: &mut S, _| recording_finished(state, outcome, path))
+        on_finished: Some(Arc::new(move |outcome| {
+            finished.update(move |state: &mut S, _| recording_finished(state, outcome))
         })),
-        on_force_stopped: Some(Arc::new(move |outcome| {
-            forced.update(move |state: &mut S, _| {
-                if let Some(path) = outcome.partial_wav {
-                    let warning = messages::partial_wav_text(&path);
-                    state
-                        .recording()
-                        .recorder
-                        .append_log(LogLevel::Warn, warning.clone(), None);
-                    state.say(warning);
-                }
-                let screen = state.recording_mut();
-                screen.live.reset();
-                screen.recording_app = None;
-                sync(state);
-            })
+        on_force_stopped: Some(Arc::new(move |partial_wav| {
+            forced.update(move |state: &mut S, _| recording_force_stopped(state, partial_wav))
         })),
         on_level_meter: Some(screen.live.callback()),
     });
-    if let Ok(path) = &result {
-        let mic_mode = settings.mic_mode.effective_for(&mode);
-        for line in
-            screen
-                .diagnostics
-                .probe_startup_formats(&mode, mic_mode, render_device_id.as_deref())
-        {
-            screen
-                .recorder
-                .append_log(LogLevel::Info, line, Some(path.clone()));
-        }
-    }
     sync(state);
-    state.report(result.map(|_| ()));
+    state.report(result);
     tx.wake_after(Duration::ZERO);
 }
 
-fn recording_finished<S: RecordingHost>(state: &mut S, outcome: RecordingOutcome, path: String) {
-    match outcome {
-        RecordingOutcome::Saved => {
-            state.recording().recorder.append_log(
-                LogLevel::Info,
-                "WAV salvato",
-                Some(path.clone()),
-            );
-            let path = PathBuf::from(path);
-            state.recording_saved(&path);
-            state.recording_mut().last_recording = Some(path);
-        }
-        RecordingOutcome::StoppedBeforeCapture => {
-            state.recording().recorder.append_log(
-                LogLevel::Info,
-                messages::STOPPED_BEFORE_CAPTURE,
-                None,
-            );
-        }
-        RecordingOutcome::Failed(failure) => {
-            state.recording().recorder.append_log(
-                LogLevel::Error,
-                messages::failure_text(&failure),
-                Some(path),
-            );
-        }
+fn recording_started<S: RecordingHost>(state: &mut S, path: String, tx: &mut Tx) {
+    state
+        .recording()
+        .recorder
+        .append_log(LogLevel::Info, "Registrazione avviata", Some(path));
+    sync(state);
+    tx.wake_after(Duration::ZERO);
+}
+
+fn recording_finished<S: RecordingHost>(state: &mut S, outcome: RecordingOutcome) {
+    let (level, text, path) = messages::outcome_entry(&outcome);
+    state.recording().recorder.append_log(level, text, path);
+    if let RecordingOutcome::Saved { path } = outcome {
+        let path = PathBuf::from(path);
+        state.recording_saved(&path);
+        state.recording_mut().last_recording = Some(path);
     }
+    recording_ended(state);
+}
+
+fn recording_force_stopped<S: RecordingHost>(state: &mut S, partial_wav: Option<String>) {
+    if let Some(path) = partial_wav {
+        let warning = messages::partial_wav_text(&path);
+        state
+            .recording()
+            .recorder
+            .append_log(LogLevel::Warn, warning.clone(), None);
+        state.say(warning);
+    }
+    recording_ended(state);
+}
+
+/// Clears what the screen showed of the running capture.
+fn recording_ended<S: RecordingHost>(state: &mut S) {
     let screen = state.recording_mut();
     screen.live.reset();
     screen.recording_app = None;
@@ -157,79 +130,6 @@ pub fn reset<S: RecordingHost>(state: &mut S, _: &mut Tx) {
     state.report(result);
 }
 
-pub fn toggle_debug_log<S: RecordingHost>(state: &mut S, _: &mut Tx) {
-    let enabled = !debug_log::is_enabled();
-    state.recording().recorder.set_debug_log_enabled(enabled);
-    let status = if enabled {
-        "Log diagnostico attivato"
-    } else {
-        "Log diagnostico disattivato"
-    };
-    state
-        .recording()
-        .recorder
-        .append_log(LogLevel::Info, status, None);
-    state.say(status);
-}
-
-pub fn choose_output<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
-    tx.open_folder(
-        FileDialogOptions {
-            title: "Cartella delle registrazioni".into(),
-            directory: Some(state.recording().recorder.output_dir()),
-            ..Default::default()
-        },
-        |state: &mut S, answer, _| match answer {
-            Ok(Some(path)) => {
-                let result = state.recording().recorder.set_output_dir(&path);
-                state.report(result);
-            }
-            Ok(None) => {}
-            Err(error) => state.fail(error),
-        },
-    );
-}
-
-pub fn open_output<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
-    match state.recording().recorder.prepare_output_dir() {
-        Ok(path) => {
-            let result = tx.open_path(path);
-            state.report(result);
-        }
-        Err(error) => state.fail(error),
-    }
-}
-
-pub fn set_profile<S: RecordingHost>(state: &mut S, profile: AudioProfile) {
-    if let Some(preferences) = state.recording().preferences.clone() {
-        let result = preferences.set_profile(profile);
-        state.report(result);
-    }
-}
-
-pub fn set_mic<S: RecordingHost>(state: &mut S, mode: MicMode) {
-    if let Some(preferences) = state.recording().preferences.clone() {
-        let result = preferences.set_mic_mode(mode);
-        state.report(result);
-    }
-}
-
-/// Applies a gain while its slider moves; saves it when the slider is released.
-pub fn change_gain<S: RecordingHost>(state: &mut S, channel: usize, value: f32, done: bool) {
-    let screen = state.recording_mut();
-    if screen.preferences.is_none() {
-        return;
-    }
-    let mut gains = screen.gains();
-    gains[channel] = value;
-    let [output, mic] = gains;
-    let result = screen.recorder.set_gains_db(output, mic, done);
-    screen.pending_gains = (!done).then_some(gains);
-    if done {
-        state.report(result);
-    }
-}
-
 pub fn reveal_last<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
     if let Some(path) = state.recording().last_recording.clone() {
         let result = tx.reveal_path(path);
@@ -243,75 +143,5 @@ pub fn transcribe_last<S: RecordingHost>(state: &mut S, tx: &mut Tx) {
     }
     if let Some(path) = state.recording().last_recording.clone() {
         state.transcribe(path, tx);
-    }
-}
-
-/// Records the system mix, or one app; the app is chosen in the recording
-/// panel.
-pub fn set_capture_mode<S: RecordingHost>(state: &mut S, app: bool) {
-    let Some(preferences) = state.recording().preferences.clone() else {
-        return;
-    };
-    let mode = if app {
-        CaptureMode::App { selected_app: None }
-    } else {
-        CaptureMode::SystemMix
-    };
-    let result = preferences.set_capture_mode(mode);
-    state.report(result);
-    if app {
-        open_app_picker(state);
-    }
-}
-
-pub fn open_app_picker<S: RecordingHost>(state: &mut S) {
-    state.recording_mut().app_picker_open = true;
-    refresh_apps(state);
-}
-
-pub fn close_app_picker<S: RecordingHost>(state: &mut S) {
-    state.recording_mut().app_picker_open = false;
-}
-
-pub fn refresh_apps<S: RecordingHost>(state: &mut S) {
-    let screen = state.recording_mut();
-    let render_device_id = screen.render_device_id();
-    match screen
-        .system
-        .list_apps(screen.apps_playing_only, render_device_id.as_deref())
-    {
-        Ok(apps) => screen.apps = apps,
-        Err(error) => state.fail(error),
-    }
-}
-
-pub fn toggle_apps_playing_only<S: RecordingHost>(state: &mut S) {
-    let screen = state.recording_mut();
-    screen.apps_playing_only = !screen.apps_playing_only;
-    refresh_apps(state);
-}
-
-pub fn select_app<S: RecordingHost>(state: &mut S, app: AppSelector) {
-    let screen = state.recording_mut();
-    screen.selected_app = Some(app);
-    screen.app_picker_open = false;
-}
-
-pub fn refresh_render_devices<S: RecordingHost>(state: &mut S) {
-    let screen = state.recording_mut();
-    if !screen.capabilities.output_device_choice {
-        return;
-    }
-    match screen.system.list_render_devices() {
-        Ok(devices) => screen.render_devices = devices,
-        Err(error) => state.fail(error),
-    }
-}
-
-/// `None` is the default output device.
-pub fn set_render_device<S: RecordingHost>(state: &mut S, id: Option<String>) {
-    if let Some(preferences) = state.recording().preferences.clone() {
-        let result = preferences.set_render_device_id(id);
-        state.report(result);
     }
 }

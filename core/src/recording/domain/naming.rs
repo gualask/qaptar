@@ -26,26 +26,6 @@ pub(crate) fn target_label(mode: &CaptureMode) -> String {
     }
 }
 
-pub(crate) fn is_valid_filestamp(value: &str) -> bool {
-    // Expected format: YYYYMMDD-HHMMSS (15 chars)
-    if value.len() != 15 {
-        return false;
-    }
-    let bytes = value.as_bytes();
-    if bytes[8] != b'-' {
-        return false;
-    }
-    for (idx, ch) in bytes.iter().copied().enumerate() {
-        if idx == 8 {
-            continue;
-        }
-        if !ch.is_ascii_digit() {
-            return false;
-        }
-    }
-    true
-}
-
 pub(crate) fn timestamp_yyyymmdd_hhmmss() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

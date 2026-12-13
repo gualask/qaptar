@@ -1,7 +1,10 @@
 //! What the recording capability tells the user, in Italian.
 
 use qaptar_core::{
-    recording::domain::{CaptureError, RecordingFailure, STOP_TIMEOUT},
+    recording::{
+        LogLevel, RecordingOutcome,
+        domain::{CaptureError, RecordingFailure, STOP_TIMEOUT},
+    },
     shared::kernel::error::AppError,
 };
 
@@ -17,13 +20,26 @@ pub fn rule_text(error: &AppError) -> Option<String> {
     })
 }
 
-/// A stop that came before the capture started, as while waiting for the app's audio.
-pub const STOPPED_BEFORE_CAPTURE: &str =
-    "Registrazione fermata prima che iniziasse la cattura: nessun WAV salvato.";
+/// The console entry for how a recording ended, with the WAV it is about.
+pub fn outcome_entry(outcome: &RecordingOutcome) -> (LogLevel, String, Option<String>) {
+    match outcome {
+        RecordingOutcome::Saved { path } => {
+            (LogLevel::Info, "WAV salvato".into(), Some(path.clone()))
+        }
+        // As while waiting for the app's audio.
+        RecordingOutcome::StoppedBeforeCapture => (
+            LogLevel::Info,
+            "Registrazione fermata prima che iniziasse la cattura: nessun WAV salvato.".into(),
+            None,
+        ),
+        RecordingOutcome::Failed { failure, path } => {
+            (LogLevel::Error, failure_text(failure), path.clone())
+        }
+    }
+}
 
 pub fn failure_text(failure: &RecordingFailure) -> String {
     match failure {
-        RecordingFailure::ForceStopped => "Registrazione fermata forzatamente.".into(),
         RecordingFailure::StopTimedOut => format!(
             "La registrazione non si è fermata entro {} s ed è stata interrotta.",
             STOP_TIMEOUT.as_secs()

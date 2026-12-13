@@ -5,8 +5,9 @@ use rune::{Color, El, Shape, TextStyle, canvas_with, col, el, oklch, row, text};
 use rune_kit::Slider;
 
 use super::{
-    RecordingHost, RecordingScreen, handlers,
+    RecordingHost, RecordingScreen,
     live::{HISTORY_MS, PeakHold},
+    settings_handlers,
 };
 use crate::ui::{
     theme::{self, hairline, ink, ink_faint, kit},
@@ -231,7 +232,7 @@ fn channel<S: RecordingHost>(screen: &RecordingScreen, index: usize, title: &'st
                 .value_text(format!("{gain:.0} dB"))
                 .disabled(screen.preferences.is_none() || !enabled)
                 .on_change(move |state: &mut S, value, done| {
-                    handlers::change_gain(state, index, value, done)
+                    settings_handlers::change_gain(state, index, value, done)
                 })
                 .build(kit()),
         )

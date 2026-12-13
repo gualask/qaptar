@@ -1,4 +1,7 @@
+mod job_runner;
+mod session_log;
 mod start;
+mod startup_probe;
 mod state;
 
 use std::path::{Path, PathBuf};
@@ -9,9 +12,7 @@ use std::time::Duration;
 use crate::recording::application::DEBUG_LOG;
 use crate::recording::application::ports::RecordingPorts;
 use crate::recording::application::preferences::RecordingPreferences;
-use crate::recording::application::types::{
-    CaptureCapabilities, ForceStopOutcome, LogEntry, LogLevel,
-};
+use crate::recording::application::types::{CaptureCapabilities, LogEntry, LogLevel};
 use crate::recording::domain::{
     AppSelector, CaptureMode, RecordingFailure, RecordingState, STOP_TIMEOUT,
 };
@@ -20,10 +21,12 @@ use crate::shared::kernel::diagnostic::debug_log;
 use crate::shared::kernel::error::AppResult;
 use crate::shared::kernel::logging::AppLogStore;
 use crate::shared::kernel::logging::{MAX_UI_LOG_ENTRIES, push_bounded};
+use startup_probe::StartupProbe;
 use state::Inner;
 
 pub struct RecordingService {
     ports: RecordingPorts,
+    startup_probe: StartupProbe,
     preferences: Option<Arc<RecordingPreferences>>,
     inner: Arc<Mutex<Inner>>,
     meter_enabled: Arc<AtomicBool>,
@@ -36,6 +39,7 @@ impl RecordingService {
     /// Without preferences, gains and the output folder are not saved.
     pub fn new(ports: RecordingPorts, preferences: Option<Arc<RecordingPreferences>>) -> Self {
         let service = Self {
+            startup_probe: StartupProbe::new(Arc::clone(&ports.startup_probe)),
             ports,
             preferences,
             inner: Arc::new(Mutex::new(Inner::default())),
@@ -62,7 +66,7 @@ impl RecordingService {
         }
     }
 
-    /// The folder new recordings go to: the configured one, or the default.
+    /// What this platform's capture offers.
     pub fn capabilities(&self) -> CaptureCapabilities {
         CaptureCapabilities {
             app_capture: self.ports.recorder.supports_app_capture(),
@@ -96,6 +100,7 @@ impl RecordingService {
             .and_then(|preferences| preferences.get().render_device_id)
     }
 
+    /// The folder new recordings go to: the configured one, or the default.
     pub fn output_dir(&self) -> PathBuf {
         let configured = self.preferences.as_ref().and_then(|p| p.output_dir());
         self.output_dir_or_default(configured)
@@ -181,24 +186,21 @@ impl RecordingService {
         entry
     }
 
+    /// Asks the capture to stop and returns at once: the job reports its end
+    /// when the WAV is closed.
     pub fn stop(&self) -> AppResult<()> {
-        // Non-blocking stop: request stop and let the joiner thread finalize the WAV and emit state.
         let mut inner = self.inner.lock().unwrap();
         let Some(job) = inner.job.as_ref() else {
             return Ok(());
         };
-        if matches!(inner.state, RecordingState::Stopping { .. }) {
+        if matches!(inner.state, RecordingState::Stopping) {
             return Ok(());
         }
-        job.stop_requested_by_user.store(true, Ordering::SeqCst);
         job.stop.store(true, Ordering::SeqCst);
-
         let job_id = job.id;
+        // Under the lock the job cannot end, and so close its session, first.
         DEBUG_LOG.event("info", "session", "stop requested", &[]);
-        inner.state = RecordingState::Stopping {
-            path: job.path.clone(),
-            requested_at_ms: now_ms(),
-        };
+        inner.state = RecordingState::Stopping;
         drop(inner);
 
         // A capture that does not finish in time is force-stopped, so a stuck
@@ -212,40 +214,17 @@ impl RecordingService {
         Ok(())
     }
 
-    pub fn force_stop(&self) -> AppResult<ForceStopOutcome> {
-        let mut inner = self.inner.lock().unwrap();
-        let Some(job) = inner.job.take() else {
-            inner.state = RecordingState::Idle;
-            return Ok(ForceStopOutcome {
-                state: inner.state.clone(),
-                partial_wav: None,
-            });
-        };
-
-        job.stop_requested_by_user.store(true, Ordering::SeqCst);
-        job.stop.store(true, Ordering::SeqCst);
-
-        inner.state = RecordingState::Error {
-            failure: RecordingFailure::ForceStopped,
-        };
-        DEBUG_LOG.end_session_for_wav(
-            &job.path,
-            "warn",
-            "force stopped",
-            &[("partial_wav", &job.path)],
-        );
-        Ok(ForceStopOutcome {
-            state: inner.state.clone(),
-            partial_wav: Some(job.path),
-        })
-    }
-
     /// Force-stops any capture and clears the state and the log.
     pub fn reset(&self) -> AppResult<()> {
-        let _ = self.force_stop();
-        let mut inner = self.inner.lock().unwrap();
-        inner.state = RecordingState::Idle;
-        inner.logs.clear();
+        let abandoned = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.state = RecordingState::Idle;
+            inner.logs.clear();
+            inner.abandon_job()
+        };
+        if let Some(job) = abandoned {
+            job.end_abandoned_session("force stopped");
+        }
         Ok(())
     }
 }
@@ -265,40 +244,26 @@ fn db_to_amp(db: f32) -> f32 {
     10.0_f32.powf(db / 20.0)
 }
 
-fn force_stop_if_still_stopping(inner: &Mutex<Inner>, job_id: u64) {
-    let (outcome, callback) = {
-        let mut inner = inner.lock().unwrap();
-        let should_force = matches!(
-            (&inner.job, &inner.state),
-            (Some(job), RecordingState::Stopping { .. }) if job.id == job_id
-        );
-        if !should_force {
+fn force_stop_if_still_stopping(shared: &Mutex<Inner>, job_id: u64) {
+    let job = {
+        let mut inner = shared.lock().unwrap();
+        if !inner.job.as_ref().is_some_and(|job| job.id == job_id) {
             return;
         }
-        let Some(job) = inner.job.take() else {
-            return;
-        };
-        job.stop_requested_by_user.store(true, Ordering::SeqCst);
-        job.stop.store(true, Ordering::SeqCst);
-
         inner.state = RecordingState::Error {
             failure: RecordingFailure::StopTimedOut,
         };
-        DEBUG_LOG.end_session_for_wav(
-            &job.path,
-            "warn",
-            "stop timed out",
-            &[("partial_wav", &job.path)],
-        );
-        let outcome = ForceStopOutcome {
-            state: inner.state.clone(),
-            partial_wav: Some(job.path),
-        };
-        (outcome, job.on_force_stopped)
+        inner.abandon_job()
     };
-    if let Some(callback) = callback {
-        callback(outcome);
+    let Some(mut job) = job else {
+        return;
+    };
+    // The log is next to the WAV, perhaps on the very disk the capture is
+    // stuck on: the user is told first.
+    if let Some(callback) = job.on_force_stopped.take() {
+        callback(job.path.clone());
     }
+    job.end_abandoned_session("stop timed out");
 }
 
 #[cfg(test)]
@@ -312,7 +277,7 @@ mod tests {
     use super::RecordingService;
     use crate::recording::application::ports::{
         AudioSessionsPort, ProcessLoopbackPort, ProcessesPort, RecordToWavRequest, RecorderPort,
-        RecordingOutputPort, RecordingPorts, RecordingPreferencesPort,
+        RecordingOutputPort, RecordingPorts, RecordingPreferencesPort, StartupProbePort,
     };
     use crate::recording::application::preferences::{RecordingPreferences, RecordingSettings};
     use crate::recording::application::types::StartRecordingRequest;
@@ -320,7 +285,7 @@ mod tests {
         AppSelector, AudioProfile, CaptureMode, MicMode, ProcessInfo, RecordingFailure,
         RecordingOutcome, RecordingState,
     };
-    use crate::shared::kernel::error::AppResult;
+    use crate::shared::kernel::error::{AppError, AppResult};
 
     /// Records until released, ignoring stop requests, as a stuck device would.
     struct StuckRecorder {
@@ -374,8 +339,14 @@ mod tests {
     }
 
     impl ProcessLoopbackPort for NoProcesses {
-        fn probe_activation(&self, _pid: u32, _timeout: Duration) -> AppResult<()> {
+        fn probe_activation(&self, _pid: u32) -> AppResult<()> {
             Ok(())
+        }
+    }
+
+    impl StartupProbePort for NoProcesses {
+        fn probe_startup_formats(&self, _: MicMode, _: Option<&str>) -> Vec<String> {
+            Vec::new()
         }
     }
 
@@ -442,6 +413,7 @@ mod tests {
             audio_sessions: Arc::new(NoProcesses),
             process_loopback: Arc::new(NoProcesses),
             output: Arc::new(MemoryOutput),
+            startup_probe: Arc::new(NoProcesses),
         }
     }
 
@@ -481,8 +453,8 @@ mod tests {
             mode: CaptureMode::SystemMix,
             mic_mode,
             output_dir: None,
-            filestamp: Some("20261204-100000".into()),
             render_device_id: None,
+            on_prepared: None,
             on_started: None,
             on_finished: None,
             on_force_stopped: None,
@@ -501,18 +473,52 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_cannot_be_prepared_fails_without_a_wav_path() {
+        struct MissingOutput;
+        impl RecordingOutputPort for MissingOutput {
+            fn default_dir(&self) -> PathBuf {
+                PathBuf::from("out")
+            }
+            fn prepare_dir(&self, _: &Path) -> AppResult<PathBuf> {
+                Err(AppError::infrastructure("folder", "offline"))
+            }
+            fn is_taken(&self, _: &Path) -> bool {
+                panic!("a missing folder must not be searched for a filename")
+            }
+        }
+
+        let modes = Arc::default();
+        let mut deps = ports(&Arc::new(AtomicBool::new(true)), &modes, false);
+        deps.output = Arc::new(MissingOutput);
+        let recorder = RecordingService::new(deps, None);
+        let (finished, outcome) = mpsc::channel();
+        let mut req = request(MicMode::Off);
+        req.on_prepared = Some(Arc::new(|| panic!("no folder was prepared")));
+        req.on_finished = Some(Arc::new(move |outcome| finished.send(outcome).unwrap()));
+
+        recorder.start(req).unwrap();
+        assert!(matches!(
+            outcome.recv_timeout(Duration::from_secs(2)).unwrap(),
+            RecordingOutcome::Failed { path: None, .. }
+        ));
+        assert!(matches!(recorder.state(), RecordingState::Error { .. }));
+        assert!(modes.lock().unwrap().is_empty());
+    }
+
+    #[test]
     fn a_stop_that_does_not_finish_in_time_is_force_stopped() {
         let release = Arc::new(AtomicBool::new(false));
         let mic_modes = Arc::new(Mutex::new(Vec::new()));
         let service = service(&release, &mic_modes);
+        let (started_tx, started_rx) = mpsc::channel();
         let (forced_tx, forced_rx) = mpsc::channel();
         let mut req = request(MicMode::Off);
-        req.on_force_stopped = Some(Arc::new(move |outcome| {
-            forced_tx.send(outcome.partial_wav).unwrap();
-        }));
+        req.on_started = Some(Arc::new(move |path| started_tx.send(path).unwrap()));
+        req.on_force_stopped = Some(Arc::new(move |wav| forced_tx.send(wav).unwrap()));
 
-        let path = service.start(req).unwrap();
-        wait_until(|| matches!(service.state(), RecordingState::Recording { .. }));
+        service.start(req).unwrap();
+        let path = started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(service.state(), RecordingState::Recording { .. }));
         service.stop().unwrap();
 
         let partial_wav = forced_rx.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -527,6 +533,58 @@ mod tests {
     }
 
     #[test]
+    fn stop_during_folder_preparation_prevents_late_capture() {
+        struct SlowOutput {
+            entered: mpsc::Sender<()>,
+            resume: Mutex<mpsc::Receiver<()>>,
+        }
+        impl RecordingOutputPort for SlowOutput {
+            fn default_dir(&self) -> PathBuf {
+                PathBuf::from("out")
+            }
+            fn prepare_dir(&self, dir: &Path) -> AppResult<PathBuf> {
+                self.entered.send(()).unwrap();
+                self.resume
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(3))
+                    .unwrap();
+                Ok(dir.to_owned())
+            }
+            fn is_taken(&self, _: &Path) -> bool {
+                panic!("cancelled preparation must not search for a filename")
+            }
+        }
+
+        let (entered, waiting) = mpsc::channel();
+        let (resume, paused) = mpsc::channel();
+        let modes = Arc::default();
+        let mut deps = ports(&Arc::new(AtomicBool::new(true)), &modes, true);
+        deps.output = Arc::new(SlowOutput {
+            entered,
+            resume: Mutex::new(paused),
+        });
+        let recorder = RecordingService::new(deps, None);
+        let (finished, result) = mpsc::channel();
+        let mut req = request(MicMode::Auto);
+        req.on_finished = Some(Arc::new(move |outcome| finished.send(outcome).unwrap()));
+
+        recorder.start(req).unwrap();
+        waiting.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(recorder.state(), RecordingState::Preparing));
+        assert!(recorder.start(request(MicMode::Off)).is_err());
+        recorder.stop().unwrap();
+        assert!(matches!(recorder.state(), RecordingState::Stopping));
+        resume.send(()).unwrap();
+        assert!(matches!(
+            result.recv_timeout(Duration::from_secs(2)).unwrap(),
+            RecordingOutcome::StoppedBeforeCapture
+        ));
+        assert!(modes.lock().unwrap().is_empty());
+        assert!(matches!(recorder.state(), RecordingState::Idle));
+    }
+
+    #[test]
     fn a_stop_while_waiting_for_the_app_audio_saves_no_wav() {
         let release = Arc::new(AtomicBool::new(true));
         let mic_modes = Arc::new(Mutex::new(Vec::new()));
@@ -538,12 +596,13 @@ mod tests {
                 name: "Zoom.exe".into(),
             }),
         };
-        req.on_finished = Some(Arc::new(move |outcome, _, _| {
-            finished_tx.send(outcome).unwrap();
-        }));
+        req.on_finished = Some(Arc::new(move |outcome| finished_tx.send(outcome).unwrap()));
+        let (prepared_tx, prepared_rx) = mpsc::channel();
+        req.on_prepared = Some(Arc::new(move || prepared_tx.send(()).unwrap()));
 
         service.start(req).unwrap();
-        assert!(matches!(service.state(), RecordingState::Starting { .. }));
+        prepared_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(service.state(), RecordingState::Starting));
         service.stop().unwrap();
 
         let outcome = finished_rx.recv_timeout(Duration::from_secs(2)).unwrap();
