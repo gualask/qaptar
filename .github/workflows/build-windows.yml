@@ -54,17 +54,25 @@ jobs:
       - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-about@0.9.3
-      # transcribe.cpp's build copies its DLLs and backend modules next to
-      # the exe. The Visual C++ runtime goes there too, from the same Visual
-      # Studio that compiled them, so Qaptar starts on a computer without the
-      # redistributable or with an older one.
+      # The DLLs and backend modules come from the folder transcribe.cpp's
+      # build installed them in, which cargo reports also when it compiles
+      # nothing. The copies that build leaves next to the exe are missing when
+      # rust-cache restores the library already built. The Visual C++ runtime
+      # goes there too, from the same Visual Studio that compiled them, so
+      # Qaptar starts on a computer without the redistributable or with an
+      # older one.
       - name: Package
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $out = "dist/${{ inputs.archive }}"
           New-Item -ItemType Directory -Force $out | Out-Null
-          Copy-Item target/release/qaptar.exe, target/release/*.dll $out
+          $library = cargo build --locked --release -p qaptar --features vulkan --message-format=json |
+            ConvertFrom-Json |
+            Where-Object { $_.reason -eq 'build-script-executed' -and $_.package_id -like '*#transcribe-cpp-sys@*' }
+          if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+          if (-not $library) { throw "cargo does not report where transcribe.cpp was built" }
+          Copy-Item target/release/qaptar.exe, "$($library.out_dir)/bin/*.dll" $out
           foreach ($name in 'transcribe.dll', 'ggml-vulkan.dll', 'ggml-cpu-x64.dll') {
             if (-not (Test-Path "$out/$name")) { throw "$name is missing from the build" }
           }
