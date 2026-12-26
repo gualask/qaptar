@@ -57,7 +57,7 @@ pub fn delete_button<S: 'static>(
         .label(title)
         .help(title)
         .disabled(!enabled)
-        .on_press_tx(action)
+        .on_press(action)
         .build(kit())
         .key(title)
 }
@@ -73,7 +73,7 @@ fn kit_button<S: 'static>(
         .variant(variant)
         .control_size(ControlSize::Large)
         .disabled(!enabled)
-        .on_press_tx(action)
+        .on_press(action)
         .build(kit())
         .key(title)
 }

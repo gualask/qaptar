@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use rune::{Color, El, Tx, col, el, row, text};
+use rune::{Color, El, IntoTextStr, Tx, col, el, row, text};
 use rune_kit::{ControlSize, SegmentedControl, State, Switch};
 
 use super::theme::{accent, ink, ink_faint, ink_muted, kit};
@@ -99,7 +99,7 @@ pub fn list_item<S: 'static>(
         item = item.fill(k.c.layer_02);
     }
     if enabled {
-        item.hover(k.c.hover).press(k.c.pressed).on_press_tx(pick)
+        item.hover(k.c.hover).press(k.c.pressed).on_press(pick)
     } else {
         item
     }
@@ -172,12 +172,12 @@ pub fn status(words: impl Into<String>, tone: Tone) -> El {
         )
 }
 
-pub fn label(value: impl Into<String>) -> El {
+pub fn label(value: impl IntoTextStr) -> El {
     text(value).font(kit().ty.ui).color(ink())
 }
 
 /// Secondary words: explanations, paths, counts.
-pub fn caption(value: impl Into<String>) -> El {
+pub fn caption(value: impl IntoTextStr) -> El {
     text(value).font(kit().ty.caption()).color(ink_muted())
 }
 

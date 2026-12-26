@@ -25,14 +25,3 @@ opt-level = 1
 lto = true
 codegen-units = 1
 strip = "debuginfo"
-
-# Cargo applies patches at the workspace root.
-[patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "a01a4e214aa3b152e498ba06783da3c5c971c4f9" }
