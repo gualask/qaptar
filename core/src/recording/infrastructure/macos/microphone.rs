@@ -1,4 +1,4 @@
-//! The microphone of a system mix: its stream, opened at the system output's
+//! The microphone of a recording: its stream, opened at the tap's
 //! rate, and what it reports while it runs.
 
 use std::sync::Arc;
@@ -12,8 +12,8 @@ use crate::recording::domain::{LevelMeterSample, LevelMeterSource, MicMode, Reco
 use crate::shared::audio::dsp::{Meter, SampleQueue, channel_map};
 use crate::shared::audio::{AudioSpec, SampleFormat};
 
+use super::capture::{COMPONENT, METER_INTERVAL};
 use super::capture_ring::{CaptureReader, CaptureWriter, capture_ring};
-use super::system_mix::{COMPONENT, METER_INTERVAL};
 
 const MIC_RING_SECONDS: usize = 2;
 
@@ -33,6 +33,7 @@ impl MicCapture {
         &mut self,
         queue: &mut SampleQueue,
         out_channels: usize,
+        enabled: bool,
         controls: &RecordingControls,
     ) -> Result<(), String> {
         if self.reader.read_into(&mut self.block) == 0 {
@@ -40,6 +41,11 @@ impl MicCapture {
         }
         if self.channels == 0 || !self.block.len().is_multiple_of(self.channels) {
             return Err("macOS microphone block is not aligned to whole frames".to_string());
+        }
+        // Keep the frame count for pacing, but never queue or meter speech
+        // from the closed side of an automatic microphone gate.
+        if !enabled {
+            self.block.fill(0.0);
         }
         self.mapped.clear();
         channel_map::append_mapped(&mut self.mapped, &self.block, self.channels, out_channels);

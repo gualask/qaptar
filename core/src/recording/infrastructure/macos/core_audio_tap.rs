@@ -1,6 +1,6 @@
 use std::ffi::{CStr, c_void};
 use std::mem::{self, MaybeUninit};
-use std::ptr::{self, NonNull};
+use std::ptr::NonNull;
 use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
@@ -15,13 +15,12 @@ use objc2::{AnyThread, rc::Retained};
 use objc2_core_audio::{
     AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart,
     AudioDeviceStop, AudioHardwareCreateAggregateDevice, AudioHardwareCreateProcessTap,
-    AudioHardwareDestroyAggregateDevice, AudioHardwareDestroyProcessTap,
-    AudioObjectGetPropertyData, AudioObjectID, AudioObjectPropertyAddress, CATapDescription,
-    CATapMuteBehavior, kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceNameKey,
+    AudioHardwareDestroyAggregateDevice, AudioHardwareDestroyProcessTap, AudioObjectID,
+    AudioObjectSetPropertyData, CATapDescription, CATapMuteBehavior,
+    kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceNameKey,
     kAudioAggregateDeviceTapAutoStartKey, kAudioAggregateDeviceTapListKey,
-    kAudioAggregateDeviceUIDKey, kAudioDevicePropertyDeviceUID, kAudioObjectPropertyElementMain,
-    kAudioObjectPropertyScopeGlobal, kAudioSubTapDriftCompensationKey, kAudioSubTapUIDKey,
-    kAudioTapPropertyFormat,
+    kAudioAggregateDeviceUIDKey, kAudioDevicePropertyDeviceUID, kAudioSubTapDriftCompensationKey,
+    kAudioSubTapUIDKey, kAudioTapPropertyDescription, kAudioTapPropertyFormat,
 };
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp,
@@ -33,15 +32,15 @@ use objc2_core_foundation::{
 use objc2_foundation::{NSArray, NSNumber, NSString};
 
 use super::capture_ring::{CaptureReader, CaptureWriter, capture_ring};
+use super::properties::{self, check_os_status};
 
 /// How much system audio the ring holds while the recording thread catches up.
 const RING_SECONDS: usize = 2;
 
 static AGGREGATE_INSTANCE_COUNTER: AtomicU32 = AtomicU32::new(0);
 
-type CFStringRef = *mut c_void;
-
 pub struct CoreAudioLoopbackStream {
+    description: Retained<CATapDescription>,
     aggregate: Option<CoreAudioTapAggregate>,
     io_proc_id: AudioDeviceIOProcID,
     io_proc_context: Option<Box<IoProcContext>>,
@@ -59,8 +58,12 @@ pub struct CoreAudioLoopbackStats {
 
 impl CoreAudioLoopbackStream {
     /// The stream and the end of the ring its samples arrive at.
-    pub fn new() -> Result<(Self, CaptureReader), String> {
-        let aggregate = CoreAudioTapAggregate::from_default_output()?;
+    pub fn new(objects: Option<&[AudioObjectID]>) -> Result<(Self, CaptureReader), String> {
+        let pid = std::process::id();
+        let instance = AGGREGATE_INSTANCE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let description =
+            tap_description(objects, &format!("qaptar output recorder {pid}.{instance}"))?;
+        let aggregate = CoreAudioTapAggregate::new(&description, pid, instance)?;
         let stream_config = aggregate.stream_config()?;
         configure_device_format(aggregate.aggregate_device_id, &stream_config)?;
         let (writer, reader) = capture_ring(
@@ -90,6 +93,7 @@ impl CoreAudioLoopbackStream {
         };
 
         let stream = Self {
+            description,
             aggregate: Some(aggregate),
             io_proc_id: Some(io_proc_id),
             io_proc_context: Some(io_proc_context),
@@ -114,6 +118,25 @@ impl CoreAudioLoopbackStream {
         check_os_status(status, "AudioDeviceStart")?;
         self.started = true;
         Ok(())
+    }
+
+    /// Keep the UUID, aggregate, stream and WAV open as helpers come and go.
+    /// The description remains an inclusion list even when the last helper exits.
+    pub fn set_app_processes(&self, objects: &[AudioObjectID]) -> Result<(), String> {
+        let aggregate = self.aggregate.as_ref().ok_or("Core Audio tap is closed")?;
+        let mut description = Retained::as_ptr(&self.description);
+        let status = unsafe {
+            self.description.setProcesses(&process_numbers(objects));
+            AudioObjectSetPropertyData(
+                aggregate.tap_id,
+                NonNull::from(&properties::address(kAudioTapPropertyDescription)),
+                0,
+                std::ptr::null(),
+                mem::size_of_val(&description) as u32,
+                NonNull::from(&mut description).cast(),
+            )
+        };
+        check_os_status(status, "update Core Audio tap processes")
     }
 
     pub fn stats(&self) -> CoreAudioLoopbackStats {
@@ -255,37 +278,55 @@ struct CoreAudioTapAggregate {
     aggregate_device_id: AudioObjectID,
 }
 
-impl CoreAudioTapAggregate {
-    fn from_default_output() -> Result<Self, String> {
-        let output_device_id = get_default_device_id(false)
-            .ok_or_else(|| "no default macOS output device available".to_string())?;
+fn process_numbers(objects: &[AudioObjectID]) -> Retained<NSArray<NSNumber>> {
+    let ids: Vec<_> = objects.iter().copied().map(NSNumber::new_u32).collect();
+    NSArray::from_retained_slice(&ids)
+}
 
-        let pid = std::process::id();
-        let instance = AGGREGATE_INSTANCE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let processes = NSArray::new();
-        let device_uid = device_uid(output_device_id)?;
-        let tap_desc = unsafe {
-            CATapDescription::initWithProcesses_andDeviceUID_withStream(
+/// `None` taps the default output. An app always uses an explicit inclusion
+/// list across outputs. An empty list must never become the system mix.
+fn tap_description(
+    objects: Option<&[AudioObjectID]>,
+    name: &str,
+) -> Result<Retained<CATapDescription>, String> {
+    let description = match objects {
+        Some(ids) => unsafe {
+            CATapDescription::initStereoMixdownOfProcesses(
                 CATapDescription::alloc(),
-                &processes,
-                device_uid.as_ref(),
-                0,
+                &process_numbers(ids),
             )
-        };
-        unsafe {
-            tap_desc.setMuteBehavior(CATapMuteBehavior::Unmuted);
-            tap_desc.setName(&NSString::from_str(&format!(
-                "qaptar output recorder {pid}.{instance}"
-            )));
-            tap_desc.setMixdown(true);
-            tap_desc.setPrivate(true);
-            tap_desc.setExclusive(true);
-        };
+        },
+        None => default_output_tap()?,
+    };
+    unsafe {
+        description.setMuteBehavior(CATapMuteBehavior::Unmuted);
+        description.setName(&NSString::from_str(name));
+        description.setMixdown(true);
+        description.setPrivate(true);
+        description.setExclusive(objects.is_none());
+    }
+    Ok(description)
+}
 
+fn default_output_tap() -> Result<Retained<CATapDescription>, String> {
+    let device = get_default_device_id(false)
+        .ok_or_else(|| "no default macOS output device available".to_string())?;
+    let uid = device_uid(device)?;
+    Ok(unsafe {
+        CATapDescription::initWithProcesses_andDeviceUID_withStream(
+            CATapDescription::alloc(),
+            &NSArray::new(),
+            &uid,
+            0,
+        )
+    })
+}
+
+impl CoreAudioTapAggregate {
+    fn new(tap_desc: &CATapDescription, pid: u32, instance: u32) -> Result<Self, String> {
         let mut tap_obj_id: MaybeUninit<AudioObjectID> = MaybeUninit::uninit();
         let tap_id = unsafe {
-            let status =
-                AudioHardwareCreateProcessTap(Some(tap_desc.as_ref()), tap_obj_id.as_mut_ptr());
+            let status = AudioHardwareCreateProcessTap(Some(tap_desc), tap_obj_id.as_mut_ptr());
             check_os_status(status, "AudioHardwareCreateProcessTap")?;
             tap_obj_id.assume_init()
         };
@@ -351,32 +392,11 @@ impl CoreAudioTapAggregate {
     }
 
     fn tap_stream_format(&self) -> Result<StreamFormat, String> {
-        let mut asbd = MaybeUninit::<AudioStreamBasicDescription>::zeroed();
-        let mut size = mem::size_of::<AudioStreamBasicDescription>() as u32;
-        let property = AudioObjectPropertyAddress {
-            mSelector: kAudioTapPropertyFormat,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain,
-        };
-
-        let status = unsafe {
-            AudioObjectGetPropertyData(
-                self.tap_id,
-                NonNull::from(&property),
-                0,
-                ptr::null(),
-                NonNull::from(&mut size),
-                NonNull::new(asbd.as_mut_ptr())
-                    .ok_or_else(|| "allocate macOS loopback tap format failed".to_string())?
-                    .cast(),
-            )
-        };
-        check_os_status(
-            status,
-            "AudioObjectGetPropertyData(kAudioTapPropertyFormat)",
-        )?;
-
-        StreamFormat::from_asbd(unsafe { asbd.assume_init() })
+        let asbd = unsafe {
+            properties::read::<AudioStreamBasicDescription>(self.tap_id, kAudioTapPropertyFormat)
+        }
+        .map_err(|status| format!("read Core Audio tap format failed ({status})"))?;
+        StreamFormat::from_asbd(asbd)
             .map_err(|e| format!("read macOS loopback tap stream format failed: {e}"))
     }
 }
@@ -391,46 +411,12 @@ impl Drop for CoreAudioTapAggregate {
 }
 
 fn device_uid(device_id: AudioObjectID) -> Result<Retained<NSString>, String> {
-    let mut cfstring: CFStringRef = std::ptr::null_mut();
-    let mut size = std::mem::size_of::<CFStringRef>() as u32;
-    let property = AudioObjectPropertyAddress {
-        mSelector: kAudioDevicePropertyDeviceUID,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            device_id,
-            NonNull::from(&property),
-            0,
-            std::ptr::null(),
-            NonNull::from(&mut size),
-            NonNull::from(&mut cfstring).cast(),
-        )
-    };
-    check_os_status(
-        status,
-        "AudioObjectGetPropertyData(kAudioDevicePropertyDeviceUID)",
-    )?;
-
-    if cfstring.is_null() {
-        return Err("default macOS output device has no CoreAudio UID".to_string());
-    }
-
-    unsafe {
-        Retained::retain(cfstring as *mut NSString)
-            .ok_or_else(|| "retain default macOS output device UID failed".to_string())
-    }
-}
-
-fn check_os_status(status: i32, operation: &str) -> Result<(), String> {
-    if status == 0 {
-        return Ok(());
-    }
-    Err(format!(
-        "{operation} failed with CoreAudio OSStatus {status}"
-    ))
+    // HAL returns a retained CFString, toll-free bridged to NSString.
+    let uid =
+        unsafe { properties::read::<*mut NSString>(device_id, kAudioDevicePropertyDeviceUID) }
+            .map_err(|status| format!("read Core Audio output device UID failed ({status})"))?;
+    unsafe { Retained::from_raw(uid) }
+        .ok_or_else(|| "default macOS output device has no CoreAudio UID".to_string())
 }
 
 fn to_cfstring(cstr: &'static CStr) -> CFRetained<CFString> {
@@ -514,5 +500,26 @@ fn create_audio_aggregate_device_properties(
         );
 
         CFRetained::cast_unchecked::<CFDictionary>(dict)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_tap_includes_only_its_clients_even_when_the_last_one_leaves() {
+        for objects in [&[41, 90][..], &[]] {
+            let description = tap_description(Some(objects), "test").unwrap();
+            unsafe {
+                assert!(!description.isExclusive());
+                assert!(description.isPrivate());
+                assert!(description.isMixdown());
+                assert!(!description.isMono());
+                assert!(description.deviceUID().is_none());
+                let included: Vec<_> = description.processes().iter().map(|n| n.as_u32()).collect();
+                assert_eq!(included, objects);
+            }
+        }
     }
 }

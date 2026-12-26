@@ -1,8 +1,8 @@
 # Qaptar
 
-Qaptar è un’app desktop nativa in Rust e Rune per Windows e macOS. Registra l’audio di sistema con microfono opzionale e salva WAV in tre profili. Trascrive i WAV in locale con Cohere Transcribe 2, nella variante 2.0 o nano, tramite [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), conserva i checkpoint tra gli avvii e permette di riprendere una trascrizione, ritentando i blocchi non riusciti, ed esportare il TXT.
+Qaptar è un’app desktop nativa in Rust e Rune per Windows e macOS. Registra l’audio di sistema o di una singola app con microfono opzionale e salva WAV in tre profili. Trascrive i WAV in locale con Cohere Transcribe 2, nella variante 2.0 o nano, tramite [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), conserva i checkpoint tra gli avvii e permette di riprendere una trascrizione, ritentando i blocchi non riusciti, ed esportare il TXT.
 
-Windows è la piattaforma principale: lì si registra il mix di sistema o una singola app, si sceglie il dispositivo di uscita e il microfono può seguire l’app (modo Auto). Su macOS si registra il mix di sistema.
+In modalità Auto, su macOS Qaptar include il microfono quando l’app scelta usa un ingresso audio. Su Windows controlla le sessioni dell’app sul microfono predefinito. Se il controllo Windows fallisce o resta bloccato per due secondi, Qaptar include il microfono per evitare di perdere la voce. Windows è la piattaforma principale e permette anche di scegliere il dispositivo di uscita.
 
 ## Avvio
 

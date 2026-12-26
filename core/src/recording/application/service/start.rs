@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 use std::thread;
 
 use super::RecordingService;
-use super::job_runner::{RecordingRun, finalize_job};
+use super::job_runner::{RecordingRun, capture_started, finalize_job};
 use crate::recording::application::types::StartRecordingRequest;
 use crate::recording::domain::RecordingControls;
 use crate::recording::domain::naming::{target_label, timestamp_yyyymmdd_hhmmss};
@@ -20,6 +20,7 @@ impl RecordingService {
             .unwrap()
             .open_job(Arc::clone(&stop), req.on_force_stopped)?;
 
+        let shared = Arc::clone(&self.inner);
         let run = RecordingRun {
             job_id,
             shared: Arc::clone(&self.inner),
@@ -38,9 +39,9 @@ impl RecordingService {
                 render_gain_amp_bits: Arc::clone(&self.render_gain_amp_bits),
                 mic_gain_amp_bits: Arc::clone(&self.mic_gain_amp_bits),
                 on_level_meter: req.on_level_meter,
+                on_started: Arc::new(move || capture_started(&shared, job_id, &req.on_started)),
             },
             on_prepared: req.on_prepared,
-            on_started: req.on_started,
         };
         let recording_thread = thread::spawn(move || run.run());
 

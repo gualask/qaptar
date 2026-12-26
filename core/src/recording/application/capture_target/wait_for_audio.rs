@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::recording::application::DEBUG_LOG;
+use crate::recording::application::ports::ProcessLoopbackPort;
 use crate::recording::domain::match_candidates::SelectionMatcher;
 use crate::recording::domain::{AppSelector, ProcessTree, validate_app_selector_for_capture};
 use crate::shared::kernel::error::{AppError, AppResult};
@@ -15,8 +16,7 @@ const POLL: Duration = Duration::from_millis(100);
 /// A session that peaks lower is silent.
 const PEAK_THRESHOLD: f32 = 0.001;
 
-/// The process to capture for `selection`, once the app plays and Windows
-/// lets its audio be captured; `None` when the recording stops first.
+/// The selected process once the app has audio, or `None` if stopped first.
 pub(super) fn resolve_per_app_pid_wait_for_audio(
     deps: &Deps<'_>,
     selection: &AppSelector,
@@ -43,16 +43,28 @@ fn look_for_audio(
     render_device_id: Option<&str>,
     refusals: &mut Refusals,
 ) -> AppResult<Option<u32>> {
+    let Some(probe) = deps.process_loopback else {
+        let snapshot = deps.processes.audio_snapshot(render_device_id)?;
+        if snapshot.playing.is_empty() {
+            return Ok(None);
+        }
+        let candidates = matcher.collect_candidate_pids(&snapshot.processes);
+        let tree = ProcessTree::new(&snapshot.processes);
+        return Ok(snapshot
+            .playing
+            .into_iter()
+            .find_map(|pid| selected_ancestor(pid, &candidates, &tree)));
+    };
     let processes = deps.processes.list_processes()?;
     let candidates = refusals.without_refused(matcher.collect_candidate_pids(&processes));
     if candidates.is_empty() {
         return Ok(None);
     }
     let tree = ProcessTree::new(&processes);
-    let Some(pid) = playing_process(deps, &tree, &candidates, render_device_id)? else {
+    let Some(pid) = playing_process(probe, &tree, &candidates, render_device_id)? else {
         return Ok(None);
     };
-    let Err(error) = deps.process_loopback.probe_activation(pid) else {
+    let Err(error) = probe.probe_activation(pid) else {
         return Ok(Some(pid));
     };
     DEBUG_LOG.event(
@@ -73,20 +85,19 @@ fn look_for_audio(
 
 /// The candidate that plays now, itself or through a process under it.
 fn playing_process(
-    deps: &Deps<'_>,
+    probe: &dyn ProcessLoopbackPort,
     tree: &ProcessTree<'_>,
     candidates: &[u32],
     render_device_id: Option<&str>,
 ) -> AppResult<Option<u32>> {
     let metered = tree.with_descendants(candidates);
-    let Some((peak_pid, peak)) = deps
-        .audio_sessions
+    let Some((peak_pid, peak)) = probe
         .best_session_peak_pid(render_device_id, &metered)?
         .filter(|(_, peak)| *peak >= PEAK_THRESHOLD)
     else {
         return Ok(None);
     };
-    let capture_pid = map_peak_pid_to_capture_pid(peak_pid, candidates, tree);
+    let capture_pid = selected_ancestor(peak_pid, candidates, tree);
     if let Some(capture_pid) = capture_pid {
         DEBUG_LOG.event(
             "debug",
@@ -142,12 +153,8 @@ impl Refusals {
 
 /// The highest selected process above the one that plays, whose loopback
 /// takes in all of its tree.
-fn map_peak_pid_to_capture_pid(
-    peak_pid: u32,
-    selected_roots: &[u32],
-    tree: &ProcessTree<'_>,
-) -> Option<u32> {
-    tree.lineage(peak_pid)
+fn selected_ancestor(pid: u32, selected_roots: &[u32], tree: &ProcessTree<'_>) -> Option<u32> {
+    tree.lineage(pid)
         .into_iter()
         .rfind(|pid| selected_roots.contains(pid))
 }
@@ -159,7 +166,7 @@ mod tests {
 
     use super::*;
     use crate::recording::application::ports::{
-        AudioSessionsPort, ProcessLoopbackPort, ProcessesPort,
+        ProcessAudioSnapshot, ProcessLoopbackPort, ProcessesPort,
     };
     use crate::recording::domain::ProcessInfo;
 
@@ -177,20 +184,16 @@ mod tests {
     }
 
     impl ProcessesPort for System {
-        fn list_processes(&self) -> AppResult<Vec<ProcessInfo>> {
+        fn audio_snapshot(&self, _: Option<&str>) -> AppResult<ProcessAudioSnapshot> {
             let mut looks = self.looks.lock().unwrap();
             let (processes, playing) = looks.pop_front().expect("the wait has stopped");
             self.stop.store(looks.is_empty(), Ordering::Relaxed);
-            *self.playing.lock().unwrap() = playing;
-            Ok(processes)
+            *self.playing.lock().unwrap() = playing.clone();
+            Ok(ProcessAudioSnapshot { processes, playing })
         }
     }
 
-    impl AudioSessionsPort for System {
-        fn list_active_audio_session_pids(&self, _: Option<&str>) -> AppResult<Vec<u32>> {
-            unreachable!("the wait looks at the peaks")
-        }
-
+    impl ProcessLoopbackPort for System {
         fn best_session_peak_pid(
             &self,
             _: Option<&str>,
@@ -202,9 +205,7 @@ mod tests {
                 .find(|pid| candidates.contains(pid))
                 .map(|pid| (*pid, 0.5)))
         }
-    }
 
-    impl ProcessLoopbackPort for System {
         fn probe_activation(&self, pid: u32) -> AppResult<()> {
             self.probed.lock().unwrap().push(pid);
             if self.refused.contains(&pid) {
@@ -216,17 +217,20 @@ mod tests {
 
     /// Waits for `player.exe`: the process found, and the ones probed.
     fn wait(looks: Vec<Look>, refused: &[u32]) -> (Option<u32>, Vec<u32>) {
+        wait_with_probe(looks, Some(refused))
+    }
+
+    fn wait_with_probe(looks: Vec<Look>, refused: Option<&[u32]>) -> (Option<u32>, Vec<u32>) {
         let system = System {
             looks: Mutex::new(looks.into()),
             playing: Mutex::default(),
-            refused: refused.to_vec(),
+            refused: refused.unwrap_or_default().to_vec(),
             probed: Mutex::default(),
             stop: AtomicBool::new(false),
         };
         let deps = Deps {
             processes: &system,
-            audio_sessions: &system,
-            process_loopback: &system,
+            process_loopback: refused.map(|_| &system as &dyn ProcessLoopbackPort),
         };
         let player = AppSelector::ByName {
             name: "player.exe".into(),
@@ -240,6 +244,17 @@ mod tests {
             name: name.into(),
             ..proc(pid, 0)
         }
+    }
+
+    #[test]
+    fn with_no_probe_only_an_active_stream_in_the_selected_tree_ends_the_wait() {
+        let apps = || vec![named(10, "player.exe"), proc(11, 10), proc(20, 0)];
+        let looks = vec![(apps(), vec![20]), (apps(), vec![20, 11])];
+        assert_eq!(wait_with_probe(looks, None), (Some(10), vec![]));
+        assert_eq!(
+            wait_with_probe(vec![(apps(), vec![20])], None),
+            (None, vec![])
+        );
     }
 
     #[test]
@@ -313,7 +328,7 @@ mod tests {
         let processes = [proc(100, 0), proc(120, 100), proc(130, 120), proc(200, 0)];
         let tree = ProcessTree::new(&processes);
 
-        assert_eq!(map_peak_pid_to_capture_pid(130, &[100], &tree), Some(100));
+        assert_eq!(selected_ancestor(130, &[100], &tree), Some(100));
     }
 
     #[test]
@@ -321,7 +336,7 @@ mod tests {
         let processes = [proc(10, 0), proc(11, 10), proc(50, 0), proc(60, 50)];
         let tree = ProcessTree::new(&processes);
 
-        assert_eq!(map_peak_pid_to_capture_pid(60, &[11], &tree), None);
+        assert_eq!(selected_ancestor(60, &[11], &tree), None);
     }
 
     #[test]
@@ -329,9 +344,6 @@ mod tests {
         let processes = [proc(100, 0), proc(110, 100), proc(120, 110), proc(130, 120)];
         let tree = ProcessTree::new(&processes);
 
-        assert_eq!(
-            map_peak_pid_to_capture_pid(120, &[110, 120], &tree),
-            Some(110)
-        );
+        assert_eq!(selected_ancestor(120, &[110, 120], &tree), Some(110));
     }
 }

@@ -3,7 +3,7 @@ mod wait_for_audio;
 
 use std::sync::atomic::AtomicBool;
 
-use crate::recording::application::ports::RecorderPort;
+use crate::recording::application::ports::{RecorderPort, ResolvedCaptureTarget};
 use crate::recording::domain::{
     AppSelector, CaptureError, CaptureMode, validate_app_selector_for_capture,
 };
@@ -12,11 +12,6 @@ use crate::shared::kernel::error::{AppError, AppResult};
 const COMPONENT: &str = "recording_start";
 
 const COMPONENT_PER_APP: &str = "per_app";
-
-pub struct ResolvedCaptureTarget {
-    pub mode: CaptureMode,
-    pub resolved_app_pid: Option<u32>,
-}
 
 pub fn resolve_target_for_recording(
     mode: CaptureMode,
@@ -39,10 +34,7 @@ pub fn resolve_target_for_recording(
     }
 
     match mode {
-        CaptureMode::SystemMix => Ok(Some(ResolvedCaptureTarget {
-            mode: CaptureMode::SystemMix,
-            resolved_app_pid: None,
-        })),
+        CaptureMode::SystemMix => Ok(Some(ResolvedCaptureTarget::SystemMix)),
         CaptureMode::App { selected_app } => resolve_app_target(
             selected_app,
             render_device_id,
@@ -108,12 +100,7 @@ fn resolve_app_target(
         &[("pid", pid_s.as_str())],
     );
 
-    Ok(Some(ResolvedCaptureTarget {
-        mode: CaptureMode::App {
-            selected_app: Some(selection),
-        },
-        resolved_app_pid: Some(pid),
-    }))
+    Ok(Some(ResolvedCaptureTarget::App { selection, pid }))
 }
 
 #[cfg(test)]
@@ -123,7 +110,7 @@ mod tests {
     use super::{ResolvedCaptureTarget, resolve_target_for_recording};
     use crate::recording::application::capture_target::per_app::Deps;
     use crate::recording::application::ports::{
-        AudioSessionsPort, ProcessLoopbackPort, ProcessesPort, RecordToWavRequest, RecorderPort,
+        ProcessAudioSnapshot, ProcessesPort, RecordToWavRequest, RecorderPort,
     };
     use crate::recording::domain::ProcessInfo;
     use crate::recording::domain::{AppSelector, CaptureError, CaptureMode};
@@ -147,38 +134,14 @@ mod tests {
         }
     }
 
-    struct Processes(Vec<ProcessInfo>);
+    struct Processes;
 
     impl ProcessesPort for Processes {
-        fn list_processes(&self) -> AppResult<Vec<ProcessInfo>> {
-            Ok(self.0.clone())
-        }
-    }
-
-    struct Sessions(Vec<u32>);
-
-    impl AudioSessionsPort for Sessions {
-        fn list_active_audio_session_pids(
-            &self,
-            _render_device_id: Option<&str>,
-        ) -> AppResult<Vec<u32>> {
-            Ok(self.0.clone())
-        }
-
-        fn best_session_peak_pid(
-            &self,
-            _render_device_id: Option<&str>,
-            _candidate_pids: &[u32],
-        ) -> AppResult<Option<(u32, f32)>> {
-            Ok(None)
-        }
-    }
-
-    struct Loopback;
-
-    impl ProcessLoopbackPort for Loopback {
-        fn probe_activation(&self, _pid: u32) -> AppResult<()> {
-            Ok(())
+        fn audio_snapshot(&self, _: Option<&str>) -> AppResult<ProcessAudioSnapshot> {
+            Ok(ProcessAudioSnapshot {
+                processes: vec![process(10, "player.exe"), process(20, "player.exe")],
+                playing: vec![20],
+            })
         }
     }
 
@@ -204,12 +167,9 @@ mod tests {
         recorder: &Recorder,
         stop: bool,
     ) -> AppResult<Option<ResolvedCaptureTarget>> {
-        let processes = Processes(vec![process(10, "player.exe"), process(20, "player.exe")]);
-        let sessions = Sessions(vec![20]);
         let deps = Deps {
-            processes: &processes,
-            audio_sessions: &sessions,
-            process_loopback: &Loopback,
+            processes: &Processes,
+            process_loopback: None,
         };
         resolve_target_for_recording(mode, None, false, &AtomicBool::new(stop), recorder, &deps)
     }
@@ -224,8 +184,7 @@ mod tests {
         .unwrap()
         .unwrap();
 
-        assert!(matches!(target.mode, CaptureMode::SystemMix));
-        assert_eq!(target.resolved_app_pid, None);
+        assert_eq!(target, ResolvedCaptureTarget::SystemMix);
     }
 
     #[test]
@@ -246,7 +205,7 @@ mod tests {
             .unwrap()
             .unwrap();
 
-        assert_eq!(target.resolved_app_pid, Some(20));
+        assert!(matches!(target, ResolvedCaptureTarget::App { pid: 20, .. }));
     }
 
     #[test]

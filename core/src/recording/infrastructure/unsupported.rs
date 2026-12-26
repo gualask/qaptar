@@ -1,9 +1,7 @@
 use std::sync::Arc;
 
 use crate::recording::application::ports::PlatformRecordingPorts;
-use crate::recording::application::ports::audio_sessions::AudioSessionsPort;
-use crate::recording::application::ports::process_loopback::ProcessLoopbackPort;
-use crate::recording::application::ports::processes::ProcessesPort;
+use crate::recording::application::ports::processes::{ProcessAudioSnapshot, ProcessesPort};
 use crate::recording::application::ports::recorder::{RecordToWavRequest, RecorderPort};
 use crate::recording::application::ports::render_devices::RenderDevicesPort;
 use crate::recording::application::ports::startup_probe::StartupProbePort;
@@ -32,34 +30,9 @@ impl ProcessesPort for UnsupportedProcessesPort {
     fn list_processes(&self) -> AppResult<Vec<ProcessInfo>> {
         Err(AppError::unsupported_platform("process listing"))
     }
-}
 
-pub struct UnsupportedAudioSessionsPort;
-
-impl AudioSessionsPort for UnsupportedAudioSessionsPort {
-    fn list_active_audio_session_pids(
-        &self,
-        _render_device_id: Option<&str>,
-    ) -> AppResult<Vec<u32>> {
+    fn audio_snapshot(&self, _: Option<&str>) -> AppResult<ProcessAudioSnapshot> {
         Err(AppError::unsupported_platform("audio session inspection"))
-    }
-
-    fn best_session_peak_pid(
-        &self,
-        _render_device_id: Option<&str>,
-        _candidate_pids: &[u32],
-    ) -> AppResult<Option<(u32, f32)>> {
-        Err(AppError::unsupported_platform("audio session inspection"))
-    }
-}
-
-pub struct UnsupportedProcessLoopbackPort;
-
-impl ProcessLoopbackPort for UnsupportedProcessLoopbackPort {
-    fn probe_activation(&self, _pid: u32) -> AppResult<()> {
-        Err(AppError::unsupported_platform(
-            "process loopback activation",
-        ))
     }
 }
 
@@ -87,8 +60,7 @@ pub fn recording_ports() -> PlatformRecordingPorts {
     PlatformRecordingPorts {
         recorder: Arc::new(UnsupportedRecorderPort),
         processes: Arc::new(UnsupportedProcessesPort),
-        audio_sessions: Arc::new(UnsupportedAudioSessionsPort),
-        process_loopback: Arc::new(UnsupportedProcessLoopbackPort),
+        process_loopback: None,
         render_devices: Arc::new(UnsupportedRenderDevicesPort),
         startup_probe: Arc::new(UnsupportedStartupProbePort),
     }

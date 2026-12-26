@@ -142,6 +142,7 @@ impl<'a> Recorder<'a> {
         client: &windows::Win32::Media::Audio::IAudioClient,
     ) -> Result<(), String> {
         self.start_clients(client)?;
+        (self.controls.on_started)();
 
         while !self
             .controls

@@ -9,5 +9,7 @@ pub struct RecordingControls {
     pub meter_enabled: Arc<AtomicBool>,
     pub render_gain_amp_bits: Arc<AtomicU32>,
     pub mic_gain_amp_bits: Arc<AtomicU32>,
+    /// Called once by the recorder after its streams are running.
+    pub on_started: Arc<dyn Fn() + Send + Sync>,
     pub on_level_meter: Option<OnLevelMeter>,
 }

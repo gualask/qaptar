@@ -1,6 +1,6 @@
 # Architettura
 
-Qaptar è un’app desktop Rune che usa il crate Rust `qaptar-core` per registrare audio e trascrivere WAV con transcribe.cpp. Windows è la piattaforma principale: lì si registra il mix di sistema o una singola app; su macOS solo il mix di sistema.
+Qaptar è un’app desktop Rune che usa il crate Rust `qaptar-core` per registrare audio e trascrivere WAV con transcribe.cpp. Windows e macOS supportano il mix di sistema e la registrazione di una singola app.
 
 Questo documento descrive i moduli, la direzione delle dipendenze e i flussi principali. Gli errori sono in [error_handling.md](./error_handling.md), log e diagnostica in [logging.md](./logging.md).
 
@@ -20,7 +20,7 @@ core/src/
 │   ├── application/  servizi e port: RecordingService, SystemQueryService
 │   └── infrastructure/
 │       ├── windows/  WASAPI: mix di sistema, cattura per app, gating del microfono
-│       ├── macos/    CoreAudio process tap, solo mix di sistema
+│       ├── macos/    Core Audio process tap per il mix di sistema o una singola app
 │       ├── pipeline/ conversione verso il profilo e scrittura del WAV
 │       └── unsupported.rs
 ├── transcription/
@@ -59,9 +59,15 @@ La shell risolve la directory di configurazione di `com.andrea.qaptar`, o `QAPTA
 ### Registrazione
 
 1. La shell chiede a `RecordingService` il modo di cattura: l’app scelta o il mix di sistema. Una registrazione di un’app salvata diventa mix di sistema dove la piattaforma non registra le app.
-2. Il servizio risolve il target tramite i port dei processi e delle sessioni audio, sceglie il microfono effettivo e, per un’app, aspetta che l’app produca audio prima di avviare la cattura. A ogni controllo cerca l’app tra i processi di quel momento: se l’app si chiude, l’attesa continua finché l’app torna o l’utente ferma la registrazione ([wait_for_audio.rs](../core/src/recording/application/capture_target/wait_for_audio.rs)).
-3. L’adapter della piattaforma cattura render e microfono, mixa in f32 e passa i campioni alla pipeline, che converte verso il profilo e scrive il WAV in streaming.
+2. Il servizio sceglie la modalità del microfono e, per una singola app, [aspetta il suo audio](../core/src/recording/application/capture_target/wait_for_audio.rs). A ogni controllo cerca l’app tra i processi di quel momento. Se l’app si chiude, l’attesa continua finché l’app torna o l’utente ferma la registrazione.
+3. Il servizio passa al registratore un `ResolvedCaptureTarget` che identifica il mix oppure l’app con il suo PID. Il timer parte alla conferma di avvio dei flussi. L’adattatore mixa in f32 e passa i campioni alla pipeline, che converte verso il profilo e scrive il WAV in streaming.
 4. Lo stop chiude il WAV; se non termina entro il timeout, il servizio forza l’arresto e segnala il WAV parziale.
+
+Per filtrare le app con audio attivo, [`ProcessesPort`](../core/src/recording/application/ports/processes.rs) restituisce insieme i processi e i PID con un’uscita attiva. Su macOS anche l’attesa usa questi dati, ottenuti con una sola lettura dell’elenco dei client Core Audio per controllo. Su Windows l’attesa legge la tabella dei processi e usa la sonda WASAPI per misurare il picco e provare l’attivazione.
+
+Su macOS il selettore, l’attesa, il tap e il microfono Auto usano la [stessa associazione tra client audio e app](../core/src/recording/infrastructure/macos/processes.rs). Per i processi figli si risale al padre. Per i servizi XPC come `com.apple.WebKit.GPU`, [avviati da launchd per conto di un’app](https://developer.apple.com/documentation/security/applying-launch-environment-and-library-constraints), Qaptar cerca a runtime la funzione non documentata `responsibility_get_pid_responsible_for_pid` di `libSystem`. Se manca o il PID dell’app responsabile non è valido, il servizio viene escluso. Due app possono usare lo stesso eseguibile XPC.
+
+Il [monitor dell’app](../core/src/recording/infrastructure/macos/capture/app.rs) aggiorna ogni 200 ms gli oggetti Core Audio da includere. Durante le pause la lista può svuotarsi senza includere le altre app. Il modo Auto segue l’attività di ingresso dello stesso gruppo. Quando l’app esce, il WAV viene chiuso. Il mix di sistema e la registrazione per app usano la [stessa pipeline di cattura](../core/src/recording/infrastructure/macos/capture/mod.rs).
 
 Per i profili PCM16 la pipeline scrive il segnale al livello catturato, senza curve: aggiunge il dither TPDF e, nella conversione a 16 bit, taglia a fondo scala ciò che lo supera ([output.rs](../core/src/recording/infrastructure/pipeline/output.rs), [quantize.rs](../core/src/shared/audio/dsp/quantize.rs)). Il path Windows con microfono è descritto in [recording_event_sync.md](./recording_event_sync.md).
 

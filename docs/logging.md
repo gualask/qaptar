@@ -122,16 +122,24 @@ Nota: questo non è un “Windows minidump”. È un report testuale con backtra
 
 ## Sonda nativa macOS: `record_probe`
 
-Oltre ai log, per la diagnosi su macOS esiste una sonda eseguibile ([record_probe.rs](../core/examples/record_probe.rs)) che esercita il **vero percorso di registrazione system mix** (il recorder di `wiring::recording_ports()`) senza avviare l'app né la UI:
+Oltre ai log, per la diagnosi su macOS esiste una sonda eseguibile ([record_probe.rs](../core/examples/record_probe.rs)) che esercita il **percorso di registrazione del servizio**, dal selettore dell’app alla chiusura del WAV senza avviare l'app né la UI:
 
 ```sh
 cargo run --locked -p qaptar-core --example record_probe                # registra 3 secondi in $TMPDIR
 STOP_MS=10000 cargo run --locked -p qaptar-core --example record_probe    # durata personalizzata (ms)
+LIST_APPS=playing cargo run --locked -p qaptar-core --example record_probe # app con audio attivo
+LIST_APPS=all cargo run --locked -p qaptar-core --example record_probe     # tutte le app disponibili
+APP="Google Chrome" cargo run --locked -p qaptar-core --example record_probe
+APP="Google Chrome" MIC=auto DEBUG_LOG=1 STOP_MS=10000 cargo run --locked -p qaptar-core --example record_probe
 MIC=on cargo run --locked -p qaptar-core --example record_probe           # cattura anche il microfono
 SESSIONS=8 cargo run --locked -p qaptar-core --example record_probe       # sessioni consecutive (stana le race)
 ```
 
-Va eseguita **con dell'audio in riproduzione**. Stampa il `Result` della registrazione e il path/dimensione del WAV prodotto. Gira in condizioni simili all'app (level meter attivi con callback) per intercettare anche bug che non si manifestano in condizioni minimali — ad es. il deadlock CoreAudio all'avvio del mic (`AudioOutputUnitStart` bloccato in `HALB_IOThread::_WaitForState` se il mic parte dopo l'aggregate del tap), riprodotto solo con `MIC=on` su sessioni ripetute.
+Va eseguita **con dell'audio in riproduzione**. Usare in `APP` il nome esatto oppure il percorso completo dell’eseguibile mostrato da `LIST_APPS=all`. Se il nome corrisponde a più app, la sonda si ferma prima della registrazione e richiede il percorso. Con `MIC=auto` il microfono segue l’app. `STOP_MS` comprende l’attesa. La sonda stampa l’esito e, se il WAV è stato salvato, il percorso e la dimensione.
+
+La sonda mantiene attivi i misuratori di livello come l’app. Questo ha permesso di riprodurre, con `MIC=on` e sessioni ripetute, il blocco di Core Audio in `HALB_IOThread::_WaitForState` quando il microfono partiva dopo l’aggregato del tap.
+
+Con `DEBUG_LOG=1` il file di log accanto al WAV riporta `resolved_pid` quando il servizio individua il processo da registrare. La conferma che i flussi sono partiti è `capture started`. Seguono `tap_updated` quando cambiano i processi audio e `app_exited` quando l’app si chiude. In modo Auto, `mic_gate_state_changed` indica quando il mixer include o esclude il microfono. Il flusso del microfono rimane aperto durante la registrazione. Il segnale dipende dall’uso di un ingresso da parte dell’app, che può restare attivo anche quando il pulsante della chiamata indica «Muto».
 
 ### A cosa serve
 

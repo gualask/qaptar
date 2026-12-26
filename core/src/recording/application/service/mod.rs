@@ -276,14 +276,14 @@ mod tests {
 
     use super::RecordingService;
     use crate::recording::application::ports::{
-        AudioSessionsPort, ProcessLoopbackPort, ProcessesPort, RecordToWavRequest, RecorderPort,
-        RecordingOutputPort, RecordingPorts, RecordingPreferencesPort, StartupProbePort,
+        ProcessAudioSnapshot, ProcessesPort, RecordToWavRequest, RecorderPort, RecordingOutputPort,
+        RecordingPorts, RecordingPreferencesPort, StartupProbePort,
     };
     use crate::recording::application::preferences::{RecordingPreferences, RecordingSettings};
     use crate::recording::application::types::StartRecordingRequest;
     use crate::recording::domain::{
-        AppSelector, AudioProfile, CaptureMode, MicMode, ProcessInfo, RecordingFailure,
-        RecordingOutcome, RecordingState,
+        AppSelector, AudioProfile, CaptureMode, MicMode, RecordingFailure, RecordingOutcome,
+        RecordingState,
     };
     use crate::shared::kernel::error::{AppError, AppResult};
 
@@ -305,6 +305,7 @@ mod tests {
         }
 
         fn record_to_wav(&self, req: RecordToWavRequest<'_>) -> AppResult<()> {
+            (req.controls.on_started)();
             self.mic_modes.lock().unwrap().push(req.mic_mode);
             while !self.release.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(2));
@@ -316,31 +317,8 @@ mod tests {
     struct NoProcesses;
 
     impl ProcessesPort for NoProcesses {
-        fn list_processes(&self) -> AppResult<Vec<ProcessInfo>> {
-            Ok(Vec::new())
-        }
-    }
-
-    impl AudioSessionsPort for NoProcesses {
-        fn list_active_audio_session_pids(
-            &self,
-            _render_device_id: Option<&str>,
-        ) -> AppResult<Vec<u32>> {
-            Ok(Vec::new())
-        }
-
-        fn best_session_peak_pid(
-            &self,
-            _render_device_id: Option<&str>,
-            _candidate_pids: &[u32],
-        ) -> AppResult<Option<(u32, f32)>> {
-            Ok(None)
-        }
-    }
-
-    impl ProcessLoopbackPort for NoProcesses {
-        fn probe_activation(&self, _pid: u32) -> AppResult<()> {
-            Ok(())
+        fn audio_snapshot(&self, _: Option<&str>) -> AppResult<ProcessAudioSnapshot> {
+            Ok(ProcessAudioSnapshot::default())
         }
     }
 
@@ -410,8 +388,7 @@ mod tests {
                 windows_like,
             }),
             processes: Arc::new(NoProcesses),
-            audio_sessions: Arc::new(NoProcesses),
-            process_loopback: Arc::new(NoProcesses),
+            process_loopback: None,
             output: Arc::new(MemoryOutput),
             startup_probe: Arc::new(NoProcesses),
         }

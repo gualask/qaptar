@@ -51,7 +51,7 @@ pub enum MicMode {
 impl MicMode {
     /// The microphone mode a capture runs with. In system mix, Auto has always
     /// behaved as On; capturing one app, Auto gates the microphone on whether
-    /// that app is using it (Windows).
+    /// that app is using it.
     pub fn effective_for(self, mode: &CaptureMode) -> MicMode {
         match (self, mode) {
             (MicMode::Auto, CaptureMode::SystemMix) => MicMode::On,

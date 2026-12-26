@@ -7,11 +7,9 @@ use super::session_log;
 use super::startup_probe::StartupProbe;
 use super::state::Inner;
 use crate::recording::application::DEBUG_LOG;
-use crate::recording::application::capture_target::{
-    ResolvedCaptureTarget, per_app, resolve_target_for_recording,
-};
+use crate::recording::application::capture_target::{per_app, resolve_target_for_recording};
 use crate::recording::application::ports::{
-    RecordToWavRequest, RecordingOutputPort, RecordingPorts,
+    RecordToWavRequest, RecordingOutputPort, RecordingPorts, ResolvedCaptureTarget,
 };
 use crate::recording::application::types::{
     OnRecordingFinished, OnRecordingPrepared, OnRecordingStarted,
@@ -42,7 +40,6 @@ pub(super) struct RecordingRun {
     pub(super) render_device_id: Option<String>,
     pub(super) controls: RecordingControls,
     pub(super) on_prepared: Option<OnRecordingPrepared>,
-    pub(super) on_started: Option<OnRecordingStarted>,
 }
 
 impl RecordingRun {
@@ -55,14 +52,13 @@ impl RecordingRun {
             return Ok(RecordingOutcome::StoppedBeforeCapture);
         };
         let wav = path.display().to_string();
-        if !self.begin_capture(&wav) {
+        if self.controls.stop.load(Ordering::SeqCst) {
             return Ok(RecordingOutcome::StoppedBeforeCapture);
         }
         self.ports.recorder.record_to_wav(RecordToWavRequest {
             path: &path,
             profile: self.profile,
-            mode: target.mode,
-            resolved_app_pid: target.resolved_app_pid,
+            target,
             mic_mode: self.mic_mode,
             render_device_id: self.render_device_id.as_deref(),
             controls: &self.controls,
@@ -124,8 +120,7 @@ impl RecordingRun {
             self.ports.recorder.as_ref(),
             &per_app::Deps {
                 processes: self.ports.processes.as_ref(),
-                audio_sessions: self.ports.audio_sessions.as_ref(),
-                process_loopback: self.ports.process_loopback.as_ref(),
+                process_loopback: self.ports.process_loopback.as_deref(),
             },
         )
     }
@@ -134,23 +129,31 @@ impl RecordingRun {
     pub(super) fn waits_for_audio(&self) -> bool {
         matches!(self.mode, CaptureMode::App { .. })
     }
+}
 
-    /// `false` when the job was stopped meanwhile.
-    fn begin_capture(&self, wav: &str) -> bool {
-        {
-            let mut inner = self.shared.lock().unwrap();
-            if inner.running_job(self.job_id).is_none() {
-                return false;
-            }
-            inner.state = RecordingState::Recording {
-                started_at_ms: now_ms(),
-            };
+/// Signal the running job only when all requested streams have started. An
+/// adapter that failed to start, or was stopped meanwhile, cannot start the timer.
+pub(super) fn capture_started(
+    shared: &Mutex<Inner>,
+    job_id: u64,
+    on_started: &Option<OnRecordingStarted>,
+) {
+    let path = {
+        let mut inner = shared.lock().unwrap();
+        if !matches!(inner.state, RecordingState::Starting) {
+            return;
         }
-        DEBUG_LOG.event("info", "session", "capture started", &[]);
-        if let Some(cb) = &self.on_started {
-            cb(wav.to_string());
-        }
-        true
+        let Some(path) = inner.running_job(job_id).and_then(|job| job.path.clone()) else {
+            return;
+        };
+        inner.state = RecordingState::Recording {
+            started_at_ms: now_ms(),
+        };
+        path
+    };
+    DEBUG_LOG.event("info", "session", "capture started", &[]);
+    if let Some(cb) = on_started {
+        cb(path);
     }
 }
 

@@ -6,10 +6,10 @@ use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::time::Duration;
 
 use qaptar_core::recording::application::ports::{
-    AudioSessionsPort, ProcessLoopbackPort, ProcessesPort, RecordToWavRequest, RecorderPort,
-    RecordingOutputPort, StartupProbePort,
+    ProcessAudioSnapshot, ProcessesPort, RecordToWavRequest, RecorderPort, RecordingOutputPort,
+    StartupProbePort,
 };
-use qaptar_core::recording::domain::{AudioProfile, CaptureMode, MicMode, ProcessInfo};
+use qaptar_core::recording::domain::{AudioProfile, CaptureMode, MicMode};
 use qaptar_core::recording::{
     RecordingOutcome, RecordingPorts, RecordingService, StartRecordingRequest,
 };
@@ -90,24 +90,8 @@ impl RecordingOutputPort for FailingPlatform {
 }
 
 impl ProcessesPort for FailingPlatform {
-    fn list_processes(&self) -> AppResult<Vec<ProcessInfo>> {
-        Ok(Vec::new())
-    }
-}
-
-impl AudioSessionsPort for FailingPlatform {
-    fn list_active_audio_session_pids(&self, _: Option<&str>) -> AppResult<Vec<u32>> {
-        Ok(Vec::new())
-    }
-
-    fn best_session_peak_pid(&self, _: Option<&str>, _: &[u32]) -> AppResult<Option<(u32, f32)>> {
-        Ok(None)
-    }
-}
-
-impl ProcessLoopbackPort for FailingPlatform {
-    fn probe_activation(&self, _: u32) -> AppResult<()> {
-        Ok(())
+    fn audio_snapshot(&self, _: Option<&str>) -> AppResult<ProcessAudioSnapshot> {
+        Ok(ProcessAudioSnapshot::default())
     }
 }
 
@@ -132,8 +116,7 @@ impl LoggedRecording {
             RecordingPorts {
                 recorder: platform.clone(),
                 processes: platform.clone(),
-                audio_sessions: platform.clone(),
-                process_loopback: platform.clone(),
+                process_loopback: None,
                 output: platform.clone(),
                 startup_probe: platform,
             },
@@ -215,6 +198,12 @@ fn a_capture_that_fails_at_once_still_leaves_the_device_formats_in_its_log() {
         recording.outcome.recv_timeout(TIMEOUT).unwrap(),
         RecordingOutcome::Failed { path: Some(_), .. }
     ));
+    assert!(
+        !recording
+            .read_log()
+            .iter()
+            .any(|line| line.contains("capture started"))
+    );
     read_formats.send(()).unwrap();
 
     let lines = recording.lines_from_the_end(2);

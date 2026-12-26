@@ -31,10 +31,16 @@ impl<'a> ProcessTree<'a> {
     /// `pid` and its ancestors, nearest first. The last one may have ended
     /// before the snapshot was taken.
     pub(crate) fn lineage(&self, pid: u32) -> Vec<u32> {
+        Self::lineage_from(pid, |pid| self.get(pid).map(|p| p.parent_pid))
+    }
+
+    /// Also used when the OS can provide parent links on demand, without
+    /// taking a snapshot of every process to follow a few audio clients.
+    pub(crate) fn lineage_from(pid: u32, parent: impl Fn(u32) -> Option<u32>) -> Vec<u32> {
         let mut lineage = vec![pid];
         let mut cursor = pid;
-        while let Some(process) = self.get(cursor) {
-            cursor = process.parent_pid;
+        while let Some(next) = parent(cursor) {
+            cursor = next;
             if cursor == 0 || lineage.contains(&cursor) {
                 break;
             }

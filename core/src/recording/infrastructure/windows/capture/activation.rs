@@ -18,20 +18,24 @@ use windows::Win32::System::Com::StructuredStorage::{
 use windows::Win32::System::Variant::VT_BLOB;
 use windows::core::{HRESULT, IUnknown, Interface, implement};
 
-use crate::recording::infrastructure::windows::com::ComMtaGuard;
+use crate::recording::infrastructure::windows::com::{ComMtaGuard, STUCK_CALL_TIMEOUT};
 
 const COMPONENT: &str = "activation";
 
-pub fn activate_process_loopback_audio_client(pid: u32) -> Result<IAudioClient, String> {
-    activate_process_loopback_audio_client_with_timeout(pid, Duration::from_secs(5))
+/// Release the probe client while this thread is still in the MTA.
+pub fn probe_process_loopback(pid: u32) -> Result<(), String> {
+    let com = ComMtaGuard::new()?;
+    activate(&com, pid, STUCK_CALL_TIMEOUT).map(drop)
 }
 
-pub fn activate_process_loopback_audio_client_with_timeout(
+pub(super) fn activate_process_loopback_audio_client(
+    com: &ComMtaGuard,
     pid: u32,
-    timeout: Duration,
 ) -> Result<IAudioClient, String> {
-    let _com = ComMtaGuard::new()?;
+    activate(com, pid, Duration::from_secs(5))
+}
 
+fn activate(_com: &ComMtaGuard, pid: u32, timeout: Duration) -> Result<IAudioClient, String> {
     let params = Arc::new(ActivationParams::new(pid));
     let pid_s = pid.to_string();
     let timeout_ms_s = timeout.as_millis().to_string();
@@ -55,7 +59,7 @@ pub fn activate_process_loopback_audio_client_with_timeout(
         ActivateAudioInterfaceAsync(
             VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
             &IAudioClient::IID,
-            Some(params.propvariant.as_ref() as *const _),
+            Some(&*params.propvariant),
             &handler,
         )
     }
@@ -89,14 +93,13 @@ pub fn activate_process_loopback_audio_client_with_timeout(
     Ok(client)
 }
 
-/// The parameters COM reads through `propvariant`, a `VT_BLOB` that points
-/// into `params`. The docs say neither who owns them nor how long they must
-/// live; Microsoft's ApplicationLoopback sample keeps them on its stack, never
-/// frees them and waits for the completion. Here the completion handler holds
-/// a reference, so they outlive a caller that stopped waiting.
+/// The completion handler keeps both the variant and its payload alive
+/// even if the caller stops waiting.
 struct ActivationParams {
     _params: Box<AUDIOCLIENT_ACTIVATION_PARAMS>,
-    propvariant: Box<PROPVARIANT>,
+    // The VT_BLOB borrows the box. PROPVARIANT::drop calls PropVariantClear,
+    // which would free the same bytes a second time with the COM allocator.
+    propvariant: ManuallyDrop<PROPVARIANT>,
 }
 
 // SAFETY: COM calls the completion handler from a worker thread of the MTA,
@@ -122,7 +125,7 @@ impl ActivationParams {
             cbSize: size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
             pBlobData: (&raw mut *params).cast::<u8>(),
         };
-        let propvariant = Box::new(PROPVARIANT {
+        let propvariant = ManuallyDrop::new(PROPVARIANT {
             Anonymous: PROPVARIANT_0 {
                 Anonymous: ManuallyDrop::new(PROPVARIANT_0_0 {
                     vt: VT_BLOB,
@@ -168,9 +171,14 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for CompletionHandler_Impl {
     ) -> windows::core::Result<()> {
         let mut hr = HRESULT(0);
         let mut unk: Option<IUnknown> = None;
-        let op = activateoperation.ok()?;
-        unsafe { op.GetActivateResult(&mut hr, &mut unk) }?;
-        self.complete(activated_client(hr, unk))
+        // A failed call is also a completion. Wake the waiter with the
+        // original error instead of letting it time out.
+        let result = activateoperation
+            .ok()
+            .and_then(|op| unsafe { op.GetActivateResult(&mut hr, &mut unk) })
+            .map_err(|e| format!("GetActivateResult failed: {e:?}"))
+            .and_then(|()| activated_client(hr, unk));
+        self.complete(result)
     }
 }
 
@@ -182,4 +190,64 @@ fn activated_client(hr: HRESULT, unk: Option<IUnknown>) -> Result<SendClient, St
     unk.cast::<IAudioClient>()
         .map(SendClient)
         .map_err(|e| format!("cast to IAudioClient failed: {e:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Foundation::E_FAIL;
+    use windows::Win32::Media::Audio::IActivateAudioInterfaceAsyncOperation_Impl;
+
+    #[test]
+    fn the_blob_borrows_the_payload_until_the_last_reference_is_released() {
+        let caller = Arc::new(ActivationParams::new(42));
+        let callback = Arc::clone(&caller);
+        drop(caller);
+
+        assert_eq!(callback.propvariant.vt(), VT_BLOB);
+        let blob = unsafe { callback.propvariant.Anonymous.Anonymous.Anonymous.blob };
+        assert_eq!(
+            blob.cbSize as usize,
+            size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>()
+        );
+        assert_eq!(
+            blob.pBlobData.cast_const(),
+            (&raw const *callback._params).cast()
+        );
+        let params = unsafe { callback._params.Anonymous.ProcessLoopbackParams };
+        assert_eq!(params.TargetProcessId, 42);
+        assert_eq!(
+            params.ProcessLoopbackMode,
+            PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE
+        );
+        // This used to free the box twice, once through PropVariantClear.
+        drop(callback);
+    }
+
+    #[implement(IActivateAudioInterfaceAsyncOperation)]
+    struct FailedOperation;
+
+    #[allow(non_snake_case)]
+    impl IActivateAudioInterfaceAsyncOperation_Impl for FailedOperation_Impl {
+        fn GetActivateResult(
+            &self,
+            _: *mut HRESULT,
+            _: windows::core::OutRef<'_, IUnknown>,
+        ) -> windows::core::Result<()> {
+            Err(E_FAIL.into())
+        }
+    }
+
+    #[test]
+    fn a_failed_get_activate_result_wakes_the_waiter() {
+        let (tx, rx) = mpsc::channel();
+        let handler: IActivateAudioInterfaceCompletionHandler = CompletionHandler {
+            sender: Mutex::new(Some(tx)),
+            _params: Arc::new(ActivationParams::new(42)),
+        }
+        .into();
+        let op: IActivateAudioInterfaceAsyncOperation = FailedOperation.into();
+        unsafe { handler.ActivateCompleted(&op) }.unwrap();
+        assert!(matches!(rx.try_recv(), Ok(Err(e)) if e.contains("GetActivateResult")));
+    }
 }

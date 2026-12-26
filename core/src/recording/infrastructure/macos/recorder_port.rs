@@ -1,15 +1,17 @@
 use anyhow::Context;
 
-use crate::recording::application::ports::recorder::{RecordToWavRequest, RecorderPort};
-use crate::recording::domain::CaptureMode;
+use super::capture::AppCapture;
+use crate::recording::application::ports::recorder::{
+    RecordToWavRequest, RecorderPort, ResolvedCaptureTarget,
+};
 use crate::shared::kernel::anyhow_map;
-use crate::shared::kernel::error::{AppError, AppResult};
+use crate::shared::kernel::error::AppResult;
 
 pub struct MacRecorder;
 
 impl RecorderPort for MacRecorder {
     fn supports_app_capture(&self) -> bool {
-        false
+        true
     }
 
     fn supports_output_device_choice(&self) -> bool {
@@ -17,29 +19,21 @@ impl RecorderPort for MacRecorder {
     }
 
     fn record_to_wav(&self, req: RecordToWavRequest<'_>) -> AppResult<()> {
-        let out_spec = req.profile.spec();
-
-        match req.mode {
-            CaptureMode::SystemMix => anyhow_map::run("record macOS system mix", || {
-                anyhow_map::str_result(super::system_mix::record_system_mix_to_wav(
-                    req.path,
-                    out_spec,
-                    req.mic_mode,
-                    req.render_device_id,
-                    req.controls,
-                ))
-                .with_context(|| {
-                    format!(
-                        "record_system_mix_to_wav failed (path={}, mic_mode={:?}, render_device_id={:?})",
-                        req.path.display(),
-                        req.mic_mode,
-                        req.render_device_id
-                    )
-                })
-            }),
-            CaptureMode::App { .. } => {
-                Err(AppError::unsupported_platform("macOS per-app recording"))
+        let app = match &req.target {
+            ResolvedCaptureTarget::SystemMix => None,
+            ResolvedCaptureTarget::App { selection, pid } => {
+                Some(AppCapture::new(*pid, selection, req.mic_mode)?)
             }
-        }
+        };
+        anyhow_map::run("record macOS audio", || {
+            anyhow_map::str_result(super::capture::record_to_wav(&req, app)).with_context(|| {
+                format!(
+                    "Core Audio recording failed (path={}, target={:?}, mic_mode={:?})",
+                    req.path.display(),
+                    req.target,
+                    req.mic_mode
+                )
+            })
+        })
     }
 }

@@ -91,6 +91,7 @@ pub(super) fn record_render_only_to_wav(
         &[],
     );
 
+    (request.controls.on_started)();
     let mut tmp: Vec<f32> = Vec::new();
     let mut render_meter = Meter::new(Duration::from_millis(100));
     while !request

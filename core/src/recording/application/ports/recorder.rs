@@ -1,13 +1,20 @@
 use std::path::Path;
 
-use crate::recording::domain::{AudioProfile, CaptureMode, MicMode, RecordingControls};
+use crate::recording::domain::{AppSelector, AudioProfile, MicMode, RecordingControls};
 use crate::shared::kernel::error::AppResult;
+
+/// A request reaches the recorder only after selection and PID resolution.
+/// A missing app or PID can never turn an app recording into a system mix.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ResolvedCaptureTarget {
+    SystemMix,
+    App { selection: AppSelector, pid: u32 },
+}
 
 pub struct RecordToWavRequest<'a> {
     pub path: &'a Path,
     pub profile: AudioProfile,
-    pub mode: CaptureMode,
-    pub resolved_app_pid: Option<u32>,
+    pub target: ResolvedCaptureTarget,
     pub mic_mode: MicMode,
     pub render_device_id: Option<&'a str>,
     pub controls: &'a RecordingControls,

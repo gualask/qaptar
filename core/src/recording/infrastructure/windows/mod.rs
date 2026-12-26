@@ -14,8 +14,7 @@ pub fn recording_ports() -> PlatformRecordingPorts {
     PlatformRecordingPorts {
         recorder: Arc::new(capture::recorder_port::WindowsRecorder),
         processes: Arc::new(ports::WindowsProcessesPort),
-        audio_sessions: Arc::new(ports::WindowsAudioSessionsPort),
-        process_loopback: Arc::new(ports::WindowsProcessLoopbackPort),
+        process_loopback: Some(Arc::new(ports::WindowsProcessLoopbackPort)),
         render_devices: Arc::new(ports::WindowsRenderDevicesPort),
         startup_probe: Arc::new(ports::WindowsStartupProbePort),
     }

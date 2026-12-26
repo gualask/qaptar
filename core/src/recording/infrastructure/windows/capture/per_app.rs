@@ -47,7 +47,7 @@ pub fn record_process_loopback_to_wav(
     use crate::recording::infrastructure::windows::capture::activation;
     use crate::recording::infrastructure::windows::capture::wasapi;
 
-    let _com = crate::recording::infrastructure::windows::com::ComMtaGuard::new()?;
+    let com = crate::recording::infrastructure::windows::com::ComMtaGuard::new()?;
     let pid_s = pid.to_string();
     let mic_gate_candidates = collect_and_log_mic_gate_candidates(pid, mic_mode, pid_s.as_str());
 
@@ -57,7 +57,7 @@ pub fn record_process_loopback_to_wav(
         "starting_capture",
         &[("pid", pid_s.as_str())],
     );
-    let client = activation::activate_process_loopback_audio_client(pid)?;
+    let client = activation::activate_process_loopback_audio_client(&com, pid)?;
     crate::recording::application::DEBUG_LOG.event(
         "debug",
         COMPONENT,

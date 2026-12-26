@@ -38,7 +38,6 @@ pub fn build_app_services(
     let PlatformRecordingPorts {
         recorder,
         processes,
-        audio_sessions,
         process_loopback,
         render_devices,
         startup_probe,
@@ -48,7 +47,6 @@ pub fn build_app_services(
         RecordingPorts {
             recorder,
             processes: Arc::clone(&processes),
-            audio_sessions: Arc::clone(&audio_sessions),
             process_loopback,
             output: Arc::new(FsRecordingOutput),
             startup_probe,
@@ -58,7 +56,6 @@ pub fn build_app_services(
 
     let system_query_service = SystemQueryService::new(SystemQueryPorts {
         processes,
-        audio_sessions,
         render_devices,
     });
 

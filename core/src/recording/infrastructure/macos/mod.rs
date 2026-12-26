@@ -1,25 +1,23 @@
+mod audio_sessions;
+mod capture;
 mod capture_ring;
 mod core_audio_tap;
 mod microphone;
+mod processes;
+mod properties;
 pub mod recorder_port;
 pub mod startup_probe;
-mod system_mix;
 
 use std::sync::Arc;
 
 use crate::recording::application::ports::PlatformRecordingPorts;
-use crate::recording::infrastructure::unsupported::{
-    UnsupportedAudioSessionsPort, UnsupportedProcessLoopbackPort, UnsupportedProcessesPort,
-    UnsupportedRenderDevicesPort,
-};
+use crate::recording::infrastructure::unsupported::UnsupportedRenderDevicesPort;
 
-/// macOS captures only the system mix: the per-app ports are unsupported.
 pub fn recording_ports() -> PlatformRecordingPorts {
     PlatformRecordingPorts {
         recorder: Arc::new(recorder_port::MacRecorder),
-        processes: Arc::new(UnsupportedProcessesPort),
-        audio_sessions: Arc::new(UnsupportedAudioSessionsPort),
-        process_loopback: Arc::new(UnsupportedProcessLoopbackPort),
+        processes: Arc::new(audio_sessions::MacApps),
+        process_loopback: None,
         render_devices: Arc::new(UnsupportedRenderDevicesPort),
         startup_probe: Arc::new(startup_probe::MacStartupProbePort),
     }
